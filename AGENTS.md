@@ -83,8 +83,8 @@ Routing rules:
 
 ### Budget and runner setup
 
-- Measured 2026-11-27 on dev-01: the five suites took 60 s in total
-  (2137 tests).
+- Measured 2026-11-29 on command-center: the five suites took 130 s in total
+  (1946 tests).
 - Bun runs each suite in one process. No suite uses retries.
 
 ### Keeper tests
