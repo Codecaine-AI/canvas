@@ -14825,8 +14825,11 @@
      ]
     },
     "top+20y": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 50,
+      "y": 20
+     }
     },
     "top-20y": {
      "kind": "free",
@@ -14891,8 +14894,11 @@
      }
     },
     "right-20x": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 80,
+      "y": 50
+     }
     },
     "right+20y": {
      "kind": "outline",
@@ -14998,8 +15004,11 @@
      }
     },
     "bottom-20y": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 50,
+      "y": 80
+     }
     },
     "left+3x": {
      "kind": "anchor",
@@ -15050,8 +15059,11 @@
      ]
     },
     "left+20x": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 20,
+      "y": 50
+     }
     },
     "left-20x": {
      "kind": "free",
@@ -15085,8 +15097,11 @@
      ]
     },
     "center": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 50,
+      "y": 50
+     }
     },
     "near-top-edge-off-anchor": {
      "kind": "outline",
@@ -15182,8 +15197,11 @@
      ]
     },
     "top+20y": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 50,
+      "y": 20
+     }
     },
     "top-20y": {
      "kind": "free",
@@ -15248,8 +15266,11 @@
      }
     },
     "right-20x": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 80,
+      "y": 50
+     }
     },
     "right+20y": {
      "kind": "outline",
@@ -15355,8 +15376,11 @@
      }
     },
     "bottom-20y": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 50,
+      "y": 80
+     }
     },
     "left+3x": {
      "kind": "outline",
@@ -15407,8 +15431,11 @@
      ]
     },
     "left+20x": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 20,
+      "y": 50
+     }
     },
     "left-20x": {
      "kind": "free",
@@ -15442,8 +15469,11 @@
      ]
     },
     "center": {
-     "kind": "inside",
-     "objectId": "cascade-section"
+     "kind": "free",
+     "point": {
+      "x": 50,
+      "y": 50
+     }
     },
     "near-top-edge-off-anchor": {
      "kind": "outline",

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
-import v2FlowElementsDocumentJson from "../../../../../canvases/v2-flow-elements.canvas.json";
+import { renderFigjam as render } from "../../theme/__tests__/figjam";
+import { cleanup } from "@testing-library/react";
+import v2FlowElementsDocumentJson from "../../__tests__/__fixtures__/v2-flow-elements.json";
 import { InteractiveCanvasViewer } from "../viewer/InteractiveCanvasViewer";
 import { CanvasStage } from "../CanvasStage";
 import { OBJECT_DEFS_CSS } from "../../objects/object-def";
@@ -145,7 +146,7 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     ) as HTMLElement | null;
     expect(naturalChip).toBeTruthy();
     expect(naturalChip!.style.transform).toBe("");
-    expect(naturalChip!.getAttribute("style")).not.toContain("transform");
+    expect(naturalChip!.getAttribute("style")).not.toMatch(/(?:^|;)\s*transform:/);
     identity.unmount();
 
     const zoomedOut = render(
@@ -183,8 +184,8 @@ describe("W2 render smoke: every new object type renders without throwing", () =
       const section = container.querySelector('[data-canvas-object-id="outer-section"]') as HTMLElement | null;
 
       // blue section cells: tint fill; frame border = chip FILL (§3.2).
-      expect(section?.style.background).toBe("#F5FBFF");
-      expect(section?.style.borderColor).toBe("#C2E5FF");
+      expect(section?.style.background).toBe("#F1F6FE");
+      expect(section?.style.borderColor).toBe("#CDDFFF");
       expect(section?.style.borderStyle).toBe("dashed");
       expect(section?.querySelector("[data-section-border-dash] rect")?.getAttribute("stroke-dasharray")).toBe("19 7");
     });
@@ -227,10 +228,10 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders the migrated chip visual as a cpu icon glyph", () => {
+  it("renders the migrated chip visual as a model icon glyph", () => {
     withMeasuredShell(SCREEN.width, SCREEN.height, () => {
       const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
-      const chipSvg = container.querySelector('[data-canvas-object-id="chip-icon-node"] [data-canvas-icon-glyph="cpu"]');
+      const chipSvg = container.querySelector('[data-canvas-object-id="chip-icon-node"] [data-canvas-icon-glyph="model"]');
       expect(chipSvg).toBeTruthy();
     });
   });

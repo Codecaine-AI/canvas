@@ -230,7 +230,7 @@ describe("useCanvasStyleSettings", () => {
     // that would erase the file.
     const onDisk: CanvasStyleSettings = {
       theme: "figjam",
-      themes: { figjam: { shapeCornerRadiusPx: 6 }, "schematic-light": { connectorStrokeWidthPx: 2.5 } },
+      themes: { figjam: { shapeCornerRadiusPx: 6 }, "schematic-light": { connectorStrokeWidthPx: 4 } },
     };
     type Case = {
       edit: string;

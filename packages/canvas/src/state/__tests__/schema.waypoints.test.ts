@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import syntheticCanvas from "../../../../../canvases/synthetic.canvas.json";
-import v2FlowSampleDocumentJson from "../../../../../canvases/v2-flow-interactive.canvas.json";
+import syntheticCanvas from "../../__tests__/__fixtures__/synthetic.json";
+import v2FlowSampleDocumentJson from "../../__tests__/__fixtures__/v2-flow-interactive.json";
 import { validateInteractiveCanvasDocument } from "../schema";
 import type { InteractiveCanvasDocument } from "../schema";
 

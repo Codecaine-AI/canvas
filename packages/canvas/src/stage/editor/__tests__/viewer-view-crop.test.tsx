@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
-import syntheticCanvas from "../../../../../../canvases/synthetic.canvas.json";
+import { FIGJAM_CANVAS_STYLE } from "../../../theme/canvas-style";
+import syntheticCanvas from "../../../__tests__/__fixtures__/synthetic.json";
 import {
   containerViewBounds,
   fitBounds,
@@ -264,16 +265,17 @@ function makeExpandedVocabDocument(): InteractiveCanvasDocument {
     objects: [
       {
         id: "doc-a",
-        type: "document",
+        type: "icon",
+        icon: "document",
         text: "Doc A",
         geometry: { x: 0, y: 0, width: 160, height: 128 },
         color: "violet",
-        style: { shape: "document" },
+        style: { shape: "icon" },
       },
       {
         id: "person-a",
         type: "icon",
-        icon: "person",
+        icon: "human",
         text: "Person A",
         color: "green",
         geometry: { x: 200, y: 0, width: 128, height: 144 },
@@ -282,7 +284,7 @@ function makeExpandedVocabDocument(): InteractiveCanvasDocument {
       {
         id: "person-compact",
         type: "icon",
-        icon: "person",
+        icon: "human",
         text: "Compact Person",
         color: "green",
         geometry: { x: 200, y: 200, width: 128, height: 80 },
@@ -290,16 +292,17 @@ function makeExpandedVocabDocument(): InteractiveCanvasDocument {
       },
       {
         id: "database-a",
-        type: "database",
+        type: "icon",
+        icon: "memory",
         text: "Database A",
         geometry: { x: 400, y: 0, width: 144, height: 128 },
         color: "violet",
-        style: { shape: "database" },
+        style: { shape: "icon" },
       },
       {
         id: "chat-a",
         type: "icon",
-        icon: "chat",
+        icon: "message",
         text: "Chat A\nHello there",
         color: "blue",
         geometry: { x: 600, y: 0, width: 176, height: 112 },
@@ -308,7 +311,7 @@ function makeExpandedVocabDocument(): InteractiveCanvasDocument {
       {
         id: "chat-compact",
         type: "icon",
-        icon: "chat",
+        icon: "message",
         text: "Compact Chat\nHello there",
         color: "blue",
         geometry: { x: 600, y: 200, width: 176, height: 80 },
@@ -320,21 +323,21 @@ function makeExpandedVocabDocument(): InteractiveCanvasDocument {
 }
 
 describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoint 5)", () => {
-  it("renders a distinct shape class for each new object type", () => {
+  it("renders the migrated vocabulary as icon objects", () => {
     withMeasuredShell(SCREEN.width, SCREEN.height, () => {
       const { container } = render(
-        <InteractiveCanvasViewer document={makeExpandedVocabDocument()} />,
+        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
       );
 
       expect(
-        container.querySelector('[data-canvas-object-id="doc-a"].interactive-canvas-object-document'),
+        container.querySelector('[data-canvas-object-id="doc-a"].interactive-canvas-object-icon'),
       ).toBeTruthy();
       expect(
         container.querySelector('[data-canvas-object-id="person-a"].interactive-canvas-object-icon'),
       ).toBeTruthy();
       expect(
         container.querySelector(
-          '[data-canvas-object-id="database-a"].interactive-canvas-object-database',
+          '[data-canvas-object-id="database-a"].interactive-canvas-object-icon',
         ),
       ).toBeTruthy();
       expect(
@@ -343,15 +346,15 @@ describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoi
     });
   });
 
-  it("renders icon glyphs and the database silhouette, filled from the palette pick", () => {
+  it("renders the human, memory and message glyphs with their palette fills", () => {
     withMeasuredShell(SCREEN.width, SCREEN.height, () => {
       const { container } = render(
-        <InteractiveCanvasViewer document={makeExpandedVocabDocument()} />,
+        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
       );
 
-      const personSvg = container.querySelector('[data-canvas-object-id="person-a"] [data-canvas-icon-glyph="person"]');
-      const databaseSvg = container.querySelector('[data-canvas-shape-silhouette="database"]');
-      const chatSvg = container.querySelector('[data-canvas-object-id="chat-a"] [data-canvas-icon-glyph="chat"]');
+      const personSvg = container.querySelector('[data-canvas-object-id="person-a"] [data-canvas-icon-glyph="human"]');
+      const databaseSvg = container.querySelector('[data-canvas-icon-glyph="memory"]');
+      const chatSvg = container.querySelector('[data-canvas-object-id="chat-a"] [data-canvas-icon-glyph="message"]');
       expect(personSvg).toBeTruthy();
       expect(databaseSvg).toBeTruthy();
       expect(chatSvg).toBeTruthy();
@@ -366,7 +369,7 @@ describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoi
       const personFill = personFillLayer?.getAttribute("fill");
       expect(personFill).toBe(greenSoft.fill);
 
-      const databaseFill = databaseSvg!.querySelector("ellipse")?.getAttribute("fill");
+      const databaseFill = databaseSvg!.querySelector("[data-canvas-icon-fill-layer]")?.getAttribute("fill");
       expect(databaseFill).toBe(violetSoft.fill);
 
       const chatFillLayer = chatSvg!.querySelector("[data-canvas-icon-fill-layer]");
@@ -380,7 +383,7 @@ describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoi
   it("renders compact person text and chat's unified below-glyph text", () => {
     withMeasuredShell(SCREEN.width, SCREEN.height, () => {
       const { container } = render(
-        <InteractiveCanvasViewer document={makeExpandedVocabDocument()} />,
+        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
       );
 
       const tallPerson = container.querySelector('[data-canvas-object-id="person-a"]');
@@ -398,18 +401,16 @@ describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoi
     });
   });
 
-  it("gives the document shape the wavy-bottom SVG silhouette (Wave B1 — the dog-ear clip-path moved to page-corner)", () => {
+  it("renders a document as a vector glyph inside its icon", () => {
     withMeasuredShell(SCREEN.width, SCREEN.height, () => {
       const { container } = render(
-        <InteractiveCanvasViewer document={makeExpandedVocabDocument()} />,
+        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
       );
       const node = container.querySelector('[data-canvas-object-id="doc-a"]') as HTMLElement | null;
       expect(node).toBeTruthy();
-      expect(node!.className).toContain("interactive-canvas-object-document");
-      const silhouettePath = node!.querySelector('[data-canvas-shape-silhouette="document"] path');
-      expect(silhouettePath).toBeTruthy();
-      // Wavy bottom = cubic Bezier crests, not the old straight-edged clip-path.
-      expect(silhouettePath?.getAttribute("d") ?? "").toContain("C");
+      expect(node!.className).toContain("interactive-canvas-object-icon");
+      const glyph = node!.querySelector('svg[data-canvas-icon-glyph="document"]');
+      expect(glyph?.querySelector("[data-canvas-icon-ink-layer] path")).toBeTruthy();
     });
   });
 });
