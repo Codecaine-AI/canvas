@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import "./styles.css";
 import { fetchJson } from "./api";
 import type { EvalRunDetail, EvalRunSummary, Lightbox as LightboxTarget } from "./types";
@@ -27,6 +27,16 @@ export function EvalsPage({ refreshSignal = 0, boardBackground }: EvalsPageProps
   const [detail, setDetail] = useState<EvalRunDetail | null>(null);
   const [detailState, setDetailState] = useState<"loading" | "idle" | "error">("idle");
   const [lightbox, setLightbox] = useState<LightboxTarget | null>(null);
+  const activeSelection = useRef<{ runId: string } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!selectedRunId) return;
+    // Revisiting a run creates a new selection for its requests.
+    activeSelection.current = { runId: selectedRunId };
+    return () => {
+      activeSelection.current = null;
+    };
+  }, [selectedRunId]);
 
   const loadRuns = useCallback(async () => {
     setRunsState("loading");
@@ -40,15 +50,18 @@ export function EvalsPage({ refreshSignal = 0, boardBackground }: EvalsPageProps
   }, []);
 
   const loadDetail = useCallback(async (runId: string, options?: { silent?: boolean }) => {
+    const selection = activeSelection.current;
+    if (selection?.runId !== runId) return;
     if (!options?.silent) setDetailState("loading");
     try {
       const result = await fetchJson<EvalRunDetail>(
         `/api/evals/runs/${encodeURIComponent(runId)}`,
       );
+      if (selection !== activeSelection.current) return;
       setDetail(result);
       setDetailState("idle");
     } catch {
-      if (!options?.silent) {
+      if (selection === activeSelection.current && !options?.silent) {
         setDetail(null);
         setDetailState("error");
       }
