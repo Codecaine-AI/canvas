@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import ts from "typescript";
 
 /**
  * Layout law for packages/canvas/src.
@@ -70,64 +71,51 @@ function resolveFirstPartyTarget(filePath: string, specifier: string): string | 
   return toPosix(relative(SRC_ROOT, resolved));
 }
 
-function namedSpecifiersAreAllTypeOnly(clause: string): boolean {
-  const trimmed = clause.trim();
-  const bodyEnd = trimmed.lastIndexOf("}");
-  if (!trimmed.startsWith("{") || bodyEnd === -1) return false;
-
-  const body = trimmed.slice(1, bodyEnd).trim();
-  if (body.length === 0) return false;
-
-  return body
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .every((part) => part.startsWith("type "));
-}
-
-function importClauseIsTypeOnly(clause: string): boolean {
-  const trimmed = clause.trim();
-  return /^type\b/.test(trimmed) || namedSpecifiersAreAllTypeOnly(trimmed);
+function namedSpecifiersAreAllTypeOnly(
+  bindings: ts.NamedImportBindings | ts.NamedExportBindings | undefined,
+): boolean {
+  return bindings !== undefined && "elements" in bindings && bindings.elements.length > 0
+    && bindings.elements.every((element) => element.isTypeOnly);
 }
 
 function importEdges(filePath: string): ImportEdge[] {
-  const content = readFileSync(filePath, "utf8");
+  const source = ts.createSourceFile(filePath, readFileSync(filePath, "utf8"), ts.ScriptTarget.Latest);
   const importer = toPosix(relative(SRC_ROOT, filePath));
   const edges: ImportEdge[] = [];
-  const staticPattern =
-    /^\s*(?:import|export)\s+([\s\S]*?)\s+from\s+["']([^"']+)["']/gm;
-  const dynamicPattern = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
 
-  for (const match of content.matchAll(staticPattern)) {
-    const clause = match[1] ?? "";
-    const specifier = match[2] ?? "";
+  function addEdge(specifier: ts.Expression | undefined, typeOnly: boolean): void {
+    if (specifier === undefined || !ts.isStringLiteralLike(specifier)) return;
     edges.push({
       importer,
-      specifier,
-      target: resolveFirstPartyTarget(filePath, specifier),
-      typeOnly: importClauseIsTypeOnly(clause),
+      specifier: specifier.text,
+      target: resolveFirstPartyTarget(filePath, specifier.text),
+      typeOnly,
     });
   }
 
-  for (const match of content.matchAll(dynamicPattern)) {
-    const specifier = match[1] ?? "";
-    edges.push({
-      importer,
-      specifier,
-      target: resolveFirstPartyTarget(filePath, specifier),
-      typeOnly: false,
-    });
+  function visit(node: ts.Node): void {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const typeOnly = clause?.isTypeOnly === true
+        || (clause?.name === undefined && namedSpecifiersAreAllTypeOnly(clause?.namedBindings));
+      addEdge(node.moduleSpecifier, typeOnly);
+    } else if (ts.isExportDeclaration(node)) {
+      addEdge(node.moduleSpecifier, node.isTypeOnly || namedSpecifiersAreAllTypeOnly(node.exportClause));
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      addEdge(node.arguments[0], false);
+    }
+    ts.forEachChild(node, visit);
   }
 
+  visit(source);
   return edges;
 }
 
-function allImportEdges(): ImportEdge[] {
-  return sourceFiles(SRC_ROOT).flatMap((file) => importEdges(file));
-}
+// Every layout rule checks the same source tree.
+const sourceImportEdges = sourceFiles(SRC_ROOT).flatMap(importEdges);
 
 function firstPartyEdges(): ImportEdge[] {
-  return allImportEdges().filter((edge) => edge.target !== null);
+  return sourceImportEdges.filter((edge) => edge.target !== null);
 }
 
 function edgesFromDir(dir: string): ImportEdge[] {
@@ -137,7 +125,7 @@ function edgesFromDir(dir: string): ImportEdge[] {
 
 function allEdgesFromDir(dir: string): ImportEdge[] {
   const prefix = `${dir}/`;
-  return allImportEdges().filter((edge) => edge.importer.startsWith(prefix));
+  return sourceImportEdges.filter((edge) => edge.importer.startsWith(prefix));
 }
 
 function topLevel(relPath: string): string {
@@ -225,14 +213,14 @@ describe("import boundaries", () => {
     // math is import-free and the leaf adds only the color vocabulary and the
     // design-system JS tokens (Node-safe data: the schematic presets' colors).
     expect(
-      formatEdges(allImportEdges().filter((edge) => edge.importer === "theme/canvas-style.ts")),
+      formatEdges(sourceImportEdges.filter((edge) => edge.importer === "theme/canvas-style.ts")),
     ).toEqual([
       "theme/canvas-style.ts -> ../state/schema/colors",
       "theme/canvas-style.ts -> ./color-math",
       "theme/canvas-style.ts -> @codecaine-ai/design-system",
     ]);
     expect(
-      formatEdges(allImportEdges().filter((edge) => edge.importer === "theme/color-math.ts")),
+      formatEdges(sourceImportEdges.filter((edge) => edge.importer === "theme/color-math.ts")),
     ).toEqual([]);
   });
 
@@ -498,7 +486,7 @@ describe("import boundaries", () => {
 
   test("no source imports legacy vendor/blocksuite paths", () => {
     expect(
-      formatEdges(allImportEdges().filter((edge) => /vendor\/blocksuite/.test(edge.specifier))),
+      formatEdges(sourceImportEdges.filter((edge) => /vendor\/blocksuite/.test(edge.specifier))),
     ).toEqual([]);
   });
 });
