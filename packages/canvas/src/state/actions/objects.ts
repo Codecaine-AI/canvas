@@ -415,6 +415,7 @@ export function handleDeleteSelection(
       )
       .map((connection) => connection.id),
   );
+  const changedAnnotationIds: string[] = [];
   const document = {
     ...state.document,
     objects: state.document.objects.filter((object) => !idSet.has(object.id)),
@@ -422,11 +423,12 @@ export function handleDeleteSelection(
       (connection) => !removedConnectionIds.has(connection.id),
     ),
     annotations: state.document.annotations?.filter((annotation) => {
-      if (annotation.target.kind === "object") return !idSet.has(annotation.target.objectId);
-      if (annotation.target.kind === "connection") {
-        return !removedConnectionIds.has(annotation.target.connectionId);
-      }
-      return true;
+      const target = annotation.target;
+      const removed =
+        (target.kind === "object" && idSet.has(target.objectId)) ||
+        (target.kind === "connection" && removedConnectionIds.has(target.connectionId));
+      if (removed) changedAnnotationIds.push(annotation.id);
+      return !removed;
     }),
   };
   return withHistory({ ...state, selection: { kind: "none" } }, document, {
@@ -434,6 +436,6 @@ export function handleDeleteSelection(
     summary: "Deleted selection",
     changedObjectIds: deletedIds,
     changedConnectionIds: [],
-    changedAnnotationIds: [],
+    changedAnnotationIds,
   });
 }
