@@ -32,6 +32,7 @@ import {
   createCanvasAnnotationEvents,
   type CanvasAnnotationEvents,
 } from "./canvas-annotation-events";
+import { sendJson } from "./send-json";
 
 const CANVAS_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const JSON_LIMIT_BYTES = 5 * 1024 * 1024;
@@ -118,16 +119,6 @@ function loadFontFace(face: BundledFace): Promise<Uint8Array | null> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function sendJson(
-  res: ServerResponse,
-  statusCode: number,
-  payload: unknown,
-) {
-  res.statusCode = statusCode;
-  res.setHeader("content-type", "application/json; charset=utf-8");
-  res.end(`${JSON.stringify(payload)}\n`);
 }
 
 function readJsonBody(req: IncomingMessage): Promise<unknown> {

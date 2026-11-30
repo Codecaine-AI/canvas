@@ -2,6 +2,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import { get as httpGet } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve, sep } from "node:path";
+import { sendJson } from "./send-json";
 
 /**
  * Eval-runs read API for the dev-gated Evals page. Serves the historical run
@@ -68,12 +69,6 @@ type EvalScenarioManifest = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown) {
-  res.statusCode = statusCode;
-  res.setHeader("content-type", "application/json; charset=utf-8");
-  res.end(`${JSON.stringify(payload)}\n`);
 }
 
 async function readJsonFile(filePath: string): Promise<unknown> {
