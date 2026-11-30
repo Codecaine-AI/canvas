@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
 /**
@@ -169,6 +170,29 @@ function featureSlice(relPath: string): string | null {
 }
 
 describe("import boundaries", () => {
+  test("finds side-effect imports and ignores import syntax inside comments", () => {
+    const dir = mkdtempSync(join(tmpdir(), "canvas-import-boundaries-"));
+    try {
+      const file = join(dir, "source.ts");
+      writeFileSync(file, [
+        'import "./setup";',
+        'import { type Shape } from "./shape";',
+        'export { color } from "./palette";',
+        'void import("./active");',
+        '// void import("./commented");',
+      ].join("\n"));
+
+      expect(importEdges(file).map(({ specifier, typeOnly }) => [specifier, typeOnly])).toEqual([
+        ["./setup", false],
+        ["./shape", true],
+        ["./palette", false],
+        ["./active", false],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("ui/ is orthogonal: first-party imports stay inside ui/", () => {
     expect(
       formatEdges(edgesFromDir("ui").filter((edge) => !targetStartsWith(edge, ["ui/"]))),
