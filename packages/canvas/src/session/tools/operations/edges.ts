@@ -66,6 +66,7 @@
  */
 import { Type, type Static } from "@mariozechner/pi-ai";
 
+import { endpointChanged } from "../../../state/connection-endpoint";
 import type {
   InteractiveCanvasConnection,
   InteractiveCanvasDocument,
@@ -164,30 +165,6 @@ export const styleEdge = defineOperationTool({
 // ---------------------------------------------------------------------------
 // change_connection
 // ---------------------------------------------------------------------------
-
-function samePosition(
-  a: readonly [number, number] | undefined,
-  b: readonly [number, number] | undefined,
-): boolean {
-  if (!a || !b) return !a && !b;
-  return a[0] === b[0] && a[1] === b[1];
-}
-
-/**
- * The reducer's own endpoint-moved test (state/actions/connections.ts
- * `endpointChanged`), reproduced so the draft agrees with what a committed
- * proposal does: any of the three fields moving counts.
- */
-function endpointChanged(
-  previous: InteractiveCanvasConnection["from"],
-  next: InteractiveCanvasConnection["from"],
-): boolean {
-  return (
-    next.objectId !== previous.objectId
-    || next.anchor !== previous.anchor
-    || !samePosition(next.position, previous.position)
-  );
-}
 
 export const changeConnection = defineOperationTool({
   name: "change_connection",

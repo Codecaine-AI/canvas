@@ -1,5 +1,6 @@
 "use client";
 
+import { endpointChanged } from "../connection-endpoint";
 import { createObjectId, snapGeometry } from "../geometry";
 import type {
   InteractiveCanvasConnection,
@@ -30,25 +31,6 @@ export function hasValidEndpoint(
   return (
     document.objects.some((object) => object.id === endpoint.objectId) &&
     hasValidConnectionAnchor(endpoint.anchor)
-  );
-}
-
-function sameEndpointPosition(
-  a: InteractiveCanvasConnection["from"]["position"],
-  b: InteractiveCanvasConnection["from"]["position"],
-): boolean {
-  if (!a || !b) return !a && !b;
-  return a[0] === b[0] && a[1] === b[1];
-}
-
-function endpointChanged(
-  previous: InteractiveCanvasConnection["from"],
-  next: InteractiveCanvasConnection["from"],
-): boolean {
-  return (
-    next.objectId !== previous.objectId ||
-    next.anchor !== previous.anchor ||
-    !sameEndpointPosition(next.position, previous.position)
   );
 }
 

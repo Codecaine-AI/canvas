@@ -17,6 +17,7 @@ import {
 import { nearestObjectAnchor, pointForAnchor, pointForObjectAnchor } from "./routing";
 import { connectionBoundsForObject } from "../objects/geometry";
 import { isBelowTextType } from "../objects/text-slots";
+import { endpointChanged } from "../state/connection-endpoint";
 import { createObjectId, type CanvasPoint } from "../state/geometry";
 import { objectTypeLabel } from "../state/schema/object-defaults";
 import type {
@@ -187,25 +188,6 @@ function bendDragOverlay(state: ConnectorBendDragGesture) {
       points: state.currentPoints,
     },
   };
-}
-
-function sameEndpointPosition(
-  a: InteractiveCanvasConnection["from"]["position"],
-  b: InteractiveCanvasConnection["from"]["position"],
-): boolean {
-  if (!a || !b) return !a && !b;
-  return a[0] === b[0] && a[1] === b[1];
-}
-
-function endpointChanged(
-  previous: InteractiveCanvasConnection["from"],
-  next: InteractiveCanvasConnection["from"],
-): boolean {
-  return (
-    next.objectId !== previous.objectId ||
-    next.anchor !== previous.anchor ||
-    !sameEndpointPosition(next.position, previous.position)
-  );
 }
 
 function bendEndpointPatch(
