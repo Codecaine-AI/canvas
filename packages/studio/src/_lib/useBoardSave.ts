@@ -23,6 +23,8 @@ export type SaveOptions = {
   force?: boolean;
 };
 
+type SaveResult = "saved" | "blocked" | "failed";
+
 /**
  * The board's save pipeline: one save in flight at a time, the pending
  * document behind it, the revision hashes sent as If-Match, and the conflict
@@ -42,7 +44,7 @@ export function useBoardSave() {
   const activeCanvasIdRef = useRef<string | null>(null);
   const projectBoardRef = useRef<ProjectBoardHandle | null>(null);
   const pendingSaveRef = useRef<InteractiveCanvasDocument | null>(null);
-  const saveInFlightRef = useRef<Promise<boolean> | null>(null);
+  const saveInFlightRef = useRef<Promise<SaveResult> | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const savedSnapshotRef = useRef<string | null>(null);
   const savedFadeTimerRef = useRef<number | null>(null);
@@ -107,8 +109,10 @@ export function useBoardSave() {
       while (true) {
         const existingSave = saveInFlightRef.current;
         if (existingSave) {
-          await existingSave;
+          const result = await existingSave;
           if (saveInFlightRef.current === existingSave) saveInFlightRef.current = null;
+          // Let the notice reach the user before a waiting caller retries the draft.
+          if (result === "blocked" && !options?.force) return false;
           continue;
         }
 
@@ -118,31 +122,33 @@ export function useBoardSave() {
         if ((!id && !project) || !document) return true;
         pendingSaveRef.current = null;
 
-        const save = (async () => {
+        const save = (async (): Promise<SaveResult> => {
           try {
             await saveDocument(document, options);
             savedSnapshotRef.current = JSON.stringify(document);
             if (options?.force) setDiskConflict(false);
             setSaveState("idle");
             if (!options?.keepalive) markSavedBriefly();
-            return true;
+            return "saved";
           } catch (error) {
             if (!pendingSaveRef.current) pendingSaveRef.current = document;
+            setSaveState("failed");
             if (error instanceof CanvasSaveConflictError) {
               setDiskConflict(true);
             } else if (error instanceof ProjectSaveConflictError) {
               setProjectSaveIssue("conflict");
             } else if (error instanceof ProjectBoardLockedError) {
               setProjectSaveIssue("locked");
+            } else {
+              return "failed";
             }
-            setSaveState("failed");
-            return false;
+            return "blocked";
           }
         })();
         saveInFlightRef.current = save;
-        const saved = await save;
+        const result = await save;
         if (saveInFlightRef.current === save) saveInFlightRef.current = null;
-        if (!saved) return false;
+        if (result !== "saved") return false;
       }
     },
     [clearSaveTimer, markSavedBriefly, saveDocument, setDiskConflict],
