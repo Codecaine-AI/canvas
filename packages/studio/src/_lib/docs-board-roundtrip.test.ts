@@ -89,3 +89,19 @@ it.each([
   if (!reloaded.ok) throw new Error(reloaded.detail);
   expect(reloaded.document.description).toBe(expected);
 });
+
+it.each([{ en: "A saved description", fr: "Une description" }, null])(
+  "preserves an opaque Docs description through an unrelated rename",
+  (description) => {
+    const raw = { schemaVersion: 1, id: "translated", mode: "diagram", title: "Original",
+      description, objects: [], connections: [] };
+    const loaded = adaptProjectCanvasToStudio(raw);
+    if (!loaded.ok) throw new Error(loaded.detail);
+    const renamed = { ...loaded.document, title: "Renamed" };
+    const saved = adaptStudioDocumentToProject(renamed, raw);
+    expect(saved.title).toBe("Renamed");
+    expect(saved.description).toEqual(description);
+    expect(adaptStudioDocumentToProject({ ...renamed, description: "New Markdown" }, raw).description)
+      .toBe("New Markdown");
+  },
+);
