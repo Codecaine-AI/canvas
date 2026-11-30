@@ -95,6 +95,7 @@ export function adaptProjectCanvasToStudio(raw: unknown): AdaptToStudioResult {
     schemaVersion: raw.schemaVersion,
     id: raw.id,
     title: raw.title,
+    description: raw.description,
     mode: raw.mode,
     viewport: raw.viewport,
     size: raw.size,
@@ -171,16 +172,22 @@ export function adaptStudioDocumentToProject(
   const objects = framedDocument.objects.map((object) =>
     adaptObjectToDocs(object, originalObjects.get(object.id)),
   );
-  const connections = framedDocument.connections.map((connection) => ({
-    ...(originalConnections.get(connection.id) ?? {}),
-    ...JSON.parse(JSON.stringify(connection)),
-  }));
+  const connections = framedDocument.connections.map((connection) => {
+    const out: Record<string, unknown> = {
+      ...(originalConnections.get(connection.id) ?? {}),
+      ...JSON.parse(JSON.stringify(connection)),
+    };
+    // Reconnecting clears waypoints so the router can pick a new path.
+    if (connection.waypoints === undefined) delete out.waypoints;
+    return out;
+  });
 
-  return {
+  const out: Record<string, unknown> = {
     ...rawDoc,
     schemaVersion: 1,
     id: framedDocument.id,
     title: framedDocument.title,
+    description: framedDocument.description,
     mode: framedDocument.mode,
     viewport: framedDocument.viewport,
     size: framedDocument.size,
@@ -188,4 +195,6 @@ export function adaptStudioDocumentToProject(
     connections,
     annotations: framedDocument.annotations ?? [],
   };
+  if (framedDocument.description === undefined) delete out.description;
+  return out;
 }
