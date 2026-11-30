@@ -64,7 +64,7 @@ it.each([
   }
 });
 
-it("keeps the completed result after an older poll finishes", async () => {
+it.each(["manual refresh", "request deadline"] as const)("recovers from a pending poll after %s", async (recovery) => {
   const pending: Array<(response: Response) => void> = [];
   const intervals = new Map<number, () => void>();
   let nextInterval = 0;
@@ -79,8 +79,14 @@ it("keeps the completed result after an older poll finishes", async () => {
       if (typeof id === "number") intervals.delete(id);
     }),
   };
-  const client: { fetch(input: RequestInfo | URL): Promise<Response> } = globalThis;
-  const http = spyOn(client, "fetch").mockImplementation(async (input) => {
+  const deadlines: AbortController[] = [];
+  const timeout = spyOn(AbortSignal, "timeout").mockImplementation(() => {
+    const controller = new AbortController();
+    deadlines.push(controller);
+    return controller.signal;
+  });
+  const client: Pick<Window, "fetch"> = globalThis;
+  const http = spyOn(client, "fetch").mockImplementation(async (input, init) => {
     if (String(input) === "/api/evals/runs") {
       return Response.json({ runs: [{
         run_id: "run-A", status: "running", started_at: null, finished_at: null,
@@ -90,7 +96,10 @@ it("keeps the completed result after an older poll finishes", async () => {
     if (String(input) !== "/api/evals/runs/run-A") {
       throw new Error(`Unexpected fetch: ${String(input)}`);
     }
-    return new Promise<Response>((resolve) => pending.push(resolve));
+    return new Promise<Response>((resolve, reject) => {
+      pending.push(resolve);
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    });
   });
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -111,13 +120,19 @@ it("keeps the completed result after an older poll finishes", async () => {
     const poll = intervals.values().next().value;
     if (!poll) throw new Error("Expected a poll for the running eval");
     await act(async () => poll());
-    await act(async () => root.render(<EvalsPage refreshSignal={1} />));
+    if (recovery === "request deadline") {
+      await act(async () => deadlines.at(-1)?.abort());
+      await act(async () => poll());
+    } else {
+      await act(async () => root.render(<EvalsPage refreshSignal={1} />));
+    }
     await respond("completed", 1);
     expect(detailStatus()).toBe("completed");
     await respond("running");
     expect(detailStatus()).toBe("completed");
   } finally {
     act(() => root.unmount());
+    timeout.mockRestore();
     http.mockRestore();
     time.clear.mockRestore();
     time.set.mockRestore();
