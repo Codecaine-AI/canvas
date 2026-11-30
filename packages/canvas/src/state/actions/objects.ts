@@ -408,15 +408,25 @@ export function handleDeleteSelection(
     }
   }
   const deletedIds = [...idSet];
+  const removedConnectionIds = new Set(
+    state.document.connections
+      .filter(
+        (connection) => idSet.has(connection.from.objectId) || idSet.has(connection.to.objectId),
+      )
+      .map((connection) => connection.id),
+  );
   const document = {
     ...state.document,
     objects: state.document.objects.filter((object) => !idSet.has(object.id)),
     connections: state.document.connections.filter(
-      (connection) =>
-        !idSet.has(connection.from.objectId) && !idSet.has(connection.to.objectId),
+      (connection) => !removedConnectionIds.has(connection.id),
     ),
     annotations: state.document.annotations?.filter((annotation) => {
-      return !(annotation.target.kind === "object" && idSet.has(annotation.target.objectId));
+      if (annotation.target.kind === "object") return !idSet.has(annotation.target.objectId);
+      if (annotation.target.kind === "connection") {
+        return !removedConnectionIds.has(annotation.target.connectionId);
+      }
+      return true;
     }),
   };
   return withHistory({ ...state, selection: { kind: "none" } }, document, {
