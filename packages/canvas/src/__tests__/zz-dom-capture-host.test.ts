@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { belowBandSize } from "../objects/text-slots";
 import { FIGJAM_CANVAS_STYLE } from "../theme/canvas-style";
 
+const script = fileURLToPath(new URL("../../zz-dom-capture.ts", import.meta.url));
+
 /**
  * The documented capture command (`bun packages/canvas/zz-dom-capture.ts`)
  * runs without the test preload, so it must switch to HarfBuzz itself:
@@ -23,7 +25,6 @@ test("the DOM baseline capture measures captions with HarfBuzz, like the tests a
       schemaVersion: 1, id: "greek", title: "Greek caption", mode: "diagram", objects: [icon], connections: [],
     }));
     const out = join(dir, "capture.json");
-    const script = fileURLToPath(new URL("../../zz-dom-capture.ts", import.meta.url));
     const child = Bun.spawnSync([process.execPath, script, out], {
       env: { ...process.env, ZZ_CANVASES_DIR: dir }, stdout: "pipe", stderr: "pipe",
     });
@@ -32,6 +33,34 @@ test("the DOM baseline capture measures captions with HarfBuzz, like the tests a
     const slot = /<span class="interactive-canvas-object-text-slot"[^>]*>/.exec(viewer)![0];
     const captured = Number(/(?:;|")width:([0-9.]+)px/.exec(slot)![1]);
     expect(captured).toBe(belowBandSize(icon.text, icon, FIGJAM_CANVAS_STYLE).widthPx);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  { mode: "plain", flags: [], problem: "malformed JSON", contents: '{"invalid":' },
+  { mode: "plain", flags: [], problem: "invalid schema", contents: "{}" },
+  { mode: "themed", flags: ["--themes"], problem: "malformed JSON", contents: '{"invalid":' },
+  { mode: "themed", flags: ["--themes"], problem: "invalid schema", contents: "{}" },
+])("$mode capture preserves the baseline on $problem", ({ flags, contents }) => {
+  const dir = mkdtempSync(join(tmpdir(), "zz-capture-"));
+  try {
+    const fixture = "bubba-voice.canvas.json";
+    const out = join(dir, "capture.json");
+    const baseline = Buffer.from('{\n "fixture:bubba-voice": {"viewer": "<main></main>"}\n}\n');
+    writeFileSync(out, baseline);
+    writeFileSync(join(dir, fixture), contents);
+
+    const child = Bun.spawnSync([process.execPath, script, ...flags, out], {
+      env: { ...process.env, ZZ_CANVASES_DIR: dir }, stdout: "pipe", stderr: "pipe",
+    });
+
+    expect(child.stderr.toString()).toContain(fixture);
+    expect({
+      exitCode: child.exitCode,
+      baselinePreserved: readFileSync(out).equals(baseline),
+    }).toEqual({ exitCode: 1, baselinePreserved: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
