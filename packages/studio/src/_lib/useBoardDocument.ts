@@ -30,7 +30,7 @@ export function useBoardDocument(route: Route, { editorRef, onLoadStart }: UseBo
     useState<"idle" | "loading" | "not-found" | "error">("idle");
   const [documentErrorDetail, setDocumentErrorDetail] = useState<string | null>(null);
   const [projectReloadNonce, setProjectReloadNonce] = useState(0);
-  const localReloadRef = useRef<symbol | null>(null);
+  const localReloadRef = useRef<{ onlyIfClean: boolean } | null>(null);
   const save = useBoardSave();
   const {
     setSaveState,
@@ -187,40 +187,40 @@ export function useBoardDocument(route: Route, { editorRef, onLoadStart }: UseBo
     async (options?: { onlyIfClean?: boolean }) => {
       const id = activeCanvasIdRef.current;
       if (!id) return;
-      // Each new reload supersedes pending reloads for this visit to the board.
-      const request = Symbol();
+      // Repeated clicks on the conflict notice use the pending manual reload.
+      if (localReloadRef.current?.onlyIfClean === false) return;
+      const request = { onlyIfClean: options?.onlyIfClean === true };
       localReloadRef.current = request;
-      if (!options?.onlyIfClean) {
+      try {
+        if (!request.onlyIfClean) {
+          clearSaveTimer();
+          pendingSaveRef.current = null;
+          await saveInFlightRef.current;
+          if (localReloadRef.current !== request) return;
+        }
+        const baseHash = canvasHashRef.current;
+        const baseSnapshot = savedSnapshotRef.current;
+        const result = await fetchCanvas(id).catch(() => null);
+        if (!result || localReloadRef.current !== request || activeCanvasIdRef.current !== id) return;
+        const saving = saveInFlightRef.current !== null;
+        if (options?.onlyIfClean && (pendingSaveRef.current || saving)) {
+          setDiskConflict(true);
+          return;
+        }
+        // A save can start or finish while the GET is pending.
+        if (saving || canvasHashRef.current !== baseHash || savedSnapshotRef.current !== baseSnapshot) return;
         clearSaveTimer();
         pendingSaveRef.current = null;
-        await saveInFlightRef.current;
-        if (localReloadRef.current !== request) return;
+        canvasHashRef.current = result.contentHash;
+        const document = clone(result.canvas);
+        savedSnapshotRef.current = JSON.stringify(document);
+        setDiskConflict(false);
+        setSaveState("idle");
+        setActiveDocument(document);
+        editorRef.current?.loadDocument(clone(document));
+      } finally {
+        if (localReloadRef.current === request) localReloadRef.current = null;
       }
-      const baseHash = canvasHashRef.current;
-      const baseSnapshot = savedSnapshotRef.current;
-      let result: Awaited<ReturnType<typeof fetchCanvas>>;
-      try {
-        result = await fetchCanvas(id);
-      } catch {
-        return;
-      }
-      if (!result || localReloadRef.current !== request || activeCanvasIdRef.current !== id) return;
-      const saving = saveInFlightRef.current !== null;
-      if (options?.onlyIfClean && (pendingSaveRef.current || saving)) {
-        setDiskConflict(true);
-        return;
-      }
-      // A save can start or finish while the GET is pending.
-      if (saving || canvasHashRef.current !== baseHash || savedSnapshotRef.current !== baseSnapshot) return;
-      clearSaveTimer();
-      pendingSaveRef.current = null;
-      canvasHashRef.current = result.contentHash;
-      const document = clone(result.canvas);
-      savedSnapshotRef.current = JSON.stringify(document);
-      setDiskConflict(false);
-      setSaveState("idle");
-      setActiveDocument(document);
-      editorRef.current?.loadDocument(clone(document));
     },
     [clearSaveTimer, setDiskConflict],
   );
@@ -242,7 +242,11 @@ export function useBoardDocument(route: Route, { editorRef, onLoadStart }: UseBo
   const handleCanvasFileChanged = useCallback(
     (payload: CanvasFileChangedPayload) => {
       if (payload.id !== activeCanvasIdRef.current) return;
-      if (payload.hash === canvasHashRef.current) return;
+      if (payload.hash === canvasHashRef.current) {
+        // Disk returned to the loaded revision while a watcher GET was pending.
+        if (localReloadRef.current?.onlyIfClean) localReloadRef.current = null;
+        return;
+      }
       if (diskConflictRef.current || pendingSaveRef.current || saveInFlightRef.current) {
         setDiskConflict(true);
         return;

@@ -41,6 +41,29 @@ test("a late external reload cannot replace a newer revision of the same clean b
     await act(async () => { respondOlder(revision("older")); await older; });
     expect({ document: hook.result.current.activeDocument?.title, editor: editorLoads.at(-1) })
       .toEqual({ document: "latest", editor: "latest" });
+
+    // A double click on Reload can still recover a draft after a save conflict.
+    const board = hook.result.current.activeDocument;
+    if (!board) throw new Error("Expected a loaded board");
+    act(() => hook.result.current.queueAutosave({ ...board, title: "draft" }));
+    await act(async () => {
+      const saving = hook.result.current.flushPendingSave({ keepalive: true });
+      pending.shift()!(Response.json({ currentHash: "disk" }, { status: 412 }));
+      await saving;
+    });
+    expect(hook.result.current.diskConflict).toBe(true);
+    await act(async () => {
+      const first = hook.result.current.reloadLocalCanvas();
+      await Promise.resolve();
+      const second = hook.result.current.reloadLocalCanvas();
+      await Promise.resolve();
+      const successfulRead = pending.shift()!;
+      pending.shift()?.(new Response(null, { status: 503 }));
+      successfulRead(revision("disk"));
+      await Promise.all([first, second]);
+    });
+    expect([hook.result.current.activeDocument?.title, editorLoads.at(-1), hook.result.current.diskConflict])
+      .toEqual(["disk", "disk", false]);
   } finally {
     unmount?.();
     globalThis.fetch = originalFetch;
