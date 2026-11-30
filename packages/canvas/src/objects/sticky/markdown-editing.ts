@@ -689,6 +689,13 @@ function insertLineBreak(
   return replaceRange(base, { start: caret, end: caret }, `\n${continuationPrefix}`);
 }
 
+function deleteCodePointAt(source: string, offset: number): StickyMarkdownEditResult {
+  // A backward delete can land on the second UTF-16 unit of a pair.
+  const start = (source.codePointAt(offset - 1) ?? 0) > 0xffff ? offset - 1 : offset;
+  const width = (source.codePointAt(start) ?? 0) > 0xffff ? 2 : 1;
+  return replaceRange(source, { start, end: start + width }, "");
+}
+
 /**
  * Applies the same edit the live contentEditable intercepted, but against the
  * raw markdown source. The returned selection is also in source coordinates,
@@ -729,10 +736,10 @@ export function applyStickyMarkdownEdit(
       };
     }
 
-    return replaceRange(source, { start: normalized.start - 1, end: normalized.start }, "");
+    return deleteCodePointAt(source, normalized.start - 1);
   }
 
   if (normalized.start !== normalized.end) return replaceRange(source, normalized, "");
   if (normalized.start === source.length) return { source, selection: normalized };
-  return replaceRange(source, { start: normalized.start, end: normalized.start + 1 }, "");
+  return deleteCodePointAt(source, normalized.start);
 }
