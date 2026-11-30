@@ -6,6 +6,8 @@ import { Lightbox } from "./_components/Lightbox";
 import { RunDetail } from "./_components/RunDetail";
 import { RunList } from "./_components/RunList";
 
+const DETAIL_REQUEST_TIMEOUT_MS = 30_000;
+
 export type EvalsPageProps = {
   /** Bumped by the shell topbar's Refresh button: reload the runs and the selected run. */
   refreshSignal?: number;
@@ -27,12 +29,12 @@ export function EvalsPage({ refreshSignal = 0, boardBackground }: EvalsPageProps
   const [detail, setDetail] = useState<EvalRunDetail | null>(null);
   const [detailState, setDetailState] = useState<"loading" | "idle" | "error">("idle");
   const [lightbox, setLightbox] = useState<LightboxTarget | null>(null);
-  const activeSelection = useRef<{ runId: string } | null>(null);
+  const activeSelection = useRef<{ runId: string; request: symbol | null } | null>(null);
 
   useLayoutEffect(() => {
     if (!selectedRunId) return;
     // Revisiting a run creates a new selection for its requests.
-    activeSelection.current = { runId: selectedRunId };
+    activeSelection.current = { runId: selectedRunId, request: null };
     return () => {
       activeSelection.current = null;
     };
@@ -52,19 +54,26 @@ export function EvalsPage({ refreshSignal = 0, boardBackground }: EvalsPageProps
   const loadDetail = useCallback(async (runId: string, options?: { silent?: boolean }) => {
     const selection = activeSelection.current;
     if (selection?.runId !== runId) return;
+    // A refresh supersedes pending work. A poll waits for the next free tick.
+    if (options?.silent && selection.request !== null) return;
+    const request = Symbol();
+    selection.request = request;
     if (!options?.silent) setDetailState("loading");
     try {
       const result = await fetchJson<EvalRunDetail>(
         `/api/evals/runs/${encodeURIComponent(runId)}`,
+        AbortSignal.timeout(DETAIL_REQUEST_TIMEOUT_MS),
       );
-      if (selection !== activeSelection.current) return;
+      if (selection !== activeSelection.current || selection.request !== request) return;
       setDetail(result);
       setDetailState("idle");
     } catch {
-      if (selection === activeSelection.current && !options?.silent) {
+      if (selection === activeSelection.current && selection.request === request && !options?.silent) {
         setDetail(null);
         setDetailState("error");
       }
+    } finally {
+      if (selection.request === request) selection.request = null;
     }
   }, []);
 
