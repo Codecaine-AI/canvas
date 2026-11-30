@@ -23,6 +23,8 @@ import { useCanvasStyleSettings } from "@/shared/useCanvasStyleSettings";
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname, window.location.search));
+  const committedUrl = useRef(window.location.href);
+  const navigationAttempt = useRef(0);
   // Bumped by the Evals page's Refresh button in the shell topbar.
   const [evalsRefreshSignal, setEvalsRefreshSignal] = useState(0);
   const pageTitle = shellPageTitle(route) ?? APP_NAME;
@@ -46,17 +48,30 @@ export function App() {
     editorRef,
     onLoadStart: () => setEditorState(null),
   });
-  const { activeDocument, setActiveDocument, documentState, documentErrorDetail, flushPendingSave } = board;
+  const { activeDocument, setActiveDocument, documentState, documentErrorDetail, flushPendingSave, canLeaveBoard } = board;
 
   useEffect(() => {
     const handlePopState = async () => {
-      const nextRoute = parseRoute(window.location.pathname, window.location.search);
-      await flushPendingSave();
-      setRoute(nextRoute);
+      const attempt = ++navigationAttempt.current;
+      const target = new URL(window.location.href);
+      if (target.href === committedUrl.current) return;
+      const canLeave = await canLeaveBoard();
+      if (attempt !== navigationAttempt.current || target.href !== window.location.href) return;
+      if (!canLeave) {
+        // The browser already moved. Restore the editor URL and keep the
+        // attempted destination immediately behind it for the next Back.
+        window.history.pushState({}, "", committedUrl.current);
+        return;
+      }
+      committedUrl.current = target.href;
+      setRoute(parseRoute(target.pathname, target.search));
     };
     window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, [flushPendingSave]);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      navigationAttempt.current++;
+    };
+  }, [canLeaveBoard]);
 
   useEffect(() => {
     const handleBeforeUnload = () => {
@@ -76,10 +91,10 @@ export function App() {
   }, [loadCanvases, route.name]);
 
   const handleBackToBoards = async () => {
+    const attempt = navigationAttempt.current;
+    const noticeAlreadyVisible = board.projectSaveIssue !== null || board.diskConflict;
     const saved = await flushPendingSave();
-    // A conflicted/locked board can never flush — the on-disk copy is the
-    // source of truth there, so leaving must not be blocked by it.
-    if (saved || board.projectSaveIssue !== null || board.diskConflict) navigate("/");
+    if ((saved || noticeAlreadyVisible) && attempt === navigationAttempt.current) navigate("/");
   };
 
   if (isDocumentRoute(route) || route.name === "project") {
