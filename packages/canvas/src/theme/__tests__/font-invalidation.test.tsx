@@ -4,13 +4,15 @@ import { useMemo } from "react";
 import { useHarfBuzz } from "@codecaine-ai/text-measure/headless";
 import { useResolvedCanvasStyle } from "../canvas-style-context";
 import { fitText, useBrowserFonts } from "../../../../text-measure/src/browser";
-import { useTableBackend } from "../../../../text-measure/src/index";
+import { onBackendChange, useTableBackend } from "../../../../text-measure/src/index";
 import { parseFontKey } from "../../../../text-measure/src/font";
 import { tableBackend } from "../../../../text-measure/src/table-backend";
 
 test("measured layout invalidates when a second browser font becomes exact", async () => {
   const font = { family: "Inter", weight: 600, size: 16 };
-  const measure = () => fitText("A title", font, { width: 160, lineHeight: 20 }).reliable;
+  const box = { width: 160, lineHeight: 20 };
+  const measure = () => fitText("A title", font, box).reliable;
+  const measureUnloaded = () => fitText("Another title", { ...font, weight: 700 }, box);
   const origCanvas = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
   const origFace = Object.getOwnPropertyDescriptor(globalThis, "FontFace");
   const origFonts = Object.getOwnPropertyDescriptor(document, "fonts");
@@ -33,6 +35,7 @@ test("measured layout invalidates when a second browser font becomes exact", asy
     value: { load: async () => [{ status: "loaded" }], check: () => true },
   });
   let unmount: (() => void) | undefined;
+  let unsubscribe: (() => void) | undefined;
   try {
     useTableBackend();
     await useBrowserFonts({ faces: ["inter-400"], throwOnFailure: true });
@@ -41,11 +44,21 @@ test("measured layout invalidates when a second browser font becomes exact", asy
       return useMemo(measure, [style]);
     });
     unmount = layout.unmount;
+    const unloadedBefore = measureUnloaded();
+    expect(unloadedBefore.reasons).toEqual(["approximate-backend"]);
+    let changes = 0;
+    unsubscribe = onBackendChange(() => { changes++; });
     expect(layout.result.current).toBe(false);
     await act(async () => { await useBrowserFonts({ faces: ["inter-600"], throwOnFailure: true }); });
     expect(measure()).toBe(true);
     expect(layout.result.current).toBe(true);
+    expect(measureUnloaded()).toEqual(unloadedBefore);
+    expect(changes).toBe(1);
+
+    await act(async () => { await useBrowserFonts({ faces: ["inter-600"], throwOnFailure: true }); });
+    expect(changes).toBe(1);
   } finally {
+    unsubscribe?.();
     unmount?.();
     await useHarfBuzz();
     if (origCanvas) Object.defineProperty(globalThis, "OffscreenCanvas", origCanvas);

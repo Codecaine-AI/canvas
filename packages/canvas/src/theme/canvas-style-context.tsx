@@ -18,7 +18,7 @@
  */
 
 import { createContext, useContext, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { activeBackend, onBackendChange } from "@codecaine-ai/text-measure";
+import { backendSwitches, onBackendChange } from "@codecaine-ai/text-measure";
 import {
   CANVAS_STYLE_CONTROLS,
   DEFAULT_CANVAS_STYLE,
@@ -55,11 +55,6 @@ function resolveAgainstParent(parent: CanvasStyle, value: CanvasStyleInput): Can
   });
 }
 
-/** The active text-measure backend's name — the snapshot measured layout depends on. */
-function measuringBackend(): string {
-  return activeBackend().name;
-}
-
 /**
  * `value` merged over the inherited style and normalized. The result is
  * memoized on the resolved tokens (all of them, palette included), not on
@@ -77,10 +72,10 @@ export function useResolvedCanvasStyle(value?: CanvasStyleInput): CanvasStyle {
   const merged = value === undefined ? parent : resolveAgainstParent(parent, value);
   // Normalized styles share one key order, so the JSON is a stable identity.
   const key = JSON.stringify(merged);
-  const backend = useSyncExternalStore(onBackendChange, measuringBackend, measuringBackend);
-  const firstBackend = useRef(backend).current;
+  const switches = useSyncExternalStore(onBackendChange, backendSwitches, backendSwitches);
+  const firstSwitches = useRef(switches).current;
   // `merged` is intentionally captured from the render that changed `key`.
-  return useMemo(() => (backend === firstBackend ? merged : { ...merged }), [key, backend]);
+  return useMemo(() => (switches === firstSwitches ? merged : { ...merged }), [key, switches]);
 }
 
 export interface CanvasStyleProviderProps {

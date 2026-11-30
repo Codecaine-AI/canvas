@@ -31,7 +31,7 @@ export { BUNDLED_FACES } from "./faces.ts";
 export { fitText, measureWidth, uncoveredChars, wrapText } from "./measure.ts";
 export { wrapRuns } from "./runs.ts";
 export { fontToCss } from "./font.ts";
-export { activeBackend, onBackendChange } from "./backend.ts";
+export { activeBackend, backendSwitches, onBackendChange } from "./backend.ts";
 
 /**
  * Switches back to the default table backend (approximate, always available).

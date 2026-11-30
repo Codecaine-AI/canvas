@@ -216,7 +216,7 @@ export function setBackend(backend: MeasureBackend): void {
   requestBackend().complete(backend);
 }
 
-/** Backend switches so far in the process (every copy). */
+/** Snapshot for onBackendChange. Counts every switch, including replacements with the same name. */
 export function backendSwitches(): number {
   return registry.switches;
 }
