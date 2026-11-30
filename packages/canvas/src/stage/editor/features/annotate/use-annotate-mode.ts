@@ -10,6 +10,7 @@ import {
 import type { CanvasAction } from "../../../../state/actions";
 import type { CanvasPoint } from "../../../../state/geometry";
 import type { InteractiveCanvasDocument } from "../../../../state/schema";
+import { useCanvasStyle } from "../../../../theme/canvas-style-context";
 import { resolveHit } from "../../pipeline/use-interaction-pipeline";
 import { stageScreenPointFromClient } from "../../pipeline/stage-dom";
 
@@ -60,6 +61,7 @@ export function useAnnotateMode({
   screenToWorld,
   zoom = 1,
 }: UseAnnotateModeArgs): AnnotateModeApi {
+  const canvasStyle = useCanvasStyle();
   const [popup, setPopup] = useState<AnnotationPopupState | null>(null);
   const [hint, setHint] = useState<AnnotationHintState | null>(null);
   const [hoveredObjectId, setHoveredObjectId] = useState<string | null>(null);
@@ -123,7 +125,7 @@ export function useAnnotateMode({
       event.stopPropagation();
       const anchor = stageScreenPointFromClient(event.nativeEvent, stage);
       const world = screenToWorld(anchor);
-      const hit = resolveHit(target, document, world, { zoom });
+      const hit = resolveHit(target, document, world, { zoom, canvasStyle });
       setHoveredObjectId(null);
       if (hit.kind !== "object") {
         dispatch({ type: "canvas.select", selection: { kind: "none" } });
@@ -139,7 +141,7 @@ export function useAnnotateMode({
       });
       setPopup({ objectId: hit.objectId, anchor });
     },
-    [clearHint, dispatch, document, enabled, screenToWorld, showEmptyCanvasHint, zoom],
+    [canvasStyle, clearHint, dispatch, document, enabled, screenToWorld, showEmptyCanvasHint, zoom],
   );
 
   const handleStagePointerMove = useCallback(
@@ -150,10 +152,10 @@ export function useAnnotateMode({
       if (target.closest("[data-annotation-popup], [data-annotation-pin]")) return;
       const screen = stageScreenPointFromClient(event.nativeEvent, stage);
       const world = screenToWorld(screen);
-      const hit = resolveHit(target, document, world, { zoom });
+      const hit = resolveHit(target, document, world, { zoom, canvasStyle });
       setHoveredObjectId(hit.kind === "object" ? hit.objectId : null);
     },
-    [document, enabled, screenToWorld, zoom],
+    [canvasStyle, document, enabled, screenToWorld, zoom],
   );
 
   const handleStagePointerLeave = useCallback(() => setHoveredObjectId(null), []);
