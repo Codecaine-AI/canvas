@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@codecaine-ai/canvas/ui/button";
 import { Input } from "@codecaine-ai/canvas/ui/input";
 import { LinkIcon } from "@codecaine-ai/canvas/ui/icons";
@@ -36,27 +36,36 @@ export function ProjectBoardsSection() {
   const [editingOrigin, setEditingOrigin] = useState(false);
   const [originDraft, setOriginDraft] = useState(origin);
 
-  const loadBoards = useCallback(async (serverOrigin: string) => {
+  useEffect(() => {
     setState("loading");
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), LIST_TIMEOUT_MS);
-    try {
-      const result = await listProjectBoards(serverOrigin, controller.signal);
-      result.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-      setBoards(result);
-      setState("idle");
-    } catch {
-      // Server down or unreachable — quiet not-connected state, no error spam.
-      setBoards([]);
-      setState("offline");
-    } finally {
-      window.clearTimeout(timeout);
-    }
-  }, []);
+    let current = true;
 
-  useEffect(() => {
-    void loadBoards(origin);
-  }, [loadBoards, origin]);
+    async function loadBoards() {
+      try {
+        const result = await listProjectBoards(origin, controller.signal);
+        if (!current) return;
+        result.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        setBoards(result);
+        setState("idle");
+      } catch {
+        if (!current) return;
+        // Server down or unreachable — quiet not-connected state, no error spam.
+        setBoards([]);
+        setState("offline");
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+
+    void loadBoards();
+    return () => {
+      current = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [origin]);
 
   const submitOrigin = (event: FormEvent) => {
     event.preventDefault();
