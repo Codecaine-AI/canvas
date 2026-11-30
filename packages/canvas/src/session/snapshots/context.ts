@@ -335,20 +335,6 @@ export function userRequestsSnapshot(session: LayoutSession): string {
   return formatRequestQueue(session.requests);
 }
 
-/** Digest + diagnostics over the current draft. */
-export function boardReport(session: LayoutSession): {
-  digest: string;
-  diagnostics: Diagnostic[];
-  diagnosticsText: string;
-} {
-  const diagnostics = sessionDiagnostics(session);
-  return {
-    digest: formatBoardDigest(session.draft),
-    diagnostics,
-    diagnosticsText: formatDiagnostics(diagnostics),
-  };
-}
-
 /** Scope ids for lint filtering: baseline scope + draft-created objects. */
 export function lintScopeIds(
   session: LayoutSession,
@@ -358,18 +344,6 @@ export function lintScopeIds(
     .filter((object) => !session.baseline.objects.some((baseline) => baseline.id === object.id))
     .map((object) => object.id);
   return [...session.scopeIds, ...created];
-}
-
-/** The current scope frame, unioned over baseline-scoped and newly created objects. */
-export function solvedFrame(session: LayoutSession): Rect {
-  const ids = new Set(lintScopeIds(session, session.draft));
-  const scoped = session.draft.objects.filter((object) => ids.has(object.id));
-  if (scoped.length === 0) return session.scopeResolution.frame;
-  const x = Math.min(...scoped.map((object) => object.geometry.x));
-  const y = Math.min(...scoped.map((object) => object.geometry.y));
-  const right = Math.max(...scoped.map((object) => object.geometry.x + object.geometry.width));
-  const bottom = Math.max(...scoped.map((object) => object.geometry.y + object.geometry.height));
-  return { x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y) };
 }
 
 /**

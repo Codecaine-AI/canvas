@@ -219,19 +219,6 @@ function edgeLine(
   return `${parts.join(" ")}${route === "" ? "" : ` · ${route}`}`;
 }
 
-export function formatBoardObjectsDigest(document: InteractiveCanvasDocument): string {
-  const lines = objectTreeLines(document);
-  if (!pageFrameOf(document)) lines.unshift("(no base section)");
-  return lines.join("\n");
-}
-
-export function formatBoardEdgesDigest(document: InteractiveCanvasDocument): string {
-  if (document.connections.length === 0) return "";
-  return document.connections
-    .map((connection) => edgeLine(connection, document))
-    .join("\n");
-}
-
 export function formatBoardDigest(document: InteractiveCanvasDocument): string {
   const lines: string[] = [];
   const frame = pageFrameOf(document);
