@@ -34,7 +34,13 @@ test.each([
       ? selection
       : { kind: "objects", objectIds: [...selection.objectIds] },
   });
-  const actual = reduceInteractiveCanvasState(selected, { type: "canvas.deleteSelection" }).document;
-  expect(actual.connections.map(({ id }) => id)).toEqual(["bc"]);
-  expect(actual.annotations?.map(({ id }) => id)).toEqual(["on-bc"]);
+  const deleted = reduceInteractiveCanvasState(selected, { type: "canvas.deleteSelection" });
+  expect(deleted.document.connections.map(({ id }) => id)).toEqual(["bc"]);
+  expect(deleted.document.annotations?.map(({ id }) => id)).toEqual(["on-bc"]);
+
+  const undone = reduceInteractiveCanvasState(deleted, { type: "canvas.undo" });
+  expect(undone.document).toEqual(initial.document);
+
+  const redone = reduceInteractiveCanvasState(undone, { type: "canvas.redo" });
+  expect(redone.document).toEqual(deleted.document);
 });
