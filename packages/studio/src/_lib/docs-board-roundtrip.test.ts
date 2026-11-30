@@ -28,15 +28,20 @@ it("keeps a reconnected project edge on its automatic route after save and reloa
   };
   const loaded = adaptProjectCanvasToStudio(savedBoard);
   if (!loaded.ok) throw new Error(loaded.detail);
+  const unchanged = adaptStudioDocumentToProject(loaded.document, savedBoard);
+  expect(unchanged.connections).toMatchObject([
+    { waypoints: [[260, 160], [260, 280], [310, 280], [310, 160]] },
+  ]);
+  expect(unchanged).not.toHaveProperty("description");
   const reconnected = reduceInteractiveCanvasState(createInteractiveCanvasState(loaded.document), {
     type: "canvas.updateConnection",
     connectionId: "route",
     patch: { to: { objectId: "c", anchor: "top" } },
   });
   expect(reconnected.document.connections[0]?.waypoints).toBeUndefined();
-  const wire = JSON.parse(JSON.stringify(adaptStudioDocumentToProject(reconnected.document, savedBoard)));
-  expect(wire.connections[0]?.docsOnly).toBe("preserve me");
-  const reloaded = adaptProjectCanvasToStudio(wire);
+  const wire = adaptStudioDocumentToProject(reconnected.document, savedBoard);
+  expect(wire.connections).toMatchObject([{ docsOnly: "preserve me" }]);
+  const reloaded = adaptProjectCanvasToStudio(JSON.parse(JSON.stringify(wire)));
   if (!reloaded.ok) throw new Error(reloaded.detail);
   expect(reloaded.document.connections[0]?.to).toEqual({ objectId: "c", anchor: "top" });
   expect(reloaded.document.connections[0]?.waypoints).toBeUndefined();
@@ -56,11 +61,16 @@ it("loads the board's Markdown description from a current project sidecar", () =
   expect(loaded.document.description).toBe("Queue flow\n\n- Intake\n- Delivery");
 });
 
-it("writes the updated Markdown description into the project sidecar", () => {
+it.each([
+  { change: "adds", original: {}, edit: "New **description**", expected: "New **description**" },
+  { change: "updates", original: { description: "Old description" }, edit: "Updated **description**", expected: "Updated **description**" },
+  { change: "removes", original: { description: "Old description" }, edit: "", expected: undefined },
+])("$change the project board description through save and reload", ({ original, edit, expected }) => {
   const savedBoard = {
     schemaVersion: 1,
     id: "described-board",
-    description: "Old description",
+    ...original,
+    docsOnly: { audience: "Operators" },
     mode: "diagram",
     objects: [],
     connections: [],
@@ -69,9 +79,13 @@ it("writes the updated Markdown description into the project sidecar", () => {
   if (!loaded.ok) throw new Error(loaded.detail);
   const edited = reduceInteractiveCanvasState(createInteractiveCanvasState(loaded.document), {
     type: "canvas.applyAgentPatch",
-    operations: [{ type: "updateDescription", description: "Updated **description**" }],
+    operations: [{ type: "updateDescription", description: edit }],
   });
-  expect(edited.document.description).toBe("Updated **description**");
-  const wire = JSON.parse(JSON.stringify(adaptStudioDocumentToProject(edited.document, savedBoard)));
-  expect(wire.description).toBe("Updated **description**");
+  const wire = adaptStudioDocumentToProject(edited.document, savedBoard);
+  expect(wire.docsOnly).toEqual({ audience: "Operators" });
+  if (expected === undefined) expect(wire).not.toHaveProperty("description");
+  else expect(wire.description).toBe(expected);
+  const reloaded = adaptProjectCanvasToStudio(JSON.parse(JSON.stringify(wire)));
+  if (!reloaded.ok) throw new Error(reloaded.detail);
+  expect(reloaded.document.description).toBe(expected);
 });
