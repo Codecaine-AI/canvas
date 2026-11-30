@@ -268,6 +268,7 @@ export function useBoardDocument(route: Route, { editorRef, onLoadStart }: UseBo
     diskConflict: save.diskConflict,
     diskConflictRef,
     flushPendingSave,
+    canLeaveBoard: save.canLeaveBoard,
     queueAutosave,
     reloadProjectBoard,
     reloadLocalCanvas,

@@ -65,6 +65,12 @@ it("recovers a renamed board after browser Back encounters a temporary save fail
       await act(async () => card!.click());
     }
     expect(editorTitle()?.textContent).toBe("Revised");
+    expect(window.location.pathname).toBe("/canvas/history");
+
+    await act(async () => window.history.back());
+    expect(window.location.pathname).toBe("/");
+    expect(editorTitle()).toBeNull();
+    expect(disk.title).toBe("Revised");
   } finally {
     await act(async () => root.unmount());
     container.remove();

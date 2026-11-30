@@ -31,8 +31,9 @@ export type SaveOptions = {
  */
 export function useBoardSave() {
   const [, setSaveState] = useState<"idle" | "failed" | "saved">("idle");
-  const [projectSaveIssue, setProjectSaveIssue] =
+  const [projectSaveIssue, setProjectSaveIssueState] =
     useState<"conflict" | "locked" | null>(null);
+  const projectSaveIssueRef = useRef(projectSaveIssue);
   // Local board changed on disk under unsaved edits (or a PUT got 412).
   // Autosave pauses until the user picks Reload or Keep mine.
   const [diskConflict, setDiskConflictState] = useState(false);
@@ -46,6 +47,11 @@ export function useBoardSave() {
   const saveTimerRef = useRef<number | null>(null);
   const savedSnapshotRef = useRef<string | null>(null);
   const savedFadeTimerRef = useRef<number | null>(null);
+
+  const setProjectSaveIssue = useCallback((issue: typeof projectSaveIssue) => {
+    projectSaveIssueRef.current = issue;
+    setProjectSaveIssueState(issue);
+  }, []);
 
   const setDiskConflict = useCallback((value: boolean) => {
     diskConflictRef.current = value;
@@ -98,7 +104,7 @@ export function useBoardSave() {
       });
       if (activeCanvasIdRef.current === id) canvasHashRef.current = contentHash;
     },
-    [],
+    [setProjectSaveIssue],
   );
 
   const flushPendingSave = useCallback(
@@ -145,8 +151,15 @@ export function useBoardSave() {
         if (!saved) return false;
       }
     },
-    [clearSaveTimer, markSavedBriefly, saveDocument, setDiskConflict],
+    [clearSaveTimer, markSavedBriefly, saveDocument, setDiskConflict, setProjectSaveIssue],
   );
+
+  const canLeaveBoard = useCallback(async () => {
+    const saved = await flushPendingSave();
+    // An explicit conflict or lock permits leaving, even when it first
+    // surfaced during this flush and React has yet to render the notice.
+    return saved || diskConflictRef.current || projectSaveIssueRef.current !== null;
+  }, [flushPendingSave]);
 
   return {
     setSaveState,
@@ -164,5 +177,6 @@ export function useBoardSave() {
     savedSnapshotRef,
     clearSaveTimer,
     flushPendingSave,
+    canLeaveBoard,
   };
 }
