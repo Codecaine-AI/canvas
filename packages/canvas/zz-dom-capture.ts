@@ -68,6 +68,7 @@ function runCapture(outPath: string, themed = false): number {
   if (corpus.failures.length > 0) {
     console.warn(`Fixture load/validation failures (${corpus.failures.length}):`);
     for (const failure of corpus.failures) console.warn(`  - ${failure.file}: ${failure.message}`);
+    return 1;
   }
   const capture = themed ? captureThemedCorpus(corpus) : captureCorpus(corpus);
   writeFileSync(outPath, JSON.stringify(capture, null, 1));
