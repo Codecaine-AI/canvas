@@ -187,7 +187,6 @@ export function adaptStudioDocumentToProject(
     schemaVersion: 1,
     id: framedDocument.id,
     title: framedDocument.title,
-    description: framedDocument.description,
     mode: framedDocument.mode,
     viewport: framedDocument.viewport,
     size: framedDocument.size,
@@ -195,6 +194,8 @@ export function adaptStudioDocumentToProject(
     connections,
     annotations: framedDocument.annotations ?? [],
   };
-  if (framedDocument.description === undefined) delete out.description;
+  // Studio edits Markdown. Other description formats belong to the Docs sidecar.
+  if (framedDocument.description !== undefined) out.description = framedDocument.description;
+  else if (typeof rawDoc.description === "string") delete out.description;
   return out;
 }
