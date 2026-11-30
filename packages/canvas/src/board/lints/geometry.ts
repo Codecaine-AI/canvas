@@ -37,10 +37,6 @@ export interface Point { x: number; y: number }
 
 /** Figjam-style chip height. */
 export const CHIP_HEIGHT = 30;
-/** Figjam-style horizontal text padding, per side. */
-export const CHIP_PADDING_X = 12;
-/** Figjam-style minimum chip width. */
-export const CHIP_MIN_WIDTH = 41;
 /** Air a chip wants on each side, for authoring and text-fit advice; no lint fires on it. */
 export const CHIP_CLEARANCE = 16;
 
