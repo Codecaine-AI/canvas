@@ -2,8 +2,8 @@
 
 import type { InteractiveCanvasDocument } from "../../../../state/schema";
 import type { ViewportState } from "../../../viewport";
-import { HoverHighlight } from "../selection/HoverHighlight";
-import { SelectionBox } from "../selection/SelectionBox";
+import { HoverHighlight } from "../../components/HoverHighlight";
+import { SelectionBox } from "../../components/SelectionBox";
 
 export interface AnnotateFeedbackProps {
   document: InteractiveCanvasDocument;

@@ -67,7 +67,7 @@ export {
   applyResizeHandle,
   resizeCursorFor,
 } from "./stage/editor/features/selection/resize";
-export { SelectionBox } from "./stage/editor/features/selection/SelectionBox";
+export { SelectionBox } from "./stage/editor/components/SelectionBox";
 export {
   defaultGeometryForPlacement,
   objectTypeForTool,
