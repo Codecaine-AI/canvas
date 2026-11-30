@@ -63,3 +63,62 @@ it.each([
     fetchStub.mockRestore();
   }
 });
+
+it("keeps the completed result after an older poll finishes", async () => {
+  const pending: Array<(response: Response) => void> = [];
+  const intervals = new Map<number, () => void>();
+  let nextInterval = 0;
+  const time = {
+    set: spyOn(window, "setInterval").mockImplementation((callback) => {
+      if (typeof callback !== "function") throw new Error("Expected a callback");
+      intervals.set(++nextInterval, () => callback());
+      return nextInterval;
+    }),
+    clear: spyOn(window, "clearInterval").mockImplementation((id) => {
+      if (typeof id === "number") intervals.delete(id);
+    }),
+  };
+  const client: { fetch(input: RequestInfo | URL): Promise<Response> } = globalThis;
+  const http = spyOn(client, "fetch").mockImplementation(async (input) => {
+    if (String(input) === "/api/evals/runs") {
+      return Response.json({ runs: [{
+        run_id: "run-A", status: "running", started_at: null, finished_at: null,
+        scenario_count: 0, has_scorecard: false, mean_score: null,
+      }] });
+    }
+    if (String(input) !== "/api/evals/runs/run-A") {
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    }
+    return new Promise<Response>((resolve) => pending.push(resolve));
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const detailStatus = () =>
+    container.querySelector("h2")?.nextElementSibling?.textContent;
+  async function respond(status: string, order = 0) {
+    const [resolve] = pending.splice(order, 1);
+    if (!resolve) throw new Error("Expected a pending detail request");
+    await act(async () => resolve(Response.json({
+      run_id: "run-A", status, progress: null, scorecard: null,
+      fingerprint_md: null, scenarios: [], live: null,
+    } satisfies EvalRunDetail)));
+  }
+  try {
+    await act(async () => root.render(<EvalsPage />));
+    await respond("running");
+    expect(detailStatus()).toBe("running");
+    const poll = intervals.values().next().value;
+    if (!poll) throw new Error("Expected a poll for the running eval");
+    await act(async () => poll());
+    await act(async () => root.render(<EvalsPage refreshSignal={1} />));
+    await respond("completed", 1);
+    expect(detailStatus()).toBe("completed");
+    await respond("running");
+    expect(detailStatus()).toBe("completed");
+  } finally {
+    act(() => root.unmount());
+    http.mockRestore();
+    time.clear.mockRestore();
+    time.set.mockRestore();
+  }
+});
