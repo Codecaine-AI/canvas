@@ -68,13 +68,14 @@ it("keeps the completed result after an older poll finishes", async () => {
   const pending: Array<(response: Response) => void> = [];
   const intervals = new Map<number, () => void>();
   let nextInterval = 0;
+  const clock: Pick<Window, "setInterval" | "clearInterval"> = window;
   const time = {
-    set: spyOn(window, "setInterval").mockImplementation((callback) => {
+    set: spyOn(clock, "setInterval").mockImplementation((callback) => {
       if (typeof callback !== "function") throw new Error("Expected a callback");
       intervals.set(++nextInterval, () => callback());
       return nextInterval;
     }),
-    clear: spyOn(window, "clearInterval").mockImplementation((id) => {
+    clear: spyOn(clock, "clearInterval").mockImplementation((id) => {
       if (typeof id === "number") intervals.delete(id);
     }),
   };
