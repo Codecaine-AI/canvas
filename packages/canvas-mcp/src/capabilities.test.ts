@@ -200,7 +200,12 @@ const INDEX_FIELDS = [
 
 describe("canvas_capabilities and the edit gate", () => {
   let workspace: string;
-  beforeAll(() => { workspace = boardWorkspace(); });
+  beforeAll(async () => {
+    workspace = mkdtempSync(join(tmpdir(), "canvas-edit-gate-"));
+    const setup = createCanvasService({ workspace });
+    await setup.call("canvas_guidance", { topic: "workflow" });
+    expect((await setup.call("canvas_create", { canvas: "sample", title: "Sample" })).isError).toBeFalsy();
+  });
   afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 
   test("returns the index fields in one page of 4,096 bytes or less, each topic with its size and gate", async () => {
@@ -234,7 +239,7 @@ describe("canvas_capabilities and the edit gate", () => {
   test("required_for lists exactly the tools refused before the workflow read, and each one runs after it", async () => {
     const service = createCanvasService({ workspace });
     const { topics } = JSON.parse(textOf(await service.call("canvas_capabilities", {}))) as { topics: { id: string; required_for: string[] }[] };
-    await service.call("canvas_open", { canvas: "v2-flow" });
+    await service.call("canvas_open", { canvas: "sample" });
     const refused: string[] = [];
     for (const { name } of service.listTools()) {
       const result = await service.call(name, {});
@@ -263,9 +268,9 @@ describe("canvas_capabilities and the edit gate", () => {
 
   test("canvas_open returns the OPENED line, the STYLE line and the board state, and its description holds only the argument rules", async () => {
     const service = createCanvasService({ workspace });
-    const opened = textOf(await service.call("canvas_open", { canvas: "v2-flow" }));
+    const opened = textOf(await service.call("canvas_open", { canvas: "sample" }));
     const blocks = opened.split("\n\n");
-    expect(blocks[0]).toMatch(/^OPENED · v2-flow ".*" · canvases\/v2-flow\.canvas\.json · sha256:[0-9a-f]{64}$/);
+    expect(blocks[0]).toMatch(/^OPENED · sample "Sample" · canvases\/sample\.canvas\.json · sha256:[0-9a-f]{64}$/);
     expect(blocks[1]).toBe("STYLE · theme schematic-light");
     expect(blocks.slice(2).map((block) => block.split("\n")[0]!.split(" ")[0])).toEqual(["DESCRIPTION", "BOARD", "DIAGNOSTICS"]);
     const description = service.listTools().find((tool) => tool.name === "canvas_open")!.description;

@@ -106,12 +106,12 @@ describe("editor: connector color flyout (selection toolbar)", () => {
   it("selecting a connector and picking a swatch patches {color} onto the connection", async () => {
     const restoreRect = stubStageRect();
     try {
-      const saved: InteractiveCanvasDocument[] = [];
+      const changes: InteractiveCanvasDocument[] = [];
       const { container } = render(
         <InteractiveCanvasEditor
           document={makeDocument()}
-          onSave={(document) => {
-            saved.push(document);
+          onDocumentChange={(document) => {
+            changes.push(document);
           }}
           onCancel={() => undefined}
         />,
@@ -138,10 +138,7 @@ describe("editor: connector color flyout (selection toolbar)", () => {
       expect(orange).toBeTruthy();
       fireEvent.click(orange);
 
-      // The patch landed: saving round-trips the color pick onto the document.
-      fireEvent.click(screen.getByRole("button", { name: /save/i }));
-      expect(saved.length).toBe(1);
-      expect(saved[0]!.connections[0]!.color).toBe("orange");
+      expect(changes.at(-1)?.connections[0]?.color).toBe("orange");
     } finally {
       restoreRect();
     }

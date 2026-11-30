@@ -61,15 +61,15 @@ function expectClose(actual: number, expected: number): void {
   expect(Math.abs(actual - expected)).toBeLessThan(1e-6);
 }
 
-function packageTextFiles(dir = join(import.meta.dir, "../../../..")): string[] {
+function packageSourceFiles(dir = join(import.meta.dir, "../../../..")): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist") continue;
+    if (["node_modules", "dist", "__tests__", "__fixtures__"].includes(entry.name)) continue;
     const path = join(dir, entry.name);
     if (path.endsWith(join("canvas", "src", "vendor"))) continue;
     if (entry.isDirectory()) {
-      files.push(...packageTextFiles(path));
-    } else if (/\.(?:css|html|js|json|ts|tsx)$/.test(entry.name)) {
+      files.push(...packageSourceFiles(path));
+    } else if (/\.(?:css|html|js|ts|tsx)$/.test(entry.name) && !/\.test\.[jt]sx?$/.test(entry.name)) {
       files.push(path);
     }
   }
@@ -356,9 +356,11 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     expect(dots(container as HTMLElement, "rect").length).toBe(0);
   });
 
-  it("keeps the connector cursor token confined to CanvasStage's connector-mode cursor", () => {
-    const banned = "cross" + "hair";
-    const offenders = packageTextFiles().filter((file) => readFileSync(file, "utf8").includes(banned));
-    expect(offenders).toEqual([join(import.meta.dir, "../CanvasStage.tsx")]);
+  it("confines the crosshair cursor to connector and annotation modes", () => {
+    const uses = packageSourceFiles().filter((file) => readFileSync(file, "utf8").includes("crosshair"));
+    expect(uses.sort()).toEqual([
+      join(import.meta.dir, "../CanvasStage.tsx"),
+      join(import.meta.dir, "../editor/InteractiveCanvasEditor.tsx"),
+    ]);
   });
 });

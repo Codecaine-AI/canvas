@@ -3,12 +3,12 @@
 /**
  * Screen-space hover outline for connector-mode object targeting.
  */
-import { hitBoundsForObject } from "../../../../objects/geometry";
-import type { InteractiveCanvasDocument } from "../../../../state/schema";
-import { worldToScreen, type ViewportState } from "../../../viewport";
-import { stageMarkColors } from "../../../../theme/canvas-style";
-import { useCanvasStyle } from "../../../../theme/canvas-style-context";
-import { resolveShapeCornerRadius } from "../../../../theme/tokens";
+import { hitBoundsForObject } from "../../../objects/geometry";
+import type { InteractiveCanvasDocument } from "../../../state/schema";
+import { worldToScreen, type ViewportState } from "../../viewport";
+import { stageMarkColors } from "../../../theme/canvas-style";
+import { useCanvasStyle } from "../../../theme/canvas-style-context";
+import { resolveShapeCornerRadius } from "../../../theme/tokens";
 
 const HIGHLIGHT_OUTSET_PX = 3;
 

@@ -20,7 +20,7 @@ function document(
 }
 
 describe("withRootPageFrame", () => {
-  it("seeds the conventional background page frame", () => {
+  it("seeds an unlocked root page frame", () => {
     const framed = withRootPageFrame(document());
 
     expect(framed.objects).toEqual([
@@ -32,7 +32,6 @@ describe("withRootPageFrame", () => {
         parentId: null,
         geometry: { x: 32, y: 32, width: 896, height: 496 },
         style: { shape: "section" },
-        locked: "background",
       },
     ]);
     expect(framed.size).toEqual({ width: 960, height: 560 });
@@ -55,12 +54,13 @@ describe("withRootPageFrame", () => {
         geometry: { x: 120, y: 160, width: 160, height: 80 },
         style: { shape: "rounded-rect" },
       },
+      { id: "loose", type: "process", text: "Loose", geometry: { x: 100, y: 90, width: 40, height: 40 } },
     ]));
 
     expect(framed.objects.map(({ id, parentId }) => ({ id, parentId }))).toEqual([
-      { id: ROOT_PAGE_FRAME_ID, parentId: null },
-      { id: "section-a", parentId: ROOT_PAGE_FRAME_ID },
+      { id: "section-a", parentId: undefined },
       { id: "card-a", parentId: "section-a" },
+      { id: "loose", parentId: "section-a" },
     ]);
   });
 

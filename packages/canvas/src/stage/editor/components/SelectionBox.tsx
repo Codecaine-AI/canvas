@@ -7,13 +7,13 @@ import { flat } from "@codecaine-ai/design-system";
 import {
   RESIZE_HANDLES,
   type ResizeHandle,
-} from "../../../../interaction/types";
-import { worldToScreen, type ViewportState } from "../../../viewport";
-import type { InteractiveCanvasDocument } from "../../../../state/schema";
-import { objectDefForType } from "../../../../objects/object-def";
-import { stageMarkColors } from "../../../../theme/canvas-style";
-import { useCanvasStyle } from "../../../../theme/canvas-style-context";
-import { resizeCursorFor } from "./resize";
+} from "../../../interaction/types";
+import { worldToScreen, type ViewportState } from "../../viewport";
+import type { InteractiveCanvasDocument } from "../../../state/schema";
+import { objectDefForType } from "../../../objects/object-def";
+import { stageMarkColors } from "../../../theme/canvas-style";
+import { useCanvasStyle } from "../../../theme/canvas-style-context";
+import { resizeCursorFor } from "../features/selection/resize";
 
 const HANDLE_SIZE = 12;
 const SELECTION_BORDER_WIDTH = 2;

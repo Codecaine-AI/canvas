@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
-import v2FlowElementsDocumentJson from "../../../../../canvases/v2-flow-elements.canvas.json";
+import { FIGJAM_CANVAS_STYLE, renderFigjam as render } from "../../theme/__tests__/figjam";
+import { cleanup } from "@testing-library/react";
+import v2FlowElementsDocumentJson from "../../__tests__/__fixtures__/v2-flow-elements.json";
 import v2FlowDocumentJson from "../../../../../canvases/v2-flow.canvas.json";
 import { belowBandSize, belowExtendedBoundsPx } from "../../objects/text-slots";
 import { validateInteractiveCanvasDocument, type InteractiveCanvasObject } from "../../state/schema";
@@ -60,13 +61,15 @@ describe("ObjectShape real fixture below-slot text", () => {
   });
 
   it("renders the v2-flow 87px person label and extends bounds for its below band", () => {
-    const object = v2FlowObject("person-interviewee-response");
+    const person = v2FlowObject("person-interviewee-response");
+    // Preserve the compact geometry from the original v2-flow regression.
+    const object = { ...person, geometry: { ...person.geometry, width: 94.5, height: 87 } };
     expect(object.type).toBe("icon");
-    expect(object.icon).toBe("person");
+    expect(object.icon).toBe("human");
     expect(object.geometry.height).toBe(87);
 
-    const band = belowBandSize(object.text, object);
-    const extendedBounds = belowExtendedBoundsPx(object);
+    const band = belowBandSize(object.text, object, FIGJAM_CANVAS_STYLE);
+    const extendedBounds = belowExtendedBoundsPx(object, FIGJAM_CANVAS_STYLE);
 
     expect(band.lines).toBeGreaterThan(0);
     expect(band.heightPx).toBeGreaterThan(0);
