@@ -92,8 +92,9 @@ export function App() {
 
   const handleBackToBoards = async () => {
     const attempt = navigationAttempt.current;
-    const canLeave = await canLeaveBoard();
-    if (canLeave && attempt === navigationAttempt.current) navigate("/");
+    const noticeAlreadyVisible = board.projectSaveIssue !== null || board.diskConflict;
+    const saved = await flushPendingSave();
+    if ((saved || noticeAlreadyVisible) && attempt === navigationAttempt.current) navigate("/");
   };
 
   if (isDocumentRoute(route) || route.name === "project") {

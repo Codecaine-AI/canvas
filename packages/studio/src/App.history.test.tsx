@@ -7,19 +7,25 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { createStarterCanvasDocument } from "./_lib/utils";
 
-it("recovers a renamed board after browser Back encounters a temporary save failure", async () => {
+it.each([
+  { action: "browser Back", status: 503, project: false, notice: "" },
+  { action: "Back to boards", status: 412, project: false, notice: "Canvas changed on disk." },
+  { action: "Back to boards", status: 409, project: true, notice: "Board changed on disk" },
+  { action: "Back to boards", status: 423, project: true, notice: "Another session is editing" },
+])("keeps the draft when $action encounters HTTP $status", async ({ action, status, project, notice }) => {
+  const boardUrl = project ? "/?src=history.canvas.json&server=http%3A%2F%2Fproject.test" : "/canvas/history";
   let disk = createStarterCanvasDocument({ id: "history", title: "Original" });
   const attemptedTitles: string[] = [];
   const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
   const api = spyOn(http, "fetch").mockImplementation(async (url, init) => {
-    if (String(url) === "/api/canvases/history") {
+    if (String(url) === "/api/canvases/history" || (project && String(url).startsWith("http://project.test/api/canvas"))) {
       if (init?.method === "PUT") {
         const { canvas } = JSON.parse(String(init.body));
         attemptedTitles.push(canvas.title);
-        if (attemptedTitles.length === 1) return new Response(null, { status: 503 });
+        if (attemptedTitles.length === 1) return Response.json({}, { status });
         disk = canvas;
       }
-      return Response.json({ canvas: disk, contentHash: "revision" });
+      return Response.json({ canvas: disk, contentHash: "revision", content_hash: "revision" });
     }
     if (String(url) === "/api/canvases") {
       return Response.json({ canvases: [{ id: disk.id, title: disk.title }] });
@@ -42,7 +48,7 @@ it("recovers a renamed board after browser Back encounters a temporary save fail
       writable: true,
       value: true,
     });
-    window.history.pushState({}, "", "/canvas/history");
+    window.history.pushState({}, "", boardUrl);
     await act(async () => root.render(<App />));
     await act(async () => editorTitle()!.click());
     const name = container.querySelector<HTMLInputElement>('input[aria-label="Board name"]')!;
@@ -55,22 +61,19 @@ it("recovers a renamed board after browser Back encounters a temporary save fail
     });
     expect(editorTitle()?.textContent).toBe("Revised");
     expect(attemptedTitles).toEqual([]);
-    await act(async () => window.history.back());
-    expect(attemptedTitles[0]).toBe("Revised");
-
-    // Recovery can keep the editor open or restore the draft when the board reopens.
-    if (!editorTitle()) {
-      const card = Array.from(container.querySelectorAll("button")).find(button => button.textContent === disk.title);
-      expect(card).toBeDefined();
-      await act(async () => card!.click());
-    }
+    const leave = () => action === "browser Back"
+      ? window.history.back()
+      : container.querySelector<HTMLButtonElement>('button[aria-label="Back to boards"]')!.click();
+    await act(async () => leave());
+    expect(attemptedTitles).toEqual(["Revised"]);
     expect(editorTitle()?.textContent).toBe("Revised");
-    expect(window.location.pathname).toBe("/canvas/history");
+    expect(window.location.pathname + window.location.search).toBe(boardUrl);
+    if (notice) expect(container.textContent).toContain(notice);
 
-    await act(async () => window.history.back());
-    expect(window.location.pathname).toBe("/");
+    await act(async () => leave());
+    expect(window.location.pathname + window.location.search).toBe("/");
     expect(editorTitle()).toBeNull();
-    expect(disk.title).toBe("Revised");
+    if (action === "browser Back") expect(disk.title).toBe("Revised");
   } finally {
     await act(async () => root.unmount());
     container.remove();
