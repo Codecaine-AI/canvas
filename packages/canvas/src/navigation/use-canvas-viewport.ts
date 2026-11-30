@@ -360,6 +360,12 @@ export function useCanvasViewport({
       stage.removeEventListener("pointerup", endPan);
       stage.removeEventListener("pointercancel", endPan);
       panCoalescer.cancel();
+      if (panState) {
+        const { pointerId } = panState;
+        if (stage.hasPointerCapture?.(pointerId)) stage.releasePointerCapture(pointerId);
+        panState = null;
+        setIsPanning(false);
+      }
     };
   }, [enabled, stageRef]);
 
