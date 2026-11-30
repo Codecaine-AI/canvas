@@ -217,13 +217,18 @@ export async function readCanvasStyleState(canvasesDir: string): Promise<CanvasS
   return canvasStyleState(settings, hash);
 }
 
-/** canvas-style.json writes run one at a time, so a `baseHash` check and its write are atomic. */
-let canvasStyleWrites: Promise<unknown> = Promise.resolve();
+/** Each Studio file's revision check and write run together, across handler instances. */
+const pendingWrites = new Map<string, Promise<void>>();
 
-function serializeCanvasStyleWrite<T>(task: () => Promise<T>): Promise<T> {
-  const run = canvasStyleWrites.then(task);
-  canvasStyleWrites = run.catch(() => {});
-  return run;
+async function withFileWrite(filePath: string, write: () => Promise<void>): Promise<void> {
+  const previous = pendingWrites.get(filePath) ?? Promise.resolve();
+  const current = previous.then(write, write);
+  pendingWrites.set(filePath, current);
+  try {
+    await current;
+  } finally {
+    if (pendingWrites.get(filePath) === current) pendingWrites.delete(filePath);
+  }
 }
 
 /**
@@ -266,7 +271,8 @@ async function handleCanvasStyleRequest(
     sendJson(res, 400, { error: "baseHash must be a string or null." });
     return;
   }
-  await serializeCanvasStyleWrite(async () => {
+  const filePath = resolve(options.canvasesDir, CANVAS_STYLE_FILENAME);
+  await withFileWrite(filePath, async () => {
     const current = await readCanvasStyleFile(options.canvasesDir);
     if (baseHash !== undefined && baseHash !== current.hash) {
       sendJson(res, 409, canvasStyleState(current.settings, current.hash));
@@ -281,7 +287,6 @@ async function handleCanvasStyleRequest(
             [current.settings.theme]: normalizeCanvasStyleOverrides(body.overrides, current.settings.theme),
           },
         });
-    const filePath = resolve(options.canvasesDir, CANVAS_STYLE_FILENAME);
     let hash: string | null = null;
     if (settings.theme === DEFAULT_CANVAS_THEME_ID && Object.keys(settings.themes).length === 0) {
       options.onCanvasStyleWrite?.(null);
@@ -364,49 +369,51 @@ async function handleThreadRequest(
     sendJson(res, 400, { error: "Expected body { thread }, where thread is { id, title? } or null." });
     return;
   }
-  let raw: Buffer;
-  try {
-    raw = await fs.readFile(target.filePath);
-  } catch {
-    sendJson(res, 404, { error: "Canvas not found." });
-    return;
-  }
-  const currentHash = canvasContentHash(raw);
-  const ifMatch = req.headers["if-match"];
-  if (ifMatch && ifMatch.trim() !== "*" && !etagMatches(ifMatch, `"${currentHash}"`)) {
-    res.setHeader("etag", `"${currentHash}"`);
-    sendJson(res, 412, { error: "Canvas changed on disk since it was loaded.", currentHash });
-    return;
-  }
-  const current = validateInteractiveCanvasDocument(JSON.parse(raw.toString("utf8")) as unknown);
-  if (!current.ok) {
-    sendJson(res, 422, { error: "Invalid canvas document.", issues: current.issues });
-    return;
-  }
-  const annotations = current.document.annotations ?? [];
-  if (!annotations.some((annotation) => annotation.id === target.annotationId)) {
-    sendJson(res, 404, { error: "Annotation not found." });
-    return;
-  }
-  const validation = validateInteractiveCanvasDocument({
-    ...current.document,
-    annotations: annotations.map((annotation) =>
-      annotation.id === target.annotationId
-        ? { ...annotation, thread: body.thread === null ? undefined : body.thread }
-        : annotation,
-    ),
-  });
-  if (!validation.ok) {
-    sendJson(res, 422, { error: "Invalid annotation thread.", issues: validation.issues });
-    return;
-  }
-  // An outside caller binds threads, so the watcher must tell open Studio tabs.
-  const contentHash = await target.saveCanvas(target.id, target.filePath, validation.document, true);
-  res.setHeader("etag", `"${contentHash}"`);
-  sendJson(res, 200, {
-    id: target.id,
-    annotation: validation.document.annotations?.find((annotation) => annotation.id === target.annotationId),
-    contentHash,
+  await withFileWrite(target.filePath, async () => {
+    let raw: Buffer;
+    try {
+      raw = await fs.readFile(target.filePath);
+    } catch {
+      sendJson(res, 404, { error: "Canvas not found." });
+      return;
+    }
+    const currentHash = canvasContentHash(raw);
+    const ifMatch = req.headers["if-match"];
+    if (ifMatch && ifMatch.trim() !== "*" && !etagMatches(ifMatch, `"${currentHash}"`)) {
+      res.setHeader("etag", `"${currentHash}"`);
+      sendJson(res, 412, { error: "Canvas changed on disk since it was loaded.", currentHash });
+      return;
+    }
+    const current = validateInteractiveCanvasDocument(JSON.parse(raw.toString("utf8")) as unknown);
+    if (!current.ok) {
+      sendJson(res, 422, { error: "Invalid canvas document.", issues: current.issues });
+      return;
+    }
+    const annotations = current.document.annotations ?? [];
+    if (!annotations.some((annotation) => annotation.id === target.annotationId)) {
+      sendJson(res, 404, { error: "Annotation not found." });
+      return;
+    }
+    const validation = validateInteractiveCanvasDocument({
+      ...current.document,
+      annotations: annotations.map((annotation) =>
+        annotation.id === target.annotationId
+          ? { ...annotation, thread: body.thread === null ? undefined : body.thread }
+          : annotation,
+      ),
+    });
+    if (!validation.ok) {
+      sendJson(res, 422, { error: "Invalid annotation thread.", issues: validation.issues });
+      return;
+    }
+    // An outside caller binds threads, so the watcher must tell open Studio tabs.
+    const contentHash = await target.saveCanvas(target.id, target.filePath, validation.document, true);
+    res.setHeader("etag", `"${contentHash}"`);
+    sendJson(res, 200, {
+      id: target.id,
+      annotation: validation.document.annotations?.find((annotation) => annotation.id === target.annotationId),
+      contentHash,
+    });
   });
 }
 
@@ -533,17 +540,20 @@ export function createCanvasFileApiHandler(options: {
               sendJson(res, 400, { error: "Invalid canvas id." });
               return;
             }
-            if (existsSync(filePath)) {
-              sendJson(res, 409, { error: "Canvas already exists." });
-              return;
-            }
-            const validation = validateInteractiveCanvasDocument(body.canvas);
-            if (!validation.ok) {
-              sendJson(res, 422, { error: "Invalid canvas document.", issues: validation.issues });
-              return;
-            }
-            await saveCanvas(body.id, filePath, validation.document);
-            sendJson(res, 201, { id: body.id });
+            const boardId = body.id;
+            await withFileWrite(filePath, async () => {
+              if (existsSync(filePath)) {
+                sendJson(res, 409, { error: "Canvas already exists." });
+                return;
+              }
+              const validation = validateInteractiveCanvasDocument(body.canvas);
+              if (!validation.ok) {
+                sendJson(res, 422, { error: "Invalid canvas document.", issues: validation.issues });
+                return;
+              }
+              await saveCanvas(boardId, filePath, validation.document);
+              sendJson(res, 201, { id: boardId });
+            });
             return;
           }
           sendJson(res, 405, { error: "Method not allowed." });
@@ -669,39 +679,43 @@ export function createCanvasFileApiHandler(options: {
             sendJson(res, 422, { error: "Invalid canvas document.", issues: validation.issues });
             return;
           }
-          // Optimistic concurrency: with If-Match, the write only lands when
-          // the file on disk is still the revision the client loaded. Without
-          // it (older clients, "Keep mine" force-saves) last write wins.
-          const ifMatch = req.headers["if-match"];
-          if (ifMatch && ifMatch.trim() !== "*") {
-            let currentHash: string | null = null;
-            try {
-              currentHash = canvasContentHash(await fs.readFile(filePath));
-            } catch {
-              // Missing file — no revision can match.
+          await withFileWrite(filePath, async () => {
+            // Optimistic concurrency: with If-Match, the write only lands when
+            // the file on disk is still the revision the client loaded. Without
+            // it (older clients, "Keep mine" force-saves) last write wins.
+            const ifMatch = req.headers["if-match"];
+            if (ifMatch && ifMatch.trim() !== "*") {
+              let currentHash: string | null = null;
+              try {
+                currentHash = canvasContentHash(await fs.readFile(filePath));
+              } catch {
+                // Missing file — no revision can match.
+              }
+              if (!currentHash || !etagMatches(ifMatch, `"${currentHash}"`)) {
+                if (currentHash) res.setHeader("etag", `"${currentHash}"`);
+                sendJson(res, 412, {
+                  error: "Canvas changed on disk since it was loaded.",
+                  currentHash,
+                });
+                return;
+              }
             }
-            if (!currentHash || !etagMatches(ifMatch, `"${currentHash}"`)) {
-              if (currentHash) res.setHeader("etag", `"${currentHash}"`);
-              sendJson(res, 412, {
-                error: "Canvas changed on disk since it was loaded.",
-                currentHash,
-              });
-              return;
-            }
-          }
-          const contentHash = await saveCanvas(id, filePath, validation.document);
-          res.setHeader("etag", `"${contentHash}"`);
-          sendJson(res, 200, { id, contentHash });
+            const contentHash = await saveCanvas(id, filePath, validation.document);
+            res.setHeader("etag", `"${contentHash}"`);
+            sendJson(res, 200, { id, contentHash });
+          });
           return;
         }
 
         if (req.method === "DELETE") {
-          try {
-            await fs.unlink(filePath);
-            sendJson(res, 200, { ok: true });
-          } catch {
-            sendJson(res, 404, { error: "Canvas not found." });
-          }
+          await withFileWrite(filePath, async () => {
+            try {
+              await fs.unlink(filePath);
+              sendJson(res, 200, { ok: true });
+            } catch {
+              sendJson(res, 404, { error: "Canvas not found." });
+            }
+          });
           return;
         }
 
