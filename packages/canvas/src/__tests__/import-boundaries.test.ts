@@ -101,6 +101,8 @@ function importEdges(filePath: string): ImportEdge[] {
       addEdge(node.moduleSpecifier, typeOnly);
     } else if (ts.isExportDeclaration(node)) {
       addEdge(node.moduleSpecifier, node.isTypeOnly || namedSpecifiersAreAllTypeOnly(node.exportClause));
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      addEdge(node.argument.literal, true);
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       addEdge(node.arguments[0], false);
     }
@@ -158,7 +160,7 @@ function featureSlice(relPath: string): string | null {
 }
 
 describe("import boundaries", () => {
-  test("finds side-effect imports and ignores import syntax inside comments", () => {
+  test("classifies import edges and ignores import syntax inside comments", () => {
     const dir = mkdtempSync(join(tmpdir(), "canvas-import-boundaries-"));
     try {
       const file = join(dir, "source.ts");
@@ -167,6 +169,8 @@ describe("import boundaries", () => {
         'import { type Shape } from "./shape";',
         'export { color } from "./palette";',
         'void import("./active");',
+        'type Color = import("./colors").CanvasColor;',
+        'type Palette = typeof import("./palette-module");',
         '// void import("./commented");',
       ].join("\n"));
 
@@ -175,6 +179,8 @@ describe("import boundaries", () => {
         ["./shape", true],
         ["./palette", false],
         ["./active", false],
+        ["./colors", true],
+        ["./palette-module", true],
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
