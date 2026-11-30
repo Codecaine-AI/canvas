@@ -161,6 +161,16 @@ describe("sticky markdown editing model", () => {
     expect([...activeStickyMarkdownLineIndexes(document, { start: 6, end: 11 })]).toEqual([1]);
   });
 
+  it.each([
+    ["deleteContentBackward", 2],
+    ["deleteContentForward", 0],
+  ] as const)("%s removes a whole supplementary Unicode character", (type, caret) => {
+    expect(applyStickyMarkdownEdit("😀", { start: caret, end: caret }, { type })).toEqual({
+      source: "",
+      selection: { start: 0, end: 0 },
+    });
+  });
+
   it("applies edits at marker boundaries in raw source coordinates", () => {
     expect(
       applyStickyMarkdownEdit("**bold**", { start: 2, end: 2 }, { type: "insertText", text: "!" }),
