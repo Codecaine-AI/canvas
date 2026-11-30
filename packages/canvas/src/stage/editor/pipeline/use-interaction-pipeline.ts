@@ -27,8 +27,7 @@ import {
 import {
   defaultGeometryForPlacement,
   objectTypeForTool,
-  placePreviewColorFor,
-  placePreviewOverlayFor,
+  placementPreviewFor,
   type ArmedShapeVariant,
 } from "../features/place/place";
 import {
@@ -634,7 +633,7 @@ export function useInteractionPipeline({
   // place. Gesture-time ghosts stay on the interaction machine's overlay path
   // (stepFromPlace), so both handlers hard-gate on the machine being idle —
   // a stage pointermove firing mid-gesture must never clobber the gesture
-  // overlay. Cheap math (no hit-testing/snapping), so no rAF coalescing.
+  // overlay.
   const handleStagePointerMove = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
       if (stateRef.current.readOnly) return;
@@ -650,11 +649,11 @@ export function useInteractionPipeline({
       const screen = stageScreenPointFromClient(event.nativeEvent, stage);
       const world = screenToWorld(screen);
       setInteractionOverlay(
-        placePreviewOverlayFor(
+        placementPreviewFor(
           armedType,
           defaultGeometryForPlacement(armedType, world),
           stateRef.current.armedShape,
-          placePreviewColorFor(armedType, { lastPickedColor: stateRef.current.lastPickedColor }),
+          { canvasStyle: canvasStyleRef.current, lastPickedColor: stateRef.current.lastPickedColor },
         ),
       );
     },

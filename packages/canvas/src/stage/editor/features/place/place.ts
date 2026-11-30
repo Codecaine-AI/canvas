@@ -112,6 +112,21 @@ export function placePreviewColorFor(
   return ctx.lastPickedColor?.[colorKindForType(objectType)];
 }
 
+/** Card notes preview the same snapped and fitted geometry that release saves. */
+export function placementPreviewFor(
+  objectType: InteractiveCanvasObjectType,
+  geometry: CanvasGeometry,
+  variant: ArmedShapeVariant | undefined,
+  ctx: Pick<PlaceContext, "canvasStyle" | "lastPickedColor">,
+): PlaceOverlay {
+  return placePreviewOverlayFor(
+    objectType,
+    placementGeometry(objectType, geometry, variant?.text, ctx.canvasStyle).geometry,
+    variant,
+    placePreviewColorFor(objectType, ctx),
+  );
+}
+
 /**
  * Default-size geometry for a newly created object of `type`, centered at
  * `point` (world space). Reuses defaultGeometryFor's width/height (its x/y are
@@ -224,28 +239,15 @@ export function stepFromPlace(
     };
   }
 
-  if (event.type !== "move") {
-    return {
-      state,
-      dispatch: [],
-      overlay: placePreviewOverlayFor(
-        state.objectType,
-        placeGeometryFor(state),
-        state.variant,
-        placePreviewColorFor(state.objectType, ctx),
-      ),
-    };
-  }
-
-  const nextState: PlaceGesture = { ...state, currentWorld: event.world };
+  const nextState = event.type === "move" ? { ...state, currentWorld: event.world } : state;
   return {
     state: nextState,
     dispatch: [],
-    overlay: placePreviewOverlayFor(
+    overlay: placementPreviewFor(
       nextState.objectType,
       placeGeometryFor(nextState),
       nextState.variant,
-      placePreviewColorFor(nextState.objectType, ctx),
+      ctx,
     ),
   };
 }
