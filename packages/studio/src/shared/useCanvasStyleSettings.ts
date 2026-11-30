@@ -182,17 +182,25 @@ function createSettingsSync(options: {
     }
   }
 
+  function write(keepalive: boolean) {
+    // Each PUT includes all edits through this one. Overlapping responses
+    // may arrive out of order, and later edits must remain queued.
+    const lastSent = unsaved[unsaved.length - 1];
+    return putCanvasStyle(current, { baseHash, keepalive }).then((state) => {
+      const index = unsaved.indexOf(lastSent);
+      if (index >= 0) unsaved.splice(0, index + 1);
+      return state;
+    });
+  }
+
   function send(keepalive: boolean) {
-    const sending = unsaved;
-    unsaved = [];
     busy = true;
-    void putCanvasStyle(current, { baseHash, keepalive })
+    void write(keepalive)
       .then((state) => {
         baseHash = state.hash ?? null;
         options.observeServer(normalizeCanvasStyleSettings(state.settings));
       })
       .catch((error: unknown) => {
-        unsaved = [...sending, ...unsaved];
         // Someone else saved first: replay onto their revision and save again.
         if (error instanceof CanvasStyleConflictError && overlappingFlushes === null) rebase(error.current);
         // Any other failure keeps the local value, its cache, and its edits; the next edit retries.
@@ -234,7 +242,7 @@ function createSettingsSync(options: {
         // Try to save before the page exits. Keep the edits queued for replay
         // if the page stays open.
         saveDue = true;
-        const flush = putCanvasStyle(current, { baseHash, keepalive: true }).catch(() => {});
+        const flush = write(true).catch(() => {});
         overlappingFlushes = Promise.all([overlappingFlushes, flush]);
       } else {
         send(true);
