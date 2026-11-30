@@ -12,10 +12,7 @@ import { createMoveGesture, stepFromMove } from "../features/move/move";
 import { stepFromResize } from "../features/selection/resize";
 import { stepFromDragSelect } from "../features/selection/drag-select";
 import {
-  defaultGeometryForPlacement,
   objectTypeForTool,
-  placePreviewColorFor,
-  placePreviewOverlayFor,
   stepFromPlace,
 } from "../features/place/place";
 import {
@@ -275,16 +272,7 @@ function stepFromIdle(
       startWorld: event.world,
       currentWorld: event.world,
     };
-    return {
-      state: pending,
-      dispatch: [],
-      overlay: placePreviewOverlayFor(
-        armedObjectTypeForClick,
-        defaultGeometryForPlacement(armedObjectTypeForClick, event.world),
-        ctx.armedShape,
-        placePreviewColorFor(armedObjectTypeForClick, ctx),
-      ),
-    };
+    return stepFromPlace(pending, event, ctx);
   }
 
   if (event.hit.kind === "connection") {
@@ -349,16 +337,7 @@ function stepFromIdle(
       startWorld: event.world,
       currentWorld: event.world,
     };
-    return {
-      state: pending,
-      dispatch: [],
-      overlay: placePreviewOverlayFor(
-        armedObjectType,
-        defaultGeometryForPlacement(armedObjectType, event.world),
-        ctx.armedShape,
-        placePreviewColorFor(armedObjectType, ctx),
-      ),
-    };
+    return stepFromPlace(pending, event, ctx);
   }
 
   // Canvas (empty space) pointer-down.

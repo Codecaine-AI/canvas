@@ -23,7 +23,7 @@
  * Pure: no React, no DOM.
  */
 import type { CanvasGeometry, InteractiveCanvasDocument, InteractiveCanvasObject, InteractiveCanvasObjectType } from "../../state/schema";
-import { draftPlacedObject } from "../../state/schema/object-defaults";
+import { draftPlacedObject, shapeForType } from "../../state/schema/object-defaults";
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../../theme/canvas-style";
 import { fittedNoteParents, settleSections } from "../../state/section-grow";
 import { AGENT_GRID, snapGeometry } from "../../state/geometry";
@@ -140,7 +140,7 @@ export function placementGeometry(
   text: string | undefined,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
 ): { geometry: CanvasGeometry; snap?: false } {
-  const snapped = snapGeometry(geometry);
-  const fitted = fittedNoteGeometry(draftPlacedObject(objectType, snapped, { text }), canvasStyle);
-  return fitted === snapped ? { geometry } : { geometry: fitted, snap: false };
+  if (canvasStyle.stickyStyle !== "card" || shapeForType(objectType) !== "note") return { geometry };
+  const note = draftPlacedObject(objectType, snapGeometry(geometry), { text });
+  return { geometry: fittedNoteGeometry(note, canvasStyle), snap: false };
 }
