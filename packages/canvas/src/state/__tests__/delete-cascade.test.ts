@@ -44,3 +44,22 @@ test.each([
   const redone = reduceInteractiveCanvasState(undone, { type: "canvas.redo" });
   expect(redone.document).toEqual(deleted.document);
 });
+
+test("deleting an endpoint reports the removed object and connector annotations", () => {
+  const initial = createInteractiveCanvasState({
+    ...document,
+    annotations: [
+      ...(document.annotations ?? []),
+      { id: "on-a", target: { kind: "object", objectId: "a" }, body: "A note on A", intent: "note", status: "open", replies: [] },
+      { id: "on-b", target: { kind: "object", objectId: "b" }, body: "A note on B", intent: "note", status: "open", replies: [] },
+    ],
+  });
+  const selected = reduceInteractiveCanvasState(initial, {
+    type: "canvas.select",
+    selection: { kind: "objects", objectIds: ["a"] },
+  });
+  const deleted = reduceInteractiveCanvasState(selected, { type: "canvas.deleteSelection" });
+
+  expect(deleted.document.annotations?.map(({ id }) => id)).toEqual(["on-bc", "on-b"]);
+  expect(deleted.lastChange?.changedAnnotationIds).toEqual(["on-ab", "on-a"]);
+});
