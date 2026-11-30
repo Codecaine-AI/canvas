@@ -6,6 +6,8 @@ import { Lightbox } from "./_components/Lightbox";
 import { RunDetail } from "./_components/RunDetail";
 import { RunList } from "./_components/RunList";
 
+const DETAIL_REQUEST_TIMEOUT_MS = 30_000;
+
 export type EvalsPageProps = {
   /** Bumped by the shell topbar's Refresh button: reload the runs and the selected run. */
   refreshSignal?: number;
@@ -60,6 +62,7 @@ export function EvalsPage({ refreshSignal = 0, boardBackground }: EvalsPageProps
     try {
       const result = await fetchJson<EvalRunDetail>(
         `/api/evals/runs/${encodeURIComponent(runId)}`,
+        AbortSignal.timeout(DETAIL_REQUEST_TIMEOUT_MS),
       );
       if (selection !== activeSelection.current || selection.request !== request) return;
       setDetail(result);
