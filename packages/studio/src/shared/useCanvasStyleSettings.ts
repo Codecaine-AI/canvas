@@ -98,12 +98,11 @@ function editThemeOverrides(
 
 /**
  * The client side of /api/canvas-style: the local settings, the edits not
- * saved yet, and one request at a time (a load waits for a save in flight and
- * a save for a load). Each save names the file revision its settings were
- * built on; when another writer got there first (a second Studio tab, whose
- * saves no change event announces; the Canvas MCP), the server answers 409
- * with the file as it is now, and the unsaved edits replay onto that and save
- * again — neither write is lost.
+ * saved yet, and one request at a time owns that state (a load waits for a
+ * save in flight and a save for a load). Each save names the file revision
+ * its settings were built on. If a second Studio tab or the Canvas MCP
+ * saves first, the server answers 409 with the current file. Unsaved edits
+ * replay onto that revision before the next save.
  */
 function createSettingsSync(options: {
   initial: CanvasStyleSettings;
@@ -119,6 +118,7 @@ function createSettingsSync(options: {
   /** Local edits the server does not hold yet, oldest first. */
   let unsaved: Edit[] = [];
   let busy = false;
+  let overlappingFlushes: Promise<unknown> | null = null;
   let reloadWanted = false;
   let saveDue = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -137,7 +137,17 @@ function createSettingsSync(options: {
   }
 
   /** The request in flight settled: run what waited for it. */
-  function settle() {
+  async function settle() {
+    // An unload write can change the file after the owning request reads it.
+    // Reload the file after all writes settle and before replaying edits.
+    if (overlappingFlushes !== null) {
+      do {
+        const flushes = overlappingFlushes;
+        overlappingFlushes = null;
+        await flushes;
+      } while (overlappingFlushes !== null);
+      reloadWanted = true;
+    }
     busy = false;
     if (reloadWanted) {
       reloadWanted = false;
@@ -163,18 +173,19 @@ function createSettingsSync(options: {
   async function load() {
     busy = true;
     try {
-      rebase(await fetchCanvasStyle());
+      const state = await fetchCanvasStyle();
+      if (overlappingFlushes === null) rebase(state);
     } catch {
       // Keep the local value; the server may be unreachable. The next save retries the load.
     } finally {
-      settle();
+      await settle();
     }
   }
 
   function send(keepalive: boolean) {
     const sending = unsaved;
     unsaved = [];
-    if (!keepalive) busy = true;
+    busy = true;
     void putCanvasStyle(current, { baseHash, keepalive })
       .then((state) => {
         baseHash = state.hash ?? null;
@@ -183,12 +194,10 @@ function createSettingsSync(options: {
       .catch((error: unknown) => {
         unsaved = [...sending, ...unsaved];
         // Someone else saved first: replay onto their revision and save again.
-        if (error instanceof CanvasStyleConflictError) rebase(error.current);
+        if (error instanceof CanvasStyleConflictError && overlappingFlushes === null) rebase(error.current);
         // Any other failure keeps the local value, its cache, and its edits; the next edit retries.
       })
-      .finally(() => {
-        if (!keepalive) settle();
-      });
+      .finally(settle);
   }
 
   function save() {
@@ -220,7 +229,16 @@ function createSettingsSync(options: {
     /** Page unload or unmount: send what is unsaved now, without waiting for a request in flight. */
     flushNow() {
       clearTimer();
-      if (loaded && unsaved.length > 0) send(true);
+      if (!loaded || unsaved.length === 0) return;
+      if (busy) {
+        // Try to save before the page exits. Keep the edits queued for replay
+        // if the page stays open.
+        saveDue = true;
+        const flush = putCanvasStyle(current, { baseHash, keepalive: true }).catch(() => {});
+        overlappingFlushes = Promise.all([overlappingFlushes, flush]);
+      } else {
+        send(true);
+      }
     },
   };
 }

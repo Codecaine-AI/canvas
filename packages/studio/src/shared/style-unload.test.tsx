@@ -29,20 +29,22 @@ test.each([
   const state = (status = 200) => Response.json({
     settings: file, hash: String(revision),
   }, { status });
-  globalThis.fetch = async (_input, options) => {
-    if (options?.method !== "PUT") return state();
-    const { settings, baseHash } = JSON.parse(String(options.body));
-    const conflict = baseHash !== String(revision);
-    if (!conflict) {
-      file = settings;
-      revision++;
-    }
-    const response = state(conflict ? 409 : 200);
-    if (held++ < 2) return new Promise<Response>((resolve) => {
-      replies.push(() => resolve(response));
-    });
-    return response;
-  };
+  globalThis.fetch = new Proxy(originalFetch, {
+    async apply(_target, _receiver, [, options]: Parameters<typeof fetch>) {
+      if (options?.method !== "PUT") return state();
+      const { settings, baseHash } = JSON.parse(String(options.body));
+      const conflict = baseHash !== String(revision);
+      if (!conflict) {
+        file = settings;
+        revision++;
+      }
+      const response = state(conflict ? 409 : 200);
+      if (held++ < 2) return new Promise<Response>((resolve) => {
+        replies.push(() => resolve(response));
+      });
+      return response;
+    },
+  });
   const hook: { current?: CanvasStyleSettingsController } = {};
   function Harness() {
     hook.current = useCanvasStyleSettings({ saveDelayMs: editDelay });
