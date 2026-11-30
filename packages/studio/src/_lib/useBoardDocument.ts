@@ -30,6 +30,7 @@ export function useBoardDocument(route: Route, { editorRef, onLoadStart }: UseBo
     useState<"idle" | "loading" | "not-found" | "error">("idle");
   const [documentErrorDetail, setDocumentErrorDetail] = useState<string | null>(null);
   const [projectReloadNonce, setProjectReloadNonce] = useState(0);
+  const localReloadRef = useRef<symbol | null>(null);
   const save = useBoardSave();
   const {
     setSaveState,
@@ -159,6 +160,7 @@ export function useBoardDocument(route: Route, { editorRef, onLoadStart }: UseBo
 
     return () => {
       cancelled = true;
+      localReloadRef.current = null;
     };
   }, [route, projectReloadNonce, setDiskConflict]);
 
@@ -185,22 +187,31 @@ export function useBoardDocument(route: Route, { editorRef, onLoadStart }: UseBo
     async (options?: { onlyIfClean?: boolean }) => {
       const id = activeCanvasIdRef.current;
       if (!id) return;
+      // Each new reload supersedes pending reloads for this visit to the board.
+      const request = Symbol();
+      localReloadRef.current = request;
       if (!options?.onlyIfClean) {
         clearSaveTimer();
         pendingSaveRef.current = null;
         await saveInFlightRef.current;
+        if (localReloadRef.current !== request) return;
       }
+      const baseHash = canvasHashRef.current;
+      const baseSnapshot = savedSnapshotRef.current;
       let result: Awaited<ReturnType<typeof fetchCanvas>>;
       try {
         result = await fetchCanvas(id);
       } catch {
         return;
       }
-      if (!result || activeCanvasIdRef.current !== id) return;
-      if (options?.onlyIfClean && (pendingSaveRef.current || saveInFlightRef.current)) {
+      if (!result || localReloadRef.current !== request || activeCanvasIdRef.current !== id) return;
+      const saving = saveInFlightRef.current !== null;
+      if (options?.onlyIfClean && (pendingSaveRef.current || saving)) {
         setDiskConflict(true);
         return;
       }
+      // A save can start or finish while the GET is pending.
+      if (saving || canvasHashRef.current !== baseHash || savedSnapshotRef.current !== baseSnapshot) return;
       clearSaveTimer();
       pendingSaveRef.current = null;
       canvasHashRef.current = result.contentHash;
