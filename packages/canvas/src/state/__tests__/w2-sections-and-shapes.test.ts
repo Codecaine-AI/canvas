@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import v2FlowElementsDocumentJson from "../../../../../canvases/v2-flow-elements.canvas.json";
+import v2FlowElementsDocumentJson from "../../__tests__/__fixtures__/v2-flow-elements.json";
 import { cancelInteraction, stepInteraction } from "../../stage/editor/pipeline/core";
 import {
   IDLE_INTERACTION_STATE,
@@ -100,11 +100,11 @@ describe("schema: W2 object types round-trip", () => {
     if (!validation.ok) return;
     const types = new Set(validation.document.objects.map((object) => object.type));
     expect(types.has("section")).toBe(true);
-    expect(types.has("pill")).toBe(true);
+    expect(types.has("rectangle")).toBe(true);
     expect(types.has("arrow-shape")).toBe(true);
     expect(types.has("predefined-process")).toBe(true);
     expect(types.has("icon")).toBe(true);
-    expect(validation.document.objects.some((object) => object.type === "icon" && object.icon === "cpu")).toBe(true);
+    expect(validation.document.objects.some((object) => object.type === "icon" && object.icon === "model")).toBe(true);
     expect(validation.warnings).toBeUndefined();
   });
 
@@ -312,39 +312,38 @@ describe("schema: W2 object types round-trip", () => {
 });
 
 describe("schema: W5 FigJam parity shape set (Wave A)", () => {
-  const NEW_TYPES = [
-    "ellipse",
-    "triangle",
-    "parallelogram",
-    "pentagon",
-    "octagon",
-    "star",
-    "plus",
-    "chevron",
-    "folder",
-    "document-stack",
-    "off-page-connector",
-    "trapezoid",
-    "manual-input",
-    "hexagon",
-    "internal-storage",
-    "or-junction",
-    "summing-junction",
-    "cylinder-horizontal",
-    "page-corner",
-  ] as const;
-
-  it("validates every new native type (19 total, not counting icon)", () => {
-    expect(NEW_TYPES.length).toBe(19);
-    const objects = NEW_TYPES.map((type, index) =>
-      ({ ...makeObject({ id: `shape-${index}` }), type }) as InteractiveCanvasObject,
-    );
-    const validation = validateInteractiveCanvasDocument(makeDocument(objects));
-    expect(validation.ok).toBe(true);
-    if (!validation.ok) return;
-    const types = new Set(validation.document.objects.map((object) => object.type));
-    for (const type of NEW_TYPES) {
-      expect(types.has(type)).toBe(true);
+  it("accepts native shapes and rejects retired shape types", () => {
+    for (const type of ["ellipse", "triangle", "octagon"] as const) {
+      const validation = validateInteractiveCanvasDocument(makeDocument([makeObject({ id: type, type })]));
+      expect(validation.ok).toBe(true);
+      if (validation.ok) expect(validation.document.objects[0]?.type).toBe(type);
+    }
+    const retired = [
+      "parallelogram",
+      "pentagon",
+      "star",
+      "plus",
+      "chevron",
+      "folder",
+      "document-stack",
+      "off-page-connector",
+      "trapezoid",
+      "manual-input",
+      "hexagon",
+      "internal-storage",
+      "or-junction",
+      "summing-junction",
+      "cylinder-horizontal",
+      "page-corner",
+    ];
+    for (const type of retired) {
+      const validation = validateInteractiveCanvasDocument({
+        ...makeDocument([]), objects: [{ ...makeObject({ id: type }), type }],
+      });
+      expect(validation.ok).toBe(false);
+      if (!validation.ok) expect(validation.issues).toContainEqual({
+        path: "$.objects[0].type", message: "Unknown canvas object type.",
+      });
     }
   });
 
@@ -413,28 +412,18 @@ describe("schema: W5 FigJam parity shape set (Wave A)", () => {
     expect(validation.document.objects[0]?.direction).toBe("up");
   });
 
-  it("defaults parallelogram and chevron direction to 'right' when omitted", () => {
-    const document = makeDocument([
-      { ...makeObject({ id: "para" }), type: "parallelogram" } as InteractiveCanvasObject,
-      { ...makeObject({ id: "chev" }), type: "chevron" } as InteractiveCanvasObject,
-      {
-        ...makeObject({ id: "para-left" }),
-        type: "parallelogram",
-        direction: "left",
-      } as InteractiveCanvasObject,
-    ]);
-    const validation = validateInteractiveCanvasDocument(document);
+  it("defaults an arrow to right and preserves an explicit left direction", () => {
+    const validation = validateInteractiveCanvasDocument(makeDocument([
+      makeObject({ id: "default", type: "arrow-shape" }),
+      makeObject({ id: "left", type: "arrow-shape", direction: "left" }),
+    ]));
     expect(validation.ok).toBe(true);
-    if (!validation.ok) return;
-    const byId = new Map(validation.document.objects.map((object) => [object.id, object]));
-    expect(byId.get("para")?.direction).toBe("right");
-    expect(byId.get("chev")?.direction).toBe("right");
-    expect(byId.get("para-left")?.direction).toBe("left");
+    if (validation.ok) expect(validation.document.objects.map((object) => object.direction)).toEqual(["right", "left"]);
   });
 
-  it("leaves direction undefined for a type that doesn't use it (e.g. pentagon)", () => {
+  it("leaves direction undefined for a type that doesn't use it (e.g. octagon)", () => {
     const document = makeDocument([
-      { ...makeObject({ id: "pent" }), type: "pentagon" } as InteractiveCanvasObject,
+      { ...makeObject({ id: "oct" }), type: "octagon" } as InteractiveCanvasObject,
     ]);
     const validation = validateInteractiveCanvasDocument(document);
     expect(validation.ok).toBe(true);
@@ -447,23 +436,7 @@ describe("schema: W5 FigJam parity shape set (Wave A)", () => {
     const cases: Array<{ type: InteractiveCanvasObject["type"]; width: number; height: number }> = [
       { type: "ellipse", width: 160, height: 128 },
       { type: "triangle", width: 144, height: 128 }, // snapped to 16px grid
-      { type: "parallelogram", width: 160, height: 96 },
-      { type: "pentagon", width: 144, height: 144 },
       { type: "octagon", width: 144, height: 144 },
-      { type: "star", width: 144, height: 144 },
-      { type: "plus", width: 128, height: 128 },
-      { type: "chevron", width: 160, height: 128 },
-      { type: "folder", width: 144, height: 112 },
-      { type: "document-stack", width: 160, height: 128 },
-      { type: "off-page-connector", width: 128, height: 96 },
-      { type: "trapezoid", width: 144, height: 96 },
-      { type: "manual-input", width: 144, height: 96 },
-      { type: "hexagon", width: 144, height: 96 },
-      { type: "internal-storage", width: 144, height: 112 },
-      { type: "or-junction", width: 96, height: 96 },
-      { type: "summing-junction", width: 96, height: 96 },
-      { type: "cylinder-horizontal", width: 144, height: 96 },
-      { type: "page-corner", width: 160, height: 128 },
       { type: "icon", width: 128, height: 128 },
     ];
 

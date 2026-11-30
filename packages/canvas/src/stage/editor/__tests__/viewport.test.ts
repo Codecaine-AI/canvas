@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import syntheticCanvas from "../../../../../../canvases/synthetic.canvas.json";
+import syntheticCanvas from "../../../__tests__/__fixtures__/synthetic.json";
 import type { CanvasBounds, CanvasPoint } from "../../../state/geometry";
 import type { InteractiveCanvasDocument } from "../../../state/schema";
 import {

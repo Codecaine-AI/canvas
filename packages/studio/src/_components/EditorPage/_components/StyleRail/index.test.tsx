@@ -334,6 +334,7 @@ describe("StyleRail", () => {
       "headerFont",
       "headerUppercase",
       "headerFontSizePx",
+      "boardTitleFontSizePx",
       "iconPack",
       "iconStyle",
       "iconTileMaxPx",
@@ -346,6 +347,14 @@ describe("StyleRail", () => {
       "connectorLabelFontSizePx",
       "connectorLabelHeightPx",
       "stickyStyle",
+      "stickyFontSizePx",
+      "stickyLineHeightPx",
+      "stickyPaddingXPx",
+      "stickyPaddingTopPx",
+      "stickyPaddingBottomPx",
+      "stickyCornerRadiusPx",
+      "stickyHeadingScale",
+      "stickyRuleWidthPx",
     ]);
     // All five color-strength sliders are hidden, with every color row.
     for (const hidden of ["sectionTintBase", "sectionTintStep", "sectionTintMax", "sectionBorderOpacity", "headerChipMix"]) {

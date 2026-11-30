@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import v2FlowSampleDocumentJson from "../../../../../canvases/v2-flow-interactive.canvas.json";
+import v2FlowSampleDocumentJson from "../../__tests__/__fixtures__/v2-flow-interactive.json";
 import { objectById, type CanvasBounds } from "../../state/geometry";
 import { routeConnection, type RoutedConnection } from "../routing";
 import type { InteractiveCanvasConnection, InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import syntheticCanvas from "../../../../../canvases/synthetic.canvas.json";
-import v2FlowSampleDocumentJson from "../../../../../canvases/v2-flow-interactive.canvas.json";
+import syntheticCanvas from "../../__tests__/__fixtures__/synthetic.json";
+import v2FlowSampleDocumentJson from "../../__tests__/__fixtures__/v2-flow-interactive.json";
 import {
   buildPastePayload,
   copySelection,
@@ -190,7 +190,8 @@ function makeClipboardDocument(): InteractiveCanvasDocument {
         type: "section",
         text: "Section A",
         color: "gray",
-        geometry: { x: 40, y: 40, width: 360, height: 240 },
+        // Leave the normal section padding around both children so paste is a translation.
+        geometry: { x: 40, y: 16, width: 440, height: 264 },
       },
       {
         id: "process-a",
@@ -299,7 +300,12 @@ describe("interactive canvas schema and actions", () => {
     if (validation.ok) {
       expect(validation.document.objects.some((object) => object.id === "memory-bank")).toBe(true);
       expect(validation.document.objects.some((object) => object.type === "decision")).toBe(true);
-      expect(validation.document.connections.some((connection) => connection.role === "feedback-loop")).toBe(true);
+      expect(validation.document.connections.find((connection) => connection.id === "generate-to-ask-loop")).toMatchObject({
+        from: { objectId: "generate-probing-question" },
+        to: { objectId: "ai-asks-question" },
+        label: "ask again",
+        style: "dashed",
+      });
     }
   });
 
@@ -411,7 +417,8 @@ describe("interactive canvas schema and actions", () => {
       objects: [
         {
           id: "doc-a",
-          type: "document",
+          type: "icon",
+          icon: "document",
           text: "Doc A",
           geometry: { x: 0, y: 0, width: 160, height: 120 },
           color: "violet",
@@ -419,7 +426,7 @@ describe("interactive canvas schema and actions", () => {
         {
           id: "person-a",
           type: "icon",
-          icon: "person",
+          icon: "human",
           text: "Person A",
           geometry: { x: 200, y: 0, width: 120, height: 140 },
           style: { shape: "icon" },
@@ -427,7 +434,8 @@ describe("interactive canvas schema and actions", () => {
         },
         {
           id: "database-a",
-          type: "database",
+          type: "icon",
+          icon: "memory",
           text: "Database A",
           geometry: { x: 400, y: 0, width: 140, height: 120 },
           color: "violet",
@@ -435,7 +443,7 @@ describe("interactive canvas schema and actions", () => {
         {
           id: "chat-a",
           type: "icon",
-          icon: "chat",
+          icon: "message",
           text: "Chat A",
           geometry: { x: 600, y: 0, width: 180, height: 110 },
           style: { shape: "icon" },
@@ -449,12 +457,12 @@ describe("interactive canvas schema and actions", () => {
     expect(validation.ok).toBe(true);
     if (validation.ok) {
       const types = validation.document.objects.map((object) => object.type);
-      expect(types).toEqual(["document", "icon", "database", "icon"]);
+      expect(types).toEqual(["icon", "icon", "icon", "icon"]);
       expect(validation.document.objects.map((object) => object.icon)).toEqual([
-        undefined,
-        "person",
-        undefined,
-        "chat",
+        "document",
+        "human",
+        "memory",
+        "message",
       ]);
       expect(validation.document.objects.map((object) => object.color)).toEqual([
         "violet",
@@ -474,7 +482,8 @@ describe("interactive canvas schema and actions", () => {
       objects: [
         {
           id: "doc-a",
-          type: "document",
+          type: "icon",
+          icon: "document",
           text: "Doc A",
           geometry: { x: 0, y: 0, width: 160, height: 120 },
           color: "not-a-real-color",
@@ -503,10 +512,10 @@ describe("interactive canvas schema and actions", () => {
       expectedShape: string;
       expectedSize: { width: number; height: number };
     }> = [
-      { objectType: "document", expectedShape: "document", expectedSize: { width: 160, height: 128 } },
-      { objectType: "icon", icon: "person", expectedShape: "icon", expectedSize: { width: 128, height: 128 } },
-      { objectType: "database", expectedShape: "database", expectedSize: { width: 144, height: 128 } },
-      { objectType: "icon", icon: "chat", expectedShape: "icon", expectedSize: { width: 128, height: 128 } },
+      { objectType: "icon", icon: "document", expectedShape: "icon", expectedSize: { width: 128, height: 128 } },
+      { objectType: "icon", icon: "human", expectedShape: "icon", expectedSize: { width: 128, height: 128 } },
+      { objectType: "icon", icon: "memory", expectedShape: "icon", expectedSize: { width: 128, height: 128 } },
+      { objectType: "icon", icon: "message", expectedShape: "icon", expectedSize: { width: 128, height: 128 } },
     ];
 
     for (const testCase of cases) {
@@ -526,7 +535,7 @@ describe("interactive canvas schema and actions", () => {
     }
   });
 
-  it("moves and resizes objects through editor pointer interactions before saving", async () => {
+  it("moves and resizes objects through editor pointer interactions and publishes the geometry", async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
       if ((this as HTMLElement).dataset.canvasStage === "true") {
@@ -550,7 +559,7 @@ describe("interactive canvas schema and actions", () => {
       render(
         <InteractiveCanvasEditor
           document={syntheticCanvasDocument}
-          onSave={(document) => {
+          onDocumentChange={(document) => {
             saved.push(document);
           }}
           onCancel={() => undefined}
@@ -622,11 +631,7 @@ describe("interactive canvas schema and actions", () => {
         fireEvent.pointerUp(window, { pointerId: 2 });
       });
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: /Save/i }));
-      });
-
-      const savedGeometry = saved[0]?.objects.find(
+      const savedGeometry = saved.at(-1)?.objects.find(
         (candidate) => candidate.id === "agent-summarizes",
       )?.geometry;
       expect(savedGeometry).toBeTruthy();
@@ -1270,7 +1275,8 @@ describe("interactive canvas: section membership reconciliation", () => {
         name: "canvas.fitSectionToChildren",
         state: createInteractiveCanvasState(baseDocument),
         action: { type: "canvas.fitSectionToChildren", sectionId: "section", padding: 24 },
-        expectedSectionGeometry: { x: 16, y: -16, width: 368, height: 192 },
+        // Fit includes 30px of title clearance and rounds to the 4px write grid.
+        expectedSectionGeometry: { x: 16, y: -12, width: 368, height: 200 },
       },
       {
         name: "canvas.setObjectType",

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useRef } from "react";
-import syntheticCanvas from "../../../../../../canvases/synthetic.canvas.json";
+import syntheticCanvas from "../../../__tests__/__fixtures__/synthetic.json";
 import type { CanvasAction, CanvasSelection, CanvasTool } from "../../../state/actions";
 import { sectionFitGeometry } from "../../../state/geometry";
 import {
@@ -12,6 +12,7 @@ import { InteractiveCanvasEditor } from "../InteractiveCanvasEditor";
 import type { ToolId } from "../components/CanvasDock";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../../state/schema";
 import { useCanvasHotkeys } from "../use-canvas-hotkeys";
+import { FIGJAM_CANVAS_STYLE } from "../../../theme/canvas-style";
 import { TITLE_CHIP } from "../../../objects/text-slots";
 
 const syntheticCanvasDocument = syntheticCanvas as InteractiveCanvasDocument;
@@ -324,7 +325,7 @@ describe("useCanvasHotkeys", () => {
     ]);
   });
 
-  it("maps the direct shape vocabulary letters (C/P/O/B) to canvas.setTool", () => {
+  it("maps C/P to shape tools and leaves retired O/B shortcuts unbound", () => {
     const { dispatch } = setup();
 
     act(() => {
@@ -337,8 +338,6 @@ describe("useCanvasHotkeys", () => {
     expect(dispatch.mock.calls.map((call) => call[0])).toEqual([
       { type: "canvas.setTool", tool: "rectangle" },
       { type: "canvas.setTool", tool: "process" },
-      { type: "canvas.setTool", tool: "document" },
-      { type: "canvas.setTool", tool: "database" },
     ]);
   });
 
@@ -824,7 +823,7 @@ describe("InteractiveCanvasEditor: double-click inline text editing (4.2.1)", ()
   it("double-clicking a section title chip opens a chip-anchored editor", () => {
     const restoreRect = stubStageRect();
     try {
-      render(<InteractiveCanvasEditor document={sectionRenameDocument()} onSave={() => undefined} onCancel={() => undefined} />);
+      render(<InteractiveCanvasEditor canvasStyle={FIGJAM_CANVAS_STYLE} document={sectionRenameDocument()} onSave={() => undefined} onCancel={() => undefined} />);
 
       const chip = document.querySelector("[data-canvas-section-title-chip='section-a']");
       expect(chip).toBeTruthy();
@@ -967,6 +966,7 @@ describe("InteractiveCanvasEditor: section toolbar", () => {
     try {
       const { container } = render(
         <InteractiveCanvasEditor
+          canvasStyle={FIGJAM_CANVAS_STYLE}
           document={sectionDocument()}
           onSave={() => undefined}
           onCancel={() => undefined}
@@ -979,8 +979,8 @@ describe("InteractiveCanvasEditor: section toolbar", () => {
 
       // One pick drives both colors through the section role cells: body =
       // tint, frame border = the title chip's FILL color (§3.2).
-      expect(section.style.background).toBe("#EBFFEE");
-      expect(section.style.borderColor).toBe("#DDF8E2");
+      expect(section.style.background).toBe("#F0F8F2");
+      expect(section.style.borderColor).toBe("#C5E9CB");
     } finally {
       restoreRect();
     }
@@ -991,6 +991,7 @@ describe("InteractiveCanvasEditor: section toolbar", () => {
     try {
       const { container } = render(
         <InteractiveCanvasEditor
+          canvasStyle={FIGJAM_CANVAS_STYLE}
           document={sectionDocument()}
           onSave={() => undefined}
           onCancel={() => undefined}
@@ -1003,8 +1004,8 @@ describe("InteractiveCanvasEditor: section toolbar", () => {
 
       expect(section.style.borderStyle).toBe("dashed");
       // Colors are untouched: the blue section cells (tint fill, chip-fill border).
-      expect(section.style.background).toBe("#F5FBFF");
-      expect(section.style.borderColor).toBe("#C2E5FF");
+      expect(section.style.background).toBe("#F1F6FE");
+      expect(section.style.borderColor).toBe("#CDDFFF");
     } finally {
       restoreRect();
     }
@@ -1084,10 +1085,10 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
       const { container } = renderEditor();
       const panel = openShapesPanel(container);
 
-      pickShape(container, "basic-square");
+      pickShape(container, "shape-square");
 
       expect(panel.getAttribute("data-state")).toBe("open");
-      const entry = container.querySelector('[data-shape-entry="basic-square"]') as HTMLElement;
+      const entry = container.querySelector('[data-shape-entry="shape-square"]') as HTMLElement;
       expect(entry.getAttribute("data-selected")).toBe("true");
       expect(entry.getAttribute("aria-pressed")).toBe("true");
     } finally {
@@ -1100,7 +1101,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       openShapesPanel(container);
-      pickShape(container, "basic-square");
+      pickShape(container, "shape-square");
 
       expect(container.querySelector("[data-canvas-place-ghost]")).toBeNull();
       fireEvent.pointerMove(stage, { clientX: 400, clientY: 300 });
@@ -1124,7 +1125,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       openShapesPanel(container);
-      pickShape(container, "adv-database");
+      pickShape(container, "icon-database");
 
       fireEvent.pointerMove(stage, { clientX: 400, clientY: 300 });
       const ghost = container.querySelector("[data-canvas-place-ghost]") as HTMLElement;
@@ -1147,7 +1148,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       openShapesPanel(container);
-      pickShape(container, "basic-triangle-down");
+      pickShape(container, "shape-triangle-down");
 
       placeAt(stage, 400, 300);
       expect(placedObjectCount(container)).toBe(1);
@@ -1161,7 +1162,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       openShapesPanel(container);
-      pickShape(container, "basic-square");
+      pickShape(container, "shape-square");
 
       placeAt(stage, 300, 240);
       expect(placedObjectCount(container)).toBe(1);
@@ -1178,7 +1179,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       const panel = openShapesPanel(container);
-      pickShape(container, "basic-square");
+      pickShape(container, "shape-square");
       expect(placedObjectCount(container)).toBe(0);
 
       placeAt(stage, 300, 240);
@@ -1187,7 +1188,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
       // Still in placement mode: panel open, entry highlighted, next click places again.
       expect(panel.getAttribute("data-state")).toBe("open");
       expect(
-        container.querySelector('[data-shape-entry="basic-square"]')!.getAttribute("data-selected"),
+        container.querySelector('[data-shape-entry="shape-square"]')!.getAttribute("data-selected"),
       ).toBe("true");
 
       placeAt(stage, 700, 500, 2);
@@ -1202,7 +1203,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       openShapesPanel(container);
-      pickShape(container, "basic-square");
+      pickShape(container, "shape-square");
 
       fireEvent.click(screen.getByLabelText("Close shapes panel"));
 
@@ -1219,7 +1220,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       openShapesPanel(container);
-      pickShape(container, "basic-square");
+      pickShape(container, "shape-square");
 
       fireEvent.click(container.querySelector('[data-dock-tool="select"]')!);
 
@@ -1236,7 +1237,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
     try {
       const { container, stage } = renderEditor();
       const panel = openShapesPanel(container);
-      pickShape(container, "basic-square");
+      pickShape(container, "shape-square");
       fireEvent.pointerMove(stage, { clientX: 400, clientY: 300 });
       expect(container.querySelector("[data-canvas-place-ghost]")).toBeTruthy();
 
@@ -1245,7 +1246,7 @@ describe("InteractiveCanvasEditor: Shapes creation flow (panel-armed repeat plac
       });
 
       expect(panel.getAttribute("data-state")).toBe("open");
-      expect(container.querySelector('[data-shape-entry="basic-square"]')!.getAttribute("data-selected")).toBeNull();
+      expect(container.querySelector('[data-shape-entry="shape-square"]')!.getAttribute("data-selected")).toBeNull();
       expect(stage.getAttribute("data-canvas-select-tool")).toBe("true");
       expect(container.querySelector("[data-canvas-place-ghost]")).toBeNull();
 
