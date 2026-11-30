@@ -356,12 +356,3 @@ export type ScenarioOutcome =
   | "rejected"
   | "invalid-infra"
   | "agent-abandon";
-
-export interface ScenarioResult {
-  run_id: string;
-  scenario: ScenarioId;
-  stages: StageId[];
-  outcomes: Partial<Record<StageId, ScenarioOutcome>>;
-  timings: Partial<Record<StageId, number>>;
-  session_ids: Partial<Record<StageId, string>>;
-}
