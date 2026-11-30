@@ -1209,10 +1209,3 @@ export class JudgeRunner {
 export function createJudgeRunner(options: JudgeRunnerOptions = {}): JudgeRunner {
   return new JudgeRunner(options);
 }
-
-export async function runScenarioJudges(
-  options: RunScenarioJudgeOptions & JudgeRunnerOptions,
-): Promise<AnyJudgeEnvelope[]> {
-  const runner = createJudgeRunner(options);
-  return runner.runScenario(options);
-}
