@@ -471,5 +471,3 @@ function ShapesPanelComponent({
 }
 
 export const ShapesPanel = memo(ShapesPanelComponent);
-
-export const SHAPES_PANEL_WIDTH_PX = PANEL_WIDTH_PX;

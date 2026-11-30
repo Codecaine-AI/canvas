@@ -145,6 +145,3 @@ function ZoomControlsComponent({
 }
 
 export const ZoomControls = memo(ZoomControlsComponent);
-
-export const ZOOM_CONTROLS_HEIGHT_PX = PILL_HEIGHT;
-export const ZOOM_CONTROLS_RADIUS_PX = PILL_RADIUS;

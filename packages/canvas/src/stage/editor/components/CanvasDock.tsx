@@ -263,7 +263,3 @@ function CanvasDockComponent({
 }
 
 export const CanvasDock = memo(CanvasDockComponent);
-
-export const FIGJAM_DOCK_WIDTH_PX = DOCK_WIDTH_PX;
-export const FIGJAM_DOCK_HEIGHT_PX = DOCK_HEIGHT_PX;
-export const FIGJAM_DOCK_RADIUS_PX = DOCK_RADIUS;
