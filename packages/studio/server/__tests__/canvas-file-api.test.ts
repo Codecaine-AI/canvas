@@ -120,6 +120,21 @@ describe("canvas file API revisions", () => {
     expect(JSON.parse(onDisk.toString("utf8")).objects[0].geometry.x).toBe(50);
   });
 
+  it("commits exactly one of two concurrent saves from the same revision", async () => {
+    const { etag } = await get();
+    expect(etag).toBeDefined();
+    const positions = [50, 77];
+    const replies = await Promise.all(positions.map((x) => put({ canvas: canvasDocument(x) }, etag)));
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 412]);
+
+    const winner = replies.findIndex((reply) => reply.status === 200);
+    const stored = readFileSync(join(dir, "board-a.canvas.json"));
+    const hash = canvasContentHash(stored);
+    expect(JSON.parse(stored.toString("utf8")).objects[0].geometry.x).toBe(positions[winner]);
+    expect(await replies[winner].json()).toMatchObject({ contentHash: hash });
+    expect(await replies[1 - winner].json()).toMatchObject({ currentHash: hash });
+  });
+
   it("PUT with a stale If-Match answers 412 and leaves the file alone", async () => {
     const { contentHash } = (await (await get()).json()) as { contentHash: string };
     writeExternally(77);
