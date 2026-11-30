@@ -82,6 +82,7 @@ fitText(text: string, font: FontSpec, box: FitBox, opts?: { tolerance?: number }
 uncoveredChars(text: string, family?: string): string[]
 fontToCss(font: FontSpec): string                 // "600 17.5px Inter"
 activeBackend(): { name: BackendName; exact: boolean }
+backendSwitches(): number                         // snapshot for onBackendChange, including same-name switches
 onBackendChange(listener: () => void): () => void
 useTableBackend(): void                           // back to the default (tests, comparisons)
 BUNDLED_FACES                                     // { id, family, weight, file }[]
