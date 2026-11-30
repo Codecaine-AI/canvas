@@ -192,6 +192,3 @@ export function ShapeSearchPopover({ onPick, className, style }: ShapeSearchPopo
     </div>
   );
 }
-
-export const SHAPE_SEARCH_POPOVER_WIDTH_PX = POPOVER_WIDTH_PX;
-export const SHAPE_SEARCH_POPOVER_BG = EDITOR_STYLE.selectionToolbarBg;
