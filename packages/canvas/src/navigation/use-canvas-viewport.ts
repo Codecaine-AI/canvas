@@ -303,6 +303,12 @@ export function useCanvasViewport({
       if (window.document.visibilityState === "hidden") spaceHeld = false;
     };
 
+    const releasePanCapture = () => {
+      if (panState && stage.hasPointerCapture?.(panState.pointerId)) {
+        stage.releasePointerCapture(panState.pointerId);
+      }
+    };
+
     const onPointerDown = (event: PointerEvent) => {
       const shouldPan =
         event.button === 1 ||
@@ -315,6 +321,8 @@ export function useCanvasViewport({
       // (fast release races, synthetic/automation events) — the pan must
       // survive that, so capture is best-effort.
       event.stopPropagation();
+      // The latest pointer drives the pan. Release its predecessor before taking over.
+      releasePanCapture();
       try {
         stage.setPointerCapture?.(event.pointerId);
       } catch {
@@ -360,6 +368,11 @@ export function useCanvasViewport({
       stage.removeEventListener("pointerup", endPan);
       stage.removeEventListener("pointercancel", endPan);
       panCoalescer.cancel();
+      if (panState) {
+        releasePanCapture();
+        panState = null;
+        setIsPanning(false);
+      }
     };
   }, [enabled, stageRef]);
 
