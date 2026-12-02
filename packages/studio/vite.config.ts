@@ -90,6 +90,8 @@ function canvasFileApiPlugin(): Plugin {
 
 export default defineConfig({
   appType: "spa",
+  // EFFECT_UI_DEVTOOLS_SERVER reaches the dev build as import.meta.env (see src/main.ts).
+  envPrefix: ["VITE_", "EFFECT_UI_"],
   plugins: [canvasFileApiPlugin()],
   resolve: {
     alias: {
