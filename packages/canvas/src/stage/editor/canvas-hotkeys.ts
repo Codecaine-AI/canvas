@@ -36,8 +36,9 @@
  *
  * Every binding is off while the user types (`context.typing`): the key's
  * target is an input, a textarea, a select or a contentEditable element, or an
- * inline text or label editor is open. Space is NOT bound here: the stage
- * input mount owns space-drag panning.
+ * inline text or label editor is open. A key pressed inside a host's side
+ * panel never reaches this table (./hotkey-input.ts). Space is NOT bound here:
+ * the stage input mount owns space-drag panning.
  */
 import type { CanvasAction, CanvasSelection, CanvasTool } from "../../state/actions";
 import { CANVAS_GRID_SIZE } from "../../state/geometry";

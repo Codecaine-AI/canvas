@@ -100,7 +100,7 @@ export function applyResizeHandle(
  * the other side, centered on the start box's middle; a corner handle takes
  * the larger of the two sides it implies and holds the opposite corner.
  */
-export function lockResizeAspect(
+function lockResizeAspect(
   geometry: CanvasGeometry,
   startGeometry: CanvasGeometry,
   handle: ResizeHandle,

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
-import { CanvasStage } from "../CanvasStage";
+import { mountStage, unmountViews } from "./canvas-stage-test-utils";
 import { renderDocumentToSvg } from "../../render/static-svg";
 import { formatHex, parseColor } from "../../theme/color-math";
 import { canvasThemePreset, type CanvasStyle, type CanvasThemeId } from "../../theme/canvas-style";
@@ -9,9 +8,7 @@ import { resolveIconGlyph } from "../../objects/shapes/icon/icon-glyphs";
 import { iconTileGlyphStrokeWidth } from "../../objects/shapes/icon/icon-tile";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountViews);
 
 /**
  * The LIVE stage's shape / icon rendering under the theme model — the same
@@ -19,7 +16,7 @@ afterEach(() => {
  * static-svg-shapes-icons.test.ts pins those). A stored detail never paints.
  */
 
-function stage(objects: InteractiveCanvasObject[], theme: CanvasThemeId | CanvasStyle = "figjam") {
+async function stage(objects: InteractiveCanvasObject[], theme: CanvasThemeId | CanvasStyle = "figjam"): Promise<HTMLElement> {
   const document: InteractiveCanvasDocument = {
     schemaVersion: 1,
     id: "live-detail",
@@ -27,9 +24,13 @@ function stage(objects: InteractiveCanvasObject[], theme: CanvasThemeId | Canvas
     objects,
     connections: [],
   };
-  return render(
-    <CanvasStage document={document} viewport={{ x: 0, y: 0, zoom: 1 }} canvasStyle={typeof theme === "string" ? canvasThemePreset(theme) : theme} />,
-  ).container;
+  const mounted = await mountStage({
+    document,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    canvasStyle: typeof theme === "string" ? canvasThemePreset(theme) : theme,
+    feedback: "none",
+  });
+  return mounted.container;
 }
 
 function shape(partial: Partial<InteractiveCanvasObject> = {}): InteractiveCanvasObject {
@@ -66,8 +67,8 @@ function objectNode(container: HTMLElement, id: string): HTMLElement {
 }
 
 describe("a stored detail never paints live: a node shows its name only", () => {
-  it("a center slot shows the name alone, with the whole slot for its lines", () => {
-    const node = objectNode(stage([shape({ detail: "Function\nCalling LLM" })], "schematic-light"), "s1");
+  it("a center slot shows the name alone, with the whole slot for its lines", async () => {
+    const node = objectNode(await stage([shape({ detail: "Function\nCalling LLM" })], "schematic-light"), "s1");
     expect(node.querySelector("[data-canvas-text-detail]")).toBeNull();
     expect(node.textContent).not.toContain("Calling");
     const label = node.querySelector(".interactive-canvas-object-label") as HTMLElement;
@@ -79,8 +80,8 @@ describe("a stored detail never paints live: a node shows its name only", () => 
     expect(label.style.fontWeight).toBe("600");
   });
 
-  it("an icon's below band holds the caption only, and a detail-only node paints no text", () => {
-    const container = stage(
+  it("an icon's below band holds the caption only, and a detail-only node paints no text", async () => {
+    const container = await stage(
       [icon({ detail: "postgres 16" }), shape({ id: "s2", text: "", detail: "detail only", geometry: { x: 300, y: 0, width: 240, height: 80 } })],
       "schematic-dark",
     );
@@ -98,9 +99,9 @@ describe("a stored detail never paints live: a node shows its name only", () => 
 });
 
 describe("live shape paint", () => {
-  it("card shapes: card fill + ink border; figjam keeps the tint", () => {
+  it("card shapes: card fill + ink border; figjam keeps the tint", async () => {
     const dark = canvasThemePreset("schematic-dark");
-    const card = objectNode(stage([shape()], "schematic-dark"), "s1");
+    const card = objectNode(await stage([shape()], "schematic-dark"), "s1");
     expect(card.style.background).toBe(dark.cardFill);
     expect(card.style.color).toBe(dark.textColor);
     // A whole-px border stays a CSS border; the process radius equals
@@ -109,8 +110,8 @@ describe("live shape paint", () => {
     expect(dark.processCornerRadiusPx).toBe(dark.shapeCornerRadiusPx);
     expect(card.style.borderRadius).toBe("");
     expect(card.querySelector("[data-canvas-shape-silhouette]")).toBeNull();
-    cleanup();
-    const tint = objectNode(stage([shape()]), "s1");
+    await unmountViews();
+    const tint = objectNode(await stage([shape()]), "s1");
     expect(tint.style.background).toBe("#CDDFFF");
     expect(tint.style.borderColor).toBe("#1A5CDF");
     expect(tint.style.borderWidth).toBe("2px");
@@ -123,8 +124,8 @@ describe("live shape paint", () => {
   // the fractional case.
   const FRACTIONAL_BORDER: CanvasStyle = { ...canvasThemePreset("schematic-light"), shapeBorderWidthPx: 1.5 };
 
-  it("a fractional schematic border paints as an SVG stroke so it keeps its width (CSS borders snap to whole px)", () => {
-    const node = objectNode(stage([shape()], FRACTIONAL_BORDER), "s1");
+  it("a fractional schematic border paints as an SVG stroke so it keeps its width (CSS borders snap to whole px)", async () => {
+    const node = objectNode(await stage([shape()], FRACTIONAL_BORDER), "s1");
     expect(node.style.borderWidth).toBe("0px");
     const border = node.querySelector('[data-canvas-shape-silhouette="border"] rect') as SVGRectElement;
     expect(border.getAttribute("stroke")).toBe("#0B6E99");
@@ -138,9 +139,9 @@ describe("live shape paint", () => {
     expect(slot.style.left).toBe("14px");
   });
 
-  it("keeps predefined-process bars inside a stroked border", () => {
+  it("keeps predefined-process bars inside a stroked border", async () => {
     const node = objectNode(
-      stage([shape({ type: "predefined-process", style: { shape: "predefined-process" }, geometry: { x: 0, y: 0, width: 400, height: 64 } })], FRACTIONAL_BORDER),
+      await stage([shape({ type: "predefined-process", style: { shape: "predefined-process" }, geometry: { x: 0, y: 0, width: 400, height: 64 } })], FRACTIONAL_BORDER),
       "s1",
     );
     const bars = [...node.querySelectorAll(".interactive-canvas-predefined-process-bar")] as HTMLElement[];
@@ -152,11 +153,11 @@ describe("live shape paint", () => {
     expect(bars[0]!.style.background).toBe(bars[1]!.style.background);
   });
 
-  it("draws predefined-process bars as a plain double line in the border color, live as static", () => {
+  it("draws predefined-process bars as a plain double line in the border color, live as static", async () => {
     const object = shape({ type: "predefined-process", style: { shape: "predefined-process" }, color: "gray", geometry: { x: 0, y: 0, width: 400, height: 64 } });
     const style = canvasThemePreset("schematic-light");
     const border = resolveShapePaint("gray", style).border;
-    const node = objectNode(stage([object], style), "s1");
+    const node = objectNode(await stage([object], style), "s1");
     const bars = [...node.querySelectorAll(".interactive-canvas-predefined-process-bar")] as HTMLElement[];
     // No tinted end bands: only the two bars, 10px from each outer edge (less the 2px CSS border).
     expect(node.querySelectorAll("[aria-hidden='true']")).toHaveLength(2);
@@ -173,25 +174,25 @@ describe("live shape paint", () => {
     expect(svg).toContain(`x="388.5" y="2" width="1.5" height="60" fill="${border}"`);
   });
 
-  it("the decision diamond draws its true outline outside the figjam tint mode", () => {
+  it("the decision diamond draws its true outline outside the figjam tint mode", async () => {
     const decision = shape({ type: "decision", style: { shape: "diamond" }, geometry: { x: 0, y: 0, width: 200, height: 140 } });
-    const outlined = objectNode(stage([decision], "schematic-light"), "s1");
+    const outlined = objectNode(await stage([decision], "schematic-light"), "s1");
     const polygon = outlined.querySelector('[data-canvas-shape-silhouette="diamond"] polygon') as SVGPolygonElement;
     expect(polygon.getAttribute("points")).toBe("100,0 200,70 100,140 0,70");
     expect(polygon.getAttribute("fill")).toBe(resolveShapePaint("blue", canvasThemePreset("schematic-light")).fill);
     expect(polygon.getAttribute("stroke")).toBe("#0B6E99");
     expect(outlined.style.clipPath).toBe("none");
     expect(outlined.style.borderWidth).toBe("0px");
-    cleanup();
-    const figjam = objectNode(stage([decision]), "s1");
+    await unmountViews();
+    const figjam = objectNode(await stage([decision]), "s1");
     expect(figjam.querySelector("[data-canvas-shape-silhouette]")).toBeNull();
     expect(figjam.style.clipPath).toBe("");
   });
 });
 
 describe("live icons", () => {
-  it("figjam draws the bare Nucleo glyph exactly as before", () => {
-    const node = objectNode(stage([icon({ icon: "model", color: "red" })]), "i1");
+  it("figjam draws the bare Nucleo glyph exactly as before", async () => {
+    const node = objectNode(await stage([icon({ icon: "model", color: "red" })]), "i1");
     const svg = node.querySelector('[data-canvas-icon-glyph="model"]') as SVGSVGElement;
     expect(svg.getAttribute("viewBox")).toBe("0 0 18 18");
     expect(svg.getAttribute("stroke")).toBe("#D5322F");
@@ -199,8 +200,8 @@ describe("live icons", () => {
     expect(node.querySelector("[data-canvas-icon-tile]")).toBeNull();
   });
 
-  it("tile style: a solid ink tile, capped at iconTileMaxPx and centered, with the Tabler glyph inset in white", () => {
-    const node = objectNode(stage([icon()], "schematic-light"), "i1");
+  it("tile style: a solid ink tile, capped at iconTileMaxPx and centered, with the Tabler glyph inset in white", async () => {
+    const node = objectNode(await stage([icon()], "schematic-light"), "i1");
     const body = node.querySelector("[data-canvas-icon-shape-body]") as HTMLElement;
     expect(body.getAttribute("data-canvas-icon-style")).toBe("tile");
     const tile = node.querySelector("[data-canvas-icon-tile]") as SVGRectElement;
@@ -227,11 +228,11 @@ describe("live icons", () => {
     expect(parseFloat(caption.style.left) + parseFloat(caption.style.width) / 2).toBeCloseTo(32, 10);
   });
 
-  it("tints a large tile (auto fill) and caps its glyph at 56px, centered — live as static", () => {
+  it("tints a large tile (auto fill) and caps its glyph at 56px, centered — live as static", async () => {
     // The schematic presets cap tiles at 56px (solid); lift the cap so a
     // tile can grow past iconTileSolidMaxPx and take the tint.
     const style: CanvasStyle = { ...canvasThemePreset("schematic-light"), iconTileMaxPx: 240 };
-    const node = objectNode(stage([icon({ geometry: { x: 0, y: 0, width: 170, height: 170 } })], style), "i1");
+    const node = objectNode(await stage([icon({ geometry: { x: 0, y: 0, width: 170, height: 170 } })], style), "i1");
     const tile = node.querySelector("[data-canvas-icon-tile]") as SVGRectElement;
     expect(tile.getAttribute("fill")).toBe(resolveIconTilePaint("violet", style, 170).tileFill);
     expect(tile.getAttribute("stroke")).toBe(style.palette.violet);
@@ -244,8 +245,8 @@ describe("live icons", () => {
     expect(glyph.getAttribute("stroke")).toBe(style.palette.violet);
   });
 
-  it("draws a white tile as the outlined card tile and fills brand glyphs in their brand color", () => {
-    const container = stage([icon({ color: "white" }), icon({ id: "i2", icon: "brand-docker", geometry: { x: 200, y: 0, width: 64, height: 64 } })], "schematic-light");
+  it("draws a white tile as the outlined card tile and fills brand glyphs in their brand color", async () => {
+    const container = await stage([icon({ color: "white" }), icon({ id: "i2", icon: "brand-docker", geometry: { x: 200, y: 0, width: 64, height: 64 } })], "schematic-light");
     const white = objectNode(container, "i1").querySelector("[data-canvas-icon-tile]") as SVGRectElement;
     // The card fill with a 1px ink edge, as on main.
     expect(white.getAttribute("fill")).toBe("#F8F8F7");
@@ -265,10 +266,10 @@ describe("live icons", () => {
 
 
 describe("note code-chip paint parity", () => {
-  it.each(["schematic-light", "schematic-dark"] as const)("uses the card paint in the stage and export (%s)", (theme) => {
+  it.each(["schematic-light", "schematic-dark"] as const)("uses the card paint in the stage and export (%s)", async (theme) => {
     const style = canvasThemePreset(theme);
     const note = shape({ type: "sticky", color: "yellow", text: "run `deploy` now", style: { shape: "note" } });
-    const container = stage([note], style);
+    const container = await stage([note], style);
     const chip = objectNode(container, note.id).querySelector("code");
     if (!(chip instanceof HTMLElement)) throw new Error("note has no code chip");
     const paint = resolveStickyPaint("yellow", style);
@@ -280,11 +281,11 @@ describe("note code-chip paint parity", () => {
     expect(svg).toContain(">deploy</tspan>");
   });
 
-  it("colors each code span by its kind in the stage and the export, as the docs viewer does", () => {
+  it("colors each code span by its kind in the stage and the export, as the docs viewer does", async () => {
     // Stage C: Ford picked the docs viewer's typed chips for note code (mockup2 change 2).
     const style = canvasThemePreset("schematic-light");
     const note = shape({ type: "sticky", color: "blue", text: "`abandonRun()` writes `cli/src/run.ts` and `RawRecord`", geometry: { x: 0, y: 0, width: 240, height: 160 }, style: { shape: "note" } });
-    const container = stage([note], style);
+    const container = await stage([note], style);
     const chips = [...objectNode(container, note.id).querySelectorAll("code")] as HTMLElement[];
     const paint = resolveStickyPaint("blue", style);
     const expected = [paint.codeText!.call, paint.codeText!.path, paint.codeText!.type];
@@ -295,7 +296,37 @@ describe("note code-chip paint parity", () => {
     }
     // The dark card keeps code in the body text color.
     const dark = canvasThemePreset("schematic-dark");
-    const darkChip = objectNode(stage([note], dark), note.id).querySelector("code") as HTMLElement;
+    const darkChip = objectNode(await stage([note], dark), note.id).querySelector("code") as HTMLElement;
     expect(darkChip.style.color).toBe("");
+  });
+});
+
+describe("canvas-style tokens on the live stage", () => {
+  // The stage part of the old theme/__tests__/canvas-style.test.tsx check
+  // ("drives the stage's object borders, section frame and CSS custom properties").
+  it("drives the stage's object borders and section frame", async () => {
+    const document: InteractiveCanvasDocument = {
+      schemaVersion: 1,
+      id: "canvas-style-fixture",
+      mode: "diagram",
+      objects: [
+        { id: "sec", type: "section", text: "Zone", geometry: { x: 0, y: 0, width: 400, height: 300 }, style: { shape: "section" } },
+        { id: "p", type: "process", text: "", parentId: "sec", geometry: { x: 40, y: 80, width: 160, height: 80 }, style: { shape: "rounded-rect" } },
+      ],
+      connections: [],
+    };
+    const { container } = await mountStage({
+      document,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      canvasStyle: { shapeBorderWidthPx: 3, sectionCornerRadiusPx: 7, sectionBorderWidthPx: 2.5 },
+      feedback: "none",
+    });
+    const stageRoot = container.querySelector<HTMLElement>("[data-canvas-stage]")!;
+    expect(stageRoot.style.getPropertyValue("--canvas-section-radius")).toBe("7px");
+    expect(stageRoot.style.getPropertyValue("--canvas-shape-radius")).toBe("2px");
+    expect(objectNode(container, "p").style.borderWidth).toBe("3px");
+    const section = container.querySelector<HTMLElement>('button[data-canvas-object-id="sec"]')!;
+    expect(section.style.borderRadius).toBe("7px");
+    expect(section.style.borderWidth).toBe("2.5px");
   });
 });

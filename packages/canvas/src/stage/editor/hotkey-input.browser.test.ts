@@ -6,8 +6,9 @@
 // Escape that only clears the selection is reported and NOT cancelled; a key
 // typed into a text field, or pressed on a range slider or a checkbox, is
 // left alone (the slider still moves); a key an element already cancelled is
-// left alone; new args reach the running listener; and unmounting removes the
-// window listener.
+// left alone; a key pressed on a button of a host's side panel is left alone,
+// while the editor's own context menu keeps the hotkeys; new args reach the
+// running listener; and unmounting removes the window listener.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -41,15 +42,25 @@ import "./probes.js";
 import { Mount, UiSchema } from "@effect/ui";
 import { BrowserHost, Html } from "@effect/ui/html";
 import { Effect, Exit, Schema, Scope } from "effect";
-import { HotkeyInputArgs, HotkeyKeySchema, TrackHotkeys } from ${JSON.stringify(join(here, "hotkey-input.ts"))};
+import { HotkeyKeySchema, TrackHotkeys } from ${JSON.stringify(join(here, "hotkey-input.ts"))};
 
 const Message = UiSchema.TaggedEnum({ PressedHotkey: HotkeyKeySchema.fields });
 const Events = UiSchema.TaggedEnum({ Pressed: { key: Schema.String } });
 
+// The mount's args, as the probe's props.
+const ProbeProps = Schema.Struct({
+  inlineEditorOpen: Schema.Boolean,
+  cameraOnly: Schema.Boolean,
+  tool: Schema.String,
+  gestureActive: Schema.Boolean,
+  contextMenuOpen: Schema.Boolean,
+  placementActive: Schema.Boolean,
+});
+
 // A stand-in for the editor root: the mount, and the kinds of elements a key can land on.
 const Probe = Html.component({
   name: "HotkeyProbe",
-  props: HotkeyInputArgs,
+  props: ProbeProps,
   model: Schema.Null,
   message: Message,
   events: Events,
@@ -64,6 +75,14 @@ const Probe = Html.component({
         h.input.id("range").attr("type", "range").attr("min", "0").attr("max", "10").attr("value", "5"),
         h.input.id("checkbox").attr("type", "checkbox"),
         h.button.id("plain").attr("type", "button").children("Plain"),
+        // A host's side panel (the studio's Style rail), and the editor's own context menu beside it.
+        h.aside
+          .attr("data-canvas-chrome", "true")
+          .children(h.button.id("rail-button").attr("type", "button").children("Rail")),
+        h.div
+          .attr("role", "menu")
+          .attr("data-canvas-chrome", "true")
+          .children(h.button.id("menu-item").attr("type", "button").children("Item")),
       ),
 });
 
@@ -200,6 +219,26 @@ test("TrackHotkeys leaves typing alone: text fields, sliders and checkboxes keep
   expect(await read()).toEqual({ pressed: [], defaults: ["ArrowDown:cancelled"] });
   await tab.keyboard.press("ArrowUp");
   expect(await read()).toEqual({ pressed: ["ArrowUp"], defaults: ["ArrowUp:cancelled"] });
+}, 30_000);
+
+test("TrackHotkeys leaves a host's side panel alone, and keeps the keys of the editor's own chrome", async () => {
+  // Backspace, an arrow, a tool key and Escape on a side panel's button: not
+  // reported, not cancelled.
+  await tab.focus("#rail-button");
+  await tab.keyboard.press("Backspace");
+  await tab.keyboard.press("ArrowLeft");
+  await tab.keyboard.press("d");
+  await tab.keyboard.press("Escape");
+  expect(await read()).toEqual({
+    pressed: [],
+    defaults: ["Backspace:kept", "ArrowLeft:kept", "d:kept", "Escape:kept"],
+  });
+
+  // The context menu is the editor's own chrome: its keys stay hotkeys.
+  await tab.focus("#menu-item");
+  await tab.keyboard.press("Escape");
+  await tab.keyboard.press("Backspace");
+  expect(await read()).toEqual({ pressed: ["Escape", "Backspace"], defaults: ["Escape:kept", "Backspace:cancelled"] });
 }, 30_000);
 
 test("TrackHotkeys follows new args, and unmounting removes its window listener", async () => {

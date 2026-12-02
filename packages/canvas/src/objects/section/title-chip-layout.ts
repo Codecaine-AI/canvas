@@ -107,7 +107,7 @@ export const TITLE_CHIP_ICON = {
 } as const;
 
 /** Tracking for uppercase mono titles. */
-export const TITLE_CHIP_MONO_UPPERCASE_TRACKING_EM = 0.08;
+const TITLE_CHIP_MONO_UPPERCASE_TRACKING_EM = 0.08;
 
 // ---------------------------------------------------------------------------
 // Scale + width budget
@@ -160,7 +160,7 @@ const BOARD_TITLE_FONT_WEIGHT = 700;
  * section, board/section-colors.ts isPageSection) under a style that sets the
  * title as a heading (`boardTitleFontSizePx` > 0).
  */
-export function titleChipIsBoardTitle(
+function titleChipIsBoardTitle(
   section: Partial<Pick<InteractiveCanvasObject, "parentId" | "color">>,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
 ): boolean {
@@ -168,7 +168,7 @@ export function titleChipIsBoardTitle(
 }
 
 /** The title run's font under `canvasStyle`; the board title (`boardTitle`) is the bold sans heading. */
-export function titleChipTitleFont(canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE, boardTitle = false): TitleChipFont {
+function titleChipTitleFont(canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE, boardTitle = false): TitleChipFont {
   if (boardTitle) {
     return {
       font: "sans",
@@ -205,17 +205,17 @@ export function titleChipFontSpec(font: TitleChipFont): FontSpec {
  * trimmed, tracking after every glyph (the last included), in Chromium
  * layout units.
  */
-export function titleChipTextWidthPx(text: string, font: TitleChipFont): number {
+function titleChipTextWidthPx(text: string, font: TitleChipFont): number {
   return measureWidth(text, titleChipFontSpec(font));
 }
 
 /** `text` as the chip displays it (uppercased when the font says so). */
-export function titleChipDisplayText(text: string, font: TitleChipFont): string {
+function titleChipDisplayText(text: string, font: TitleChipFont): string {
   return font.uppercase ? text.toUpperCase() : text;
 }
 
 /** The section's header icon id when it names a glyph the registry knows, else null. */
-export function titleChipIconId(
+function titleChipIconId(
   section: Pick<InteractiveCanvasObject, "icon">,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
 ): NonNullable<InteractiveCanvasObject["icon"]> | null {
@@ -230,7 +230,7 @@ export function titleChipIconId(
  * or the dashed SVG frame) — 0 for a borderless section. A pinned chip sits
  * right inside it.
  */
-export function sectionFrameWidthPx(
+function sectionFrameWidthPx(
   section: Pick<InteractiveCanvasObject, "style">,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
 ): number {
@@ -242,23 +242,23 @@ export function sectionFrameWidthPx(
 // Layout
 // ---------------------------------------------------------------------------
 
-export type TitleChipPlacement = CanvasStyle["headerPlacement"];
+type TitleChipPlacement = CanvasStyle["headerPlacement"];
 
-export interface TitleChipEdges {
+interface TitleChipEdges {
   top: number;
   right: number;
   bottom: number;
   left: number;
 }
 
-export interface TitleChipCorners {
+interface TitleChipCorners {
   topLeft: number;
   topRight: number;
   bottomRight: number;
   bottomLeft: number;
 }
 
-export interface TitleChipRun {
+interface TitleChipRun {
   /** Display text (cased). */
   text: string;
   /** Box-local x where the run starts. */

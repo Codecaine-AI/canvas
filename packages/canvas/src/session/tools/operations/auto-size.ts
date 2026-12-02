@@ -70,7 +70,7 @@ import { lockHolding, type OpOutcome } from "./op-context";
 export type GrowAnchor = "center" | "corner";
 
 /** How far apart two centers may sit and still share a row or a column. */
-export const PEER_CENTER_TOLERANCE_PX = AGENT_GRID / 2;
+const PEER_CENTER_TOLERANCE_PX = AGENT_GRID / 2;
 
 export interface AutoSizeResult {
   document: InteractiveCanvasDocument;

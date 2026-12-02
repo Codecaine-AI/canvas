@@ -166,7 +166,7 @@ export function objectTypeForTool(tool: CanvasTool): InteractiveCanvasObjectType
   }
 }
 
-export const MIN_PLACE_DRAG_SIZE = 24;
+const MIN_PLACE_DRAG_SIZE = 24;
 
 /**
  * Sizes/positions the ghost preview (and eventual created object) for a place
@@ -175,7 +175,7 @@ export const MIN_PLACE_DRAG_SIZE = 24;
  * shape); past the threshold it's the normalized drag rect, clamped so neither
  * dimension collapses below MIN_PLACE_DRAG_SIZE.
  */
-export function placeGeometryFor(state: PlaceGesture): CanvasGeometry {
+function placeGeometryFor(state: PlaceGesture): CanvasGeometry {
   const distance = worldDistance(state.startWorld, state.currentWorld);
   if (distance < DRAG_THRESHOLD) {
     return defaultGeometryForPlacement(state.objectType, state.startWorld);

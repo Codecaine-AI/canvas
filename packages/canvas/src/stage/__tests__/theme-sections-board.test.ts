@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
-import { CanvasStage } from "../CanvasStage";
+import { UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { Schema } from "effect";
+import { CanvasStage, resolveStageStyle, stageSectionDepths } from "../CanvasStage";
 import { TextEditingOverlay } from "../editor/features/text-editing/TextEditingOverlay";
-import type { TextEditingApi } from "../editor/features/text-editing/use-text-editing";
+import { mountStage, mountView, unmountViews } from "./canvas-stage-test-utils";
 import { connectorDashArray } from "../../connectors/def";
 import { renderDocumentToSvg } from "../../render/static-svg";
 import { canvasThemePreset, type CanvasThemeId } from "../../theme/canvas-style";
@@ -18,9 +20,7 @@ import { measureWidth } from "../../theme/text-measure";
  * renderers' own output.
  */
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountViews);
 
 /** Teal nested three deep (same-hue layer cake), a labelled edge, a sticky. */
 function themedDocument(): InteractiveCanvasDocument {
@@ -74,10 +74,11 @@ function themedDocument(): InteractiveCanvasDocument {
   };
 }
 
-function renderLive(theme: CanvasThemeId) {
-  return render(
-    <CanvasStage document={themedDocument()} viewport={{ x: 0, y: 0, zoom: 1 }} canvasStyle={{ theme }} />,
-  ).container;
+const VIEWPORT = { x: 0, y: 0, zoom: 1 };
+
+async function renderLive(theme: CanvasThemeId): Promise<HTMLElement> {
+  const stage = await mountStage({ document: themedDocument(), viewport: VIEWPORT, canvasStyle: { theme }, feedback: "none" });
+  return stage.container;
 }
 
 function staticSvg(theme: CanvasThemeId): string {
@@ -98,8 +99,8 @@ function staticSectionFill(svg: string, x: number, y: number, inset: number): st
 }
 
 describe("board surface", () => {
-  it("live and static paint the theme's board color; the live grid dots take its dot color", () => {
-    const stage = renderLive("schematic-dark").querySelector<HTMLElement>("[data-canvas-stage]")!;
+  it("live and static paint the theme's board color; the live grid dots take its dot color", async () => {
+    const stage = (await renderLive("schematic-dark")).querySelector<HTMLElement>("[data-canvas-stage]")!;
     expect(stage.style.backgroundColor).toBe("#0D1117");
     expect(stage.style.backgroundImage).toContain("#3D444D");
     expect(staticSvg("schematic-dark")).toContain('fill="#0D1117"/>');
@@ -107,8 +108,8 @@ describe("board surface", () => {
 });
 
 describe.each(["schematic-light", "schematic-dark"] as const)("layer-cake sections (%s)", (theme) => {
-  it("same-hue nesting deepens per level, and live fills equal static fills", () => {
-    const container = renderLive(theme);
+  it("same-hue nesting deepens per level, and live fills equal static fills", async () => {
+    const container = await renderLive(theme);
     const svg = staticSvg(theme);
     const live = ["outer", "middle", "inner"].map(
       (id) => container.querySelector<HTMLElement>(`button[data-canvas-object-id="${id}"]`)!.style.background,
@@ -120,8 +121,8 @@ describe.each(["schematic-light", "schematic-dark"] as const)("layer-cake sectio
     );
   });
 
-  it("draws a dashed frame as a short 5/4 dash at 1.5px, live as static; wires keep their dash", () => {
-    const dash = renderLive(theme).querySelector('button[data-canvas-object-id="middle"] [data-section-border-dash] rect')!;
+  it("draws a dashed frame as a short 5/4 dash at 1.5px, live as static; wires keep their dash", async () => {
+    const dash = (await renderLive(theme)).querySelector('button[data-canvas-object-id="middle"] [data-section-border-dash] rect')!;
     expect([dash.getAttribute("stroke-width"), dash.getAttribute("stroke-dasharray"), dash.getAttribute("x")]).toEqual(["1.5", "5 4", "0.75"]);
     const frame = attributesOf(staticSvg(theme).match(/<rect [^>]*x="140.75"[^>]*\/>/)![0]);
     expect([frame["stroke-width"], frame["stroke-dasharray"]]).toEqual(["1.5", "5 4"]);
@@ -130,8 +131,8 @@ describe.each(["schematic-light", "schematic-dark"] as const)("layer-cake sectio
 });
 
 describe("pinned title chip with icon (a stored detail never paints)", () => {
-  it("live: flush inside the 2px frame, right + bottom edges, the icon tile, the uppercased title alone", () => {
-    const chip = renderLive("schematic-light").querySelector<HTMLElement>('[data-canvas-section-title-chip="outer"]')!;
+  it("live: flush inside the 2px frame, right + bottom edges, the icon tile, the uppercased title alone", async () => {
+    const chip = (await renderLive("schematic-light")).querySelector<HTMLElement>('[data-canvas-section-title-chip="outer"]')!;
     // The schematic section frame is 2px since stage B round 4 (at 1.5px
     // sibling sections parted by a thin line), so the chip sits 2px in.
     expect(chip.style.left).toBe("102px");
@@ -153,7 +154,7 @@ describe("pinned title chip with icon (a stored detail never paints)", () => {
     expect(chip.textContent).not.toContain("127.0.0.1");
   });
 
-  it("static: the same box at the same origin, edges, icon, and title", () => {
+  it("static: the same box at the same origin, edges, icon, and title", async () => {
     const svg = staticSvg("schematic-light");
     // Fill path from the frame's inner corner (square: the 2px frame corner less its 2px border) at (102, 82).
     expect(svg).toContain('<path d="M102 82H');
@@ -175,16 +176,14 @@ describe("pinned title chip with icon (a stored detail never paints)", () => {
     expect(svg).toMatch(/<path d="M255 82V105A1\.25 1\.25 0 0 1 253\.75 106\.25H102" fill="none" stroke="rgba\(13, 113, 100, 0\.5\)" stroke-width="1\.5"/);
   });
 
-  it("figjam keeps the floating chip markup for a plain title (live and static)", () => {
+  it("figjam keeps the floating chip markup for a plain title (live and static)", async () => {
     const plain: InteractiveCanvasDocument = {
       ...themedDocument(),
       objects: themedDocument().objects.map((object) =>
         object.id === "outer" ? { ...object, icon: undefined, detail: undefined } : object,
       ),
     };
-    const { container } = render(
-      <CanvasStage document={plain} viewport={{ x: 0, y: 0, zoom: 1 }} canvasStyle={{ theme: "figjam" }} />,
-    );
+    const { container } = await mountStage({ document: plain, viewport: VIEWPORT, canvasStyle: { theme: "figjam" }, feedback: "none" });
     const chip = container.querySelector<HTMLElement>('[data-canvas-section-title-chip="outer"]')!;
     expect(chip.style.left).toBe("103px");
     expect(chip.getAttribute("style")).not.toContain("height");
@@ -199,43 +198,58 @@ describe("pinned title chip with icon (a stored detail never paints)", () => {
   });
 });
 
+const TitleEditorMessage = UiSchema.TaggedEnum({ EditedTitle: {} });
+const edited = () => TitleEditorMessage.EditedTitle();
+
 describe("in-place section title editor", () => {
   /** The stage with the title editor open on `outer` (its at-rest chip hidden, as in the editor). */
-  function editing(theme?: CanvasThemeId) {
+  async function editing(theme?: CanvasThemeId): Promise<HTMLInputElement> {
     const document = themedDocument();
     const target = document.objects.find((object) => object.id === "outer")!;
-    const noop = () => undefined;
-    const textEditing = {
-      labelEditConnectionId: null,
-      labelEditValue: "",
-      setLabelEditValue: noop,
-      labelEditPoint: null,
-      openConnectionLabelEditor: noop,
-      commitConnectionLabel: noop,
-      cancelConnectionLabelEdit: noop,
-      objectTextEditId: target.id,
-      setObjectTextEditId: noop,
-      objectTextEditValue: target.text,
-      setObjectTextEditValue: noop,
-      objectTextEditTarget: target,
-      openObjectTextEditor: noop,
-      commitObjectText: noop,
-      cancelObjectTextEdit: noop,
-    } as TextEditingApi;
-    const { container } = render(
-      <CanvasStage
-        document={document}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        canvasStyle={theme ? { theme } : undefined}
-        editingTextObjectId={target.id}
-        worldOverlay={<TextEditingOverlay textEditing={textEditing} zoom={1} />}
-      />,
-    );
+    const canvasStyle = theme ? { theme } : undefined;
+    const style = resolveStageStyle(canvasStyle);
+    // The title editor holds a focus mount, which a stage harness overlay
+    // cannot carry, so a tiny host draws the stage with the editor in its
+    // world overlay. The editor's callbacks never fire here (nothing types).
+    const TitleEditorStage = Html.component({
+      name: "TitleEditorStage",
+      model: Schema.Null,
+      message: TitleEditorMessage,
+    }).make({
+      init: () => null,
+      update: { EditedTitle: ($) => $.model },
+      view: (h) =>
+        CanvasStage(h, {
+          document,
+          viewport: VIEWPORT,
+          style,
+          editingTextObjectId: target.id,
+          worldOverlay: TextEditingOverlay(h, {
+            state: {
+              labelEditConnectionId: null,
+              labelEditValue: "",
+              objectTextEditId: target.id,
+              objectTextEditValue: target.text,
+            },
+            document,
+            zoom: 1,
+            style,
+            sectionDepths: stageSectionDepths(document),
+            onChangeObjectText: edited,
+            onCommitObjectText: edited,
+            onCancelObjectText: edited,
+            onChangeLabel: edited,
+            onCommitLabel: edited,
+            onCancelLabel: edited,
+          }),
+        }),
+    });
+    const { container } = await mountView(TitleEditorStage, {});
     return container.querySelector<HTMLInputElement>('input[data-canvas-section-title-editor="outer"]')!;
   }
 
-  it("pinned: the input takes the chip's box and edges, and its text starts where the title does (past the icon)", () => {
-    const input = editing("schematic-light");
+  it("pinned: the input takes the chip's box and edges, and its text starts where the title does (past the icon)", async () => {
+    const input = await editing("schematic-light");
     expect(input.style.left).toBe("102px");
     expect(input.style.top).toBe("82px");
     expect(input.style.height).toBe("25px");
@@ -249,8 +263,8 @@ describe("in-place section title editor", () => {
     expect(staticSvg("schematic-light")).toContain('fill="#D1F2F2"/>');
   });
 
-  it("floating (figjam): the original inset chip editor", () => {
-    const input = editing("figjam");
+  it("floating (figjam): the original inset chip editor", async () => {
+    const input = await editing("figjam");
     expect(input.style.left).toBe("103px");
     expect(input.style.top).toBe("83px");
     expect(input.style.height).toBe("27px");
@@ -260,11 +274,11 @@ describe("in-place section title editor", () => {
 });
 
 describe("connector label chip per theme", () => {
-  it("schematic: a 26px mono chip sized to the measured label + 0.5em padding a side, live == static", () => {
+  it("schematic: a 26px mono chip sized to the measured label + 0.5em padding a side, live == static", async () => {
     // "HTTP" at 15px: 4 Plex Mono cells (36px) + 2 × 7.5.
     const width = measureWidth("HTTP", { family: "IBM Plex Mono", size: 15, weight: 600 }) + 2 * 7.5;
     expect(width).toBe(51);
-    const container = renderLive("schematic-light");
+    const container = await renderLive("schematic-light");
     const rect = container.querySelector('[data-canvas-connection-label="edge"] rect')!;
     expect(Number(rect.getAttribute("width"))).toBe(width);
     expect(rect.getAttribute("height")).toBe("26");
@@ -285,8 +299,8 @@ describe("connector label chip per theme", () => {
     expect(attributesOf(chip[2]!)).toMatchObject({ fill: "#1F1F1F", "font-size": "15", "font-weight": "500" });
   });
 
-  it("figjam: the 30px sans chip with black text (live now matches static)", () => {
-    const container = renderLive("figjam");
+  it("figjam: the 30px sans chip with black text (live now matches static)", async () => {
+    const container = await renderLive("figjam");
     const rect = container.querySelector('[data-canvas-connection-label="edge"] rect')!;
     // "HTTP" measured in Inter Bold 16 + 12px a side (the old 0.6em estimate said 62.4).
     expect(rect.getAttribute("width")).toBe(String(measureWidth("HTTP", { family: "Inter", size: 16, weight: 700 }) + 24));
@@ -299,8 +313,8 @@ describe("connector label chip per theme", () => {
 });
 
 describe("card stickies", () => {
-  it("live: light boards paint a tinted callout with its hue's rule, a tinted edge and a two-layer lift", () => {
-    const note = renderLive("schematic-light").querySelector<HTMLElement>('[data-canvas-object-id="note"]')!;
+  it("live: light boards paint a tinted callout with its hue's rule, a tinted edge and a two-layer lift", async () => {
+    const note = (await renderLive("schematic-light")).querySelector<HTMLElement>('[data-canvas-object-id="note"]')!;
     const paint = resolveStickyPaint("yellow", canvasThemePreset("schematic-light"));
     expect(note.style.background).toBe(
       `linear-gradient(to right, transparent 1px, ${paint.rule} 1px, ${paint.rule} 5px, transparent 5px) ${paint.fill}`,
@@ -310,7 +324,7 @@ describe("card stickies", () => {
     );
   });
 
-  it("static: the same callout with 2px corners, the rule, the edge and the two-layer lift filter", () => {
+  it("static: the same callout with 2px corners, the rule, the edge and the two-layer lift filter", async () => {
     const svg = staticSvg("schematic-light");
     const style = canvasThemePreset("schematic-light");
     const paint = resolveStickyPaint("yellow", style);
@@ -327,8 +341,8 @@ describe("card stickies", () => {
     );
   });
 
-  it("dark boards: a straight 4px neutral rule inside the hairline, live and static", () => {
-    const note = renderLive("schematic-dark").querySelector<HTMLElement>('[data-canvas-object-id="note"]')!;
+  it("dark boards: a straight 4px neutral rule inside the hairline, live and static", async () => {
+    const note = (await renderLive("schematic-dark")).querySelector<HTMLElement>('[data-canvas-object-id="note"]')!;
     // The rule is a background strip the corner radius clips, so its inner edge never curls into a hook.
     expect(note.style.background).toBe(
       "linear-gradient(to right, transparent 1px, #9198A1 1px, #9198A1 5px, transparent 5px) #32363E",
@@ -340,11 +354,11 @@ describe("card stickies", () => {
     );
   });
 
-  it("dark boards: a card note has no lift (its raised card fill sets it off)", () => {
+  it("dark boards: a card note has no lift (its raised card fill sets it off)", async () => {
     expect(staticSvg("schematic-dark")).not.toContain("card-sticky-shadow");
   });
 
-  it("schematic note text reads under the node names: 16px on a 24px pitch, ink on the card at 4.5:1 or more", () => {
+  it("schematic note text reads under the node names: 16px on a 24px pitch, ink on the card at 4.5:1 or more", async () => {
     const style = canvasThemePreset("schematic-light");
     const svg = staticSvg("schematic-light");
     expect(svg).toContain('<text fill="#1F1F1F" font-size="16" font-weight="400"');

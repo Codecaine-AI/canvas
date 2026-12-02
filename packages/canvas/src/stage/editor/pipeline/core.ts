@@ -54,7 +54,7 @@ function toggleSelection(selection: CanvasSelection, objectId: string): CanvasSe
   return { kind: "objects", objectIds: next };
 }
 
-export function isLockedForManipulation(
+function isLockedForManipulation(
   objectId: string,
   document: InteractionContext["document"],
 ): boolean {

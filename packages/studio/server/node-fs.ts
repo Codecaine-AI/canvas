@@ -41,10 +41,10 @@ export const readFile = (path: string): Effect.Effect<Buffer, FileSystemError> =
 export const readFileUtf8 = (path: string): Effect.Effect<string, FileSystemError> =>
   attempt("readFile", path, () => fs.readFile(path, "utf8"));
 
-export const writeFile = (path: string, contents: string): Effect.Effect<void, FileSystemError> =>
+const writeFile = (path: string, contents: string): Effect.Effect<void, FileSystemError> =>
   attempt("writeFile", path, () => fs.writeFile(path, contents));
 
-export const rename = (from: string, to: string): Effect.Effect<void, FileSystemError> =>
+const rename = (from: string, to: string): Effect.Effect<void, FileSystemError> =>
   attempt("rename", from, () => fs.rename(from, to));
 
 export const unlink = (path: string): Effect.Effect<void, FileSystemError> =>

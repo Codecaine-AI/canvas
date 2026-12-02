@@ -49,7 +49,7 @@ import {
 import { version } from "../package.json";
 import { CAPABILITIES, UNGATED, WORKFLOW_GATE, requiredTopics } from "./guidance-manifest";
 
-export type CanvasToolContent =
+type CanvasToolContent =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string };
 
@@ -87,21 +87,21 @@ export interface CanvasServiceOptions {
 const messageOf = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
 
 /** A tool handler threw, or text-measure did not load. The call returns "<tool> failed: <message>". */
-export class ToolCallFailed extends Data.TaggedError("ToolCallFailed")<{ readonly tool: string; readonly cause: unknown }> {
+class ToolCallFailed extends Data.TaggedError("ToolCallFailed")<{ readonly tool: string; readonly cause: unknown }> {
   override get message(): string {
     return messageOf(this.cause);
   }
 }
 
 /** resources/read named a uri this server does not list. */
-export class UnknownResource extends Data.TaggedError("UnknownResource")<{ readonly uri: string }> {
+class UnknownResource extends Data.TaggedError("UnknownResource")<{ readonly uri: string }> {
   override get message(): string {
     return `Unknown resource: ${this.uri}. resources/list names the canvas resources.`;
   }
 }
 
 /** The contact sheet did not render: text-measure did not load, or the renderer returned nothing. */
-export class ContactSheetUnavailable extends Data.TaggedError("ContactSheetUnavailable")<{ readonly cause: unknown }> {
+class ContactSheetUnavailable extends Data.TaggedError("ContactSheetUnavailable")<{ readonly cause: unknown }> {
   override get message(): string {
     return this.cause === undefined
       ? "vocabularyContactSheet could not render the default-style contact sheet"
@@ -204,7 +204,7 @@ function approximateTokens(chars: number): number {
  * workspace's overrides of that theme's preset when there are any — palette
  * inks one per color (`palette.red=#C8402F`), every other token as `key=value`.
  */
-export function styleLine(canvasStyle: CanvasStyle): string {
+function styleLine(canvasStyle: CanvasStyle): string {
   const overrides: string[] = [];
   for (const [key, value] of Object.entries(canvasStyleOverrides(canvasStyle))) {
     if (key === "palette" && value && typeof value === "object") {

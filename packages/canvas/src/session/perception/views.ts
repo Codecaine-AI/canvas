@@ -12,8 +12,6 @@
 export {
   renderBoardView,
   renderSectionView,
-  type RenderedView,
-  type RenderViewOptions,
 } from "../../render/index";
 
 /** Raster width in px of the full-board view. */

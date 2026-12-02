@@ -1,51 +1,55 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
+import { within } from "@testing-library/dom";
 import { FIGJAM_CANVAS_STYLE } from "../../../theme/canvas-style";
 import syntheticCanvas from "../../../__tests__/__fixtures__/synthetic.json";
 import {
+  CanvasViewer,
   containerViewBounds,
   fitBounds,
   fitDocument,
-  InteractiveCanvasViewer,
   resolveShapeColors,
   type InteractiveCanvasDocument,
 } from "../../../index";
+import { mountView, unmountViews } from "../../__tests__/canvas-stage-test-utils";
 
 const syntheticCanvasDocument = syntheticCanvas as InteractiveCanvasDocument;
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountViews);
 
 /**
- * jsdom/happy-dom performs no real layout, so getBoundingClientRect() on the
- * measured `.interactive-canvas-shell` element returns all-zero by default.
- * Mock it (scoped + restored) so InteractiveCanvasViewer's useMeasuredSize
- * hook sees a stable, realistic screen size, following the same
- * prototype-patch pattern used in schema-and-actions.test.tsx.
+ * happy-dom performs no real layout, so the viewer's stage has no size by
+ * default. Give the shell and the stage a layout size and a client rect
+ * (scoped + restored), so CanvasViewer's stage input mount measures a stable,
+ * realistic screen size and fits the board to it.
  */
-function withMeasuredShell<T>(width: number, height: number, run: () => T): T {
+async function withMeasuredShell<T>(width: number, height: number, run: () => Promise<T>): Promise<T> {
+  const isStage = (element: HTMLElement) =>
+    element.classList.contains("interactive-canvas-shell") || element.dataset["canvasStage"] === "true";
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
   HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-    if ((this as HTMLElement).classList.contains("interactive-canvas-shell")) {
-      return {
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        width,
-        height,
-        right: width,
-        bottom: height,
-        toJSON: () => ({}),
-      } as DOMRect;
-    }
-    return originalRect.call(this);
+    if (!isStage(this)) return originalRect.call(this);
+    return { x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height, toJSON: () => ({}) } as DOMRect;
   };
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isStage(this) ? width : (originalWidth?.get?.call(this) ?? 0);
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isStage(this) ? height : (originalHeight?.get?.call(this) ?? 0);
+    },
+  });
   try {
-    return run();
+    return await run();
   } finally {
     HTMLElement.prototype.getBoundingClientRect = originalRect;
+    if (originalWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalWidth);
+    if (originalHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", originalHeight);
   }
 }
 
@@ -129,12 +133,10 @@ function makeSectionViewDocument(): InteractiveCanvasDocument {
   };
 }
 
-describe("InteractiveCanvasViewer view cropping", () => {
-  it("renders every object at raw world px coordinates under one transformed world layer", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer document={syntheticCanvasDocument} />,
-      );
+describe("CanvasViewer view cropping", () => {
+  it("renders every object at raw world px coordinates under one transformed world layer", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { document: syntheticCanvasDocument });
 
       const worldLayer = container.querySelector(".interactive-canvas-world-layer") as HTMLElement | null;
       expect(worldLayer).toBeTruthy();
@@ -148,24 +150,20 @@ describe("InteractiveCanvasViewer view cropping", () => {
         expect(node!.style.width).toBe(`${object.geometry.width}px`);
         expect(node!.style.height).toBe(`${object.geometry.height}px`);
       }
-    });
-  });
+    }));
 
-  it("fits the viewport to the full document when no view is set", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer document={syntheticCanvasDocument} />,
-      );
+  it("fits the viewport to the full document when no view is set", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { document: syntheticCanvasDocument });
 
       const expected = fitDocument(syntheticCanvasDocument, SCREEN);
       const worldLayer = container.querySelector(".interactive-canvas-world-layer") as HTMLElement;
       const expectedTransform = `translate(${-expected.x * expected.zoom}px, ${-expected.y * expected.zoom}px) scale(${expected.zoom})`;
       expect(worldLayer.style.transform).toBe(expectedTransform);
-    });
-  });
+    }));
 
-  it("crops the viewport to a section plus its transitive parentId descendants when view is set", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+  it("crops the viewport to a section plus its transitive parentId descendants when view is set", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       const document = makeSectionViewDocument();
       const bounds = containerViewBounds(document, "input-context");
       expect(bounds).toBeTruthy();
@@ -181,9 +179,7 @@ describe("InteractiveCanvasViewer view cropping", () => {
       expect(bounds!.x + bounds!.width).toBeLessThan(outsider.geometry.x);
 
       const expected = fitBounds(bounds!, SCREEN);
-      const { container } = render(
-        <InteractiveCanvasViewer document={document} view="input-context" />,
-      );
+      const { container } = await mountView(CanvasViewer, { document, view: "input-context" });
 
       const worldLayer = container.querySelector(".interactive-canvas-world-layer") as HTMLElement;
       const expectedTransform = `translate(${-expected.x * expected.zoom}px, ${-expected.y * expected.zoom}px) scale(${expected.zoom})`;
@@ -192,11 +188,10 @@ describe("InteractiveCanvasViewer view cropping", () => {
       // Sanity: cropped zoom should differ from the full-document fit.
       const fullFit = fitDocument(document, SCREEN);
       expect(expected.zoom).not.toBeCloseTo(fullFit.zoom, 5);
-    });
-  });
+    }));
 
-  it("crops a nested section's view to just its own descendants", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+  it("crops a nested section's view to just its own descendants", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       const document = makeSectionViewDocument();
       const bounds = containerViewBounds(document, "nested-section");
       expect(bounds).toBeTruthy();
@@ -210,48 +205,39 @@ describe("InteractiveCanvasViewer view cropping", () => {
       );
 
       const expected = fitBounds(bounds!, SCREEN);
-      const { container } = render(
-        <InteractiveCanvasViewer document={document} view="nested-section" />,
-      );
+      const { container } = await mountView(CanvasViewer, { document, view: "nested-section" });
       const worldLayer = container.querySelector(".interactive-canvas-world-layer") as HTMLElement;
       const expectedTransform = `translate(${-expected.x * expected.zoom}px, ${-expected.y * expected.zoom}px) scale(${expected.zoom})`;
       expect(worldLayer.style.transform).toBe(expectedTransform);
-    });
-  });
+    }));
 
-  it("falls back to the full document and shows a warning badge when view references an unknown id", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container, getByText } = render(
-        <InteractiveCanvasViewer document={syntheticCanvasDocument} view="does-not-exist" />,
-      );
+  it("falls back to the full document and shows a warning badge when view references an unknown id", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { document: syntheticCanvasDocument, view: "does-not-exist" });
 
-      expect(getByText("View not found: does-not-exist")).toBeTruthy();
+      expect(within(container).getByText("View not found: does-not-exist")).toBeTruthy();
 
       const expected = fitDocument(syntheticCanvasDocument, SCREEN);
       const worldLayer = container.querySelector(".interactive-canvas-world-layer") as HTMLElement;
       const expectedTransform = `translate(${-expected.x * expected.zoom}px, ${-expected.y * expected.zoom}px) scale(${expected.zoom})`;
       expect(worldLayer.style.transform).toBe(expectedTransform);
-    });
-  });
+    }));
 
-  it("treats a non-section id (e.g. a rectangle) as view-not-found — view cropping is section-only", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+  it("treats a non-section id (e.g. a rectangle) as view-not-found — view cropping is section-only", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       // "input-context" in the synthetic canvas is now a plain rectangle
       // (the legacy container type is gone), so it is not a legal view target.
       expect(containerViewBounds(syntheticCanvasDocument, "input-context")).toBeNull();
 
-      const { container, getByText } = render(
-        <InteractiveCanvasViewer document={syntheticCanvasDocument} view="input-context" />,
-      );
+      const { container } = await mountView(CanvasViewer, { document: syntheticCanvasDocument, view: "input-context" });
 
-      expect(getByText("View not found: input-context")).toBeTruthy();
+      expect(within(container).getByText("View not found: input-context")).toBeTruthy();
 
       const expected = fitDocument(syntheticCanvasDocument, SCREEN);
       const worldLayer = container.querySelector(".interactive-canvas-world-layer") as HTMLElement;
       const expectedTransform = `translate(${-expected.x * expected.zoom}px, ${-expected.y * expected.zoom}px) scale(${expected.zoom})`;
       expect(worldLayer.style.transform).toBe(expectedTransform);
-    });
-  });
+    }));
 
 });
 
@@ -322,12 +308,10 @@ function makeExpandedVocabDocument(): InteractiveCanvasDocument {
   };
 }
 
-describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoint 5)", () => {
-  it("renders the migrated vocabulary as icon objects", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
-      );
+describe("CanvasViewer: expanded shape vocabulary rendering (checkpoint 5)", () => {
+  it("renders the migrated vocabulary as icon objects", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { canvasStyle: FIGJAM_CANVAS_STYLE, document: makeExpandedVocabDocument() });
 
       expect(
         container.querySelector('[data-canvas-object-id="doc-a"].interactive-canvas-object-icon'),
@@ -343,14 +327,11 @@ describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoi
       expect(
         container.querySelector('[data-canvas-object-id="chat-a"].interactive-canvas-object-icon'),
       ).toBeTruthy();
-    });
-  });
+    }));
 
-  it("renders the human, memory and message glyphs with their palette fills", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
-      );
+  it("renders the human, memory and message glyphs with their palette fills", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { canvasStyle: FIGJAM_CANVAS_STYLE, document: makeExpandedVocabDocument() });
 
       const personSvg = container.querySelector('[data-canvas-object-id="person-a"] [data-canvas-icon-glyph="human"]');
       const databaseSvg = container.querySelector('[data-canvas-icon-glyph="memory"]');
@@ -377,14 +358,11 @@ describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoi
       expect(chatFillLayer?.getAttribute("stroke")).toBe("none");
       const chatFill = chatFillLayer?.getAttribute("fill");
       expect(chatFill).toBe(blueSoft.fill);
-    });
-  });
+    }));
 
-  it("renders compact person text and chat's unified below-glyph text", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
-      );
+  it("renders compact person text and chat's unified below-glyph text", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { canvasStyle: FIGJAM_CANVAS_STYLE, document: makeExpandedVocabDocument() });
 
       const tallPerson = container.querySelector('[data-canvas-object-id="person-a"]');
       expect(tallPerson?.querySelector(".interactive-canvas-label-below-icon")?.textContent).toContain("Person A");
@@ -398,19 +376,15 @@ describe("InteractiveCanvasViewer: expanded shape vocabulary rendering (checkpoi
       const compactChat = container.querySelector('[data-canvas-object-id="chat-compact"]');
       expect(compactChat?.querySelector(".interactive-canvas-label-below-icon")?.textContent).toContain("Compact Chat");
       expect(compactChat?.querySelector(".interactive-canvas-label-below-icon")?.textContent).toContain("Hello there");
-    });
-  });
+    }));
 
-  it("renders a document as a vector glyph inside its icon", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer canvasStyle={FIGJAM_CANVAS_STYLE} document={makeExpandedVocabDocument()} />,
-      );
+  it("renders a document as a vector glyph inside its icon", () =>
+    withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { canvasStyle: FIGJAM_CANVAS_STYLE, document: makeExpandedVocabDocument() });
       const node = container.querySelector('[data-canvas-object-id="doc-a"]') as HTMLElement | null;
       expect(node).toBeTruthy();
       expect(node!.className).toContain("interactive-canvas-object-icon");
       const glyph = node!.querySelector('svg[data-canvas-icon-glyph="document"]');
       expect(glyph?.querySelector("[data-canvas-icon-ink-layer] path")).toBeTruthy();
-    });
-  });
+    }));
 });

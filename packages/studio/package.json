@@ -25,6 +25,7 @@
     "@types/node": "^24",
     "electron": "^43.1.0",
     "esbuild": "^0.28.1",
+    "happy-dom": "^20.9.0",
     "tailwindcss": "^4",
     "typescript": "7.0.2",
     "vite": "^7.3.0"

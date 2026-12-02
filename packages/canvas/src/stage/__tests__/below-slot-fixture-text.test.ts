@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { FIGJAM_CANVAS_STYLE, renderFigjam as render } from "../../theme/__tests__/figjam";
-import { cleanup } from "@testing-library/react";
+import { Html } from "@effect/ui/html";
+import { Schema } from "effect";
+import { FIGJAM_CANVAS_STYLE } from "../../theme/__tests__/figjam";
 import v2FlowElementsDocumentJson from "../../__tests__/__fixtures__/v2-flow-elements.json";
 import v2FlowDocumentJson from "../../../../../canvases/v2-flow.canvas.json";
 import { belowBandSize, belowExtendedBoundsPx } from "../../objects/text-slots";
 import { validateInteractiveCanvasDocument, type InteractiveCanvasObject } from "../../state/schema";
 import { ObjectShape } from "../ObjectShape";
+import { mountView, unmountViews } from "./canvas-stage-test-utils";
 
 const validation = validateInteractiveCanvasDocument(v2FlowElementsDocumentJson);
 if (!validation.ok) {
@@ -34,24 +36,41 @@ function v2FlowObject(id: string): InteractiveCanvasObject {
   return object;
 }
 
-afterEach(() => {
-  cleanup();
+afterEach(unmountViews);
+
+/** ObjectShape alone, at rest, under the figjam theme (the object is test data, never encoded). */
+const ObjectShapeHost = Html.component({
+  name: "ObjectShapeHost",
+  props: Schema.Struct({
+    object: Schema.declare((value: unknown): value is InteractiveCanvasObject => typeof value === "object" && value !== null),
+  }),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: {},
+  view: (h) =>
+    h.div.children(
+      ObjectShape(h, {
+        object: h.props.object,
+        selected: false,
+        changed: false,
+        style: FIGJAM_CANVAS_STYLE,
+        sectionDepths: new Map(),
+        containerColors: new Map(),
+      }),
+    ),
 });
 
+const render = (object: InteractiveCanvasObject) => mountView(ObjectShapeHost, { object });
+
 describe("ObjectShape real fixture below-slot text", () => {
-  it("renders person and chat labels from a real v2-flow fixture document", () => {
+  it("renders person and chat labels from a real v2-flow fixture document", async () => {
     for (const [id, text] of [
       ["restyled-person", "Interviewee"],
       ["restyled-chat", "Live Q&A\nRealtime exchange between interviewer and interviewee."],
     ] as const) {
-      const { container } = render(
-        <ObjectShape
-          object={fixtureObject(id)}
-          selected={false}
-          changed={false}
-          bounds={{ minX: 0, minY: 0, maxX: 4000, maxY: 2000 }}
-        />,
-      );
+      const { container } = await render(fixtureObject(id));
       const object = container.querySelector(`[data-canvas-object-id="${id}"]`);
       const label = object?.querySelector(".interactive-canvas-label-below-icon");
 
@@ -60,7 +79,7 @@ describe("ObjectShape real fixture below-slot text", () => {
     }
   });
 
-  it("renders the v2-flow 87px person label and extends bounds for its below band", () => {
+  it("renders the v2-flow 87px person label and extends bounds for its below band", async () => {
     const person = v2FlowObject("person-interviewee-response");
     // Preserve the compact geometry from the original v2-flow regression.
     const object = { ...person, geometry: { ...person.geometry, width: 94.5, height: 87 } };
@@ -75,14 +94,7 @@ describe("ObjectShape real fixture below-slot text", () => {
     expect(band.heightPx).toBeGreaterThan(0);
     expect(extendedBounds.height).toBeGreaterThan(object.geometry.height);
 
-    const { container } = render(
-      <ObjectShape
-        object={object}
-        selected={false}
-        changed={false}
-        bounds={{ minX: 0, minY: 0, maxX: 4000, maxY: 2000 }}
-      />,
-    );
+    const { container } = await render(object);
     const label = container.querySelector(".interactive-canvas-label-below-icon");
 
     expect(label).not.toBeNull();

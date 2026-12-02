@@ -1,18 +1,16 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/dom";
 import {
   createInteractiveCanvasState,
   reduceInteractiveCanvasState,
 } from "../../state/actions";
-import { InteractiveCanvasEditor } from "../editor/InteractiveCanvasEditor";
+import { mountEditor, settle, unmountEditors } from "../editor/__tests__/editor-mount";
 import {
   validateInteractiveCanvasDocument,
   type InteractiveCanvasDocument,
 } from "../../state/schema";
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountEditors);
 
 /**
  * P1: connections carry `color?: CanvasColor` (a swatch id from the closed
@@ -80,10 +78,28 @@ describe("actions: canvas.updateConnection color patch", () => {
 });
 
 describe("editor: connector color flyout (selection toolbar)", () => {
+  // The stage input mount reads the stage's layout size (clientWidth /
+  // clientHeight) and its rect; the editor draws the selection toolbar once
+  // the stage is measured.
   function stubStageRect() {
+    const isStage = (element: HTMLElement) => element.dataset.canvasStage === "true";
+    const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return isStage(this) ? 1240 : (originalWidth?.get?.call(this) ?? 0);
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return isStage(this) ? 760 : (originalHeight?.get?.call(this) ?? 0);
+      },
+    });
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-      if ((this as HTMLElement).dataset.canvasStage === "true") {
+      if (isStage(this as HTMLElement)) {
         return {
           x: 0,
           y: 0,
@@ -100,35 +116,31 @@ describe("editor: connector color flyout (selection toolbar)", () => {
     };
     return () => {
       HTMLElement.prototype.getBoundingClientRect = originalRect;
+      if (originalWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalWidth);
+      if (originalHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", originalHeight);
     };
   }
 
   it("selecting a connector and picking a swatch patches {color} onto the connection", async () => {
     const restoreRect = stubStageRect();
     try {
-      const changes: InteractiveCanvasDocument[] = [];
-      const { container } = render(
-        <InteractiveCanvasEditor
-          document={makeDocument()}
-          onDocumentChange={(document) => {
-            changes.push(document);
-          }}
-          onCancel={() => undefined}
-        />,
-      );
+      const { container, events } = await mountEditor({ document: makeDocument() });
+      const changes = (): InteractiveCanvasDocument[] =>
+        events.flatMap((event) => (event._tag === "DocumentChanged" ? [event.document] : []));
 
       // Select the connector by clicking its wide hit path (pointer-up goes to
-      // window — the editor's gesture-end listener lives there).
+      // window — the stage input mount's gesture-end listener lives there).
       const hitPath = container.querySelector('[data-canvas-connection-id="connection-a"]')!;
       expect(hitPath).toBeTruthy();
-      await act(async () => {
-        fireEvent.pointerDown(hitPath, { pointerId: 1, button: 0, clientX: 320, clientY: 88 });
-        fireEvent.pointerUp(window, { pointerId: 1, clientX: 320, clientY: 88 });
-      });
+      fireEvent.pointerDown(hitPath, { pointerId: 1, button: 0, clientX: 320, clientY: 88 });
+      await settle();
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 320, clientY: 88 });
+      await settle();
 
       // The connector selection toolbar appears; open the "Line color" flyout.
       const colorButton = await screen.findByRole("button", { name: "Line color" });
       fireEvent.click(colorButton);
+      await settle();
 
       // The one shared 10-hue picker opens with identical swatch previews (D12).
       const picker = container.querySelector("[data-canvas-color-picker]")!;
@@ -137,8 +149,9 @@ describe("editor: connector color flyout (selection toolbar)", () => {
       const orange = picker.querySelector('[data-canvas-color="orange"]')!;
       expect(orange).toBeTruthy();
       fireEvent.click(orange);
+      await settle();
 
-      expect(changes.at(-1)?.connections[0]?.color).toBe("orange");
+      expect(changes().at(-1)?.connections[0]?.color).toBe("orange");
     } finally {
       restoreRect();
     }

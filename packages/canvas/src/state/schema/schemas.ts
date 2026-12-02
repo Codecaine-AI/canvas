@@ -143,7 +143,7 @@ export const CanvasConnectionSchema = Schema.Struct({
 
 // --- Annotations ----------------------------------------------------------------
 
-export const CanvasAnnotationTargetSchema = Schema.Union([
+const CanvasAnnotationTargetSchema = Schema.Union([
   Schema.Struct({ kind: req(Schema.Literal("object")), objectId: req(Schema.String) }),
   Schema.Struct({ kind: req(Schema.Literal("connection")), connectionId: req(Schema.String) }),
   Schema.Struct({ kind: req(Schema.Literal("region")), region: req(CanvasGeometrySchema) }),

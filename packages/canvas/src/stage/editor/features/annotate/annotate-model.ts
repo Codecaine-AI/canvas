@@ -41,18 +41,18 @@ export const EMPTY_CANVAS_HINT = "Click an object to pin a note";
 /** How long the empty-canvas hint shows. */
 export const ANNOTATION_HINT_DURATION_MS = 1_600;
 
-export const AnnotationPopupStateSchema = Schema.Struct({
+const AnnotationPopupStateSchema = Schema.Struct({
   objectId: Schema.String,
   /** Stage-relative screen coordinates, suitable for the screen-overlay slot. */
   anchor: CanvasPointSchema,
 });
-export type AnnotationPopupState = typeof AnnotationPopupStateSchema.Type;
+type AnnotationPopupState = typeof AnnotationPopupStateSchema.Type;
 
-export const AnnotationHintStateSchema = Schema.Struct({
+const AnnotationHintStateSchema = Schema.Struct({
   anchor: CanvasPointSchema,
   message: Schema.Literal(EMPTY_CANVAS_HINT),
 });
-export type AnnotationHintState = typeof AnnotationHintStateSchema.Type;
+type AnnotationHintState = typeof AnnotationHintStateSchema.Type;
 
 export const AnnotateModeStateSchema = Schema.Struct({
   popup: Schema.NullOr(AnnotationPopupStateSchema),

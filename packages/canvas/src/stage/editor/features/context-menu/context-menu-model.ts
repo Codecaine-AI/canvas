@@ -113,7 +113,7 @@ export function openObjectContextMenu(
 }
 
 /** The right-clicked object of an object menu (null otherwise, undefined when it is gone). */
-export function contextMenuObject(
+function contextMenuObject(
   document: InteractiveCanvasDocument,
   menu: CanvasContextMenuState | null,
 ): InteractiveCanvasObject | null | undefined {

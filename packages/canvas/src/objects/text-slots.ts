@@ -116,10 +116,10 @@ export const BELOW_TEXT_TYPE_CONFIG: Readonly<
 } as const;
 
 /** The figjam name size (= FIGJAM_CANVAS_STYLE.textFontSizePx); live renders use the style's `textFontSizePx`. */
-export const BELOW_TEXT_FONT_SIZE_PX = 15;
+const BELOW_TEXT_FONT_SIZE_PX = 15;
 /** The figjam name weight (= FIGJAM_CANVAS_STYLE.textFontWeight); live renders use the style's `textFontWeight`. */
-export const BELOW_TEXT_FONT_WEIGHT = 700;
-export const BELOW_TEXT_LINE_HEIGHT = 1.2;
+const BELOW_TEXT_FONT_WEIGHT = 700;
+const BELOW_TEXT_LINE_HEIGHT = 1.2;
 export const BELOW_TEXT_LINE_HEIGHT_PX = BELOW_TEXT_FONT_SIZE_PX * BELOW_TEXT_LINE_HEIGHT;
 export const BELOW_BAND_GAP_PX = 6;
 export const BELOW_BAND_MIN_WIDTH_PX = 200;
@@ -192,7 +192,7 @@ export function iconGlyphBoxPx(
     : { x: 0, y: 0, width, height };
 }
 
-export function belowTextCompactThresholdPx(
+function belowTextCompactThresholdPx(
   type: InteractiveCanvasObjectType,
 ): number | undefined {
   return isBelowTextType(type) ? BELOW_TEXT_TYPE_CONFIG[type].compactBelowHeightPx : undefined;

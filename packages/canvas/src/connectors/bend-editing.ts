@@ -7,8 +7,8 @@
 import { invariant } from "../lib/invariant";
 import type { CanvasPoint } from "../state/geometry";
 
-export const BEND_SIMPLIFY_TOLERANCE_PX = 4;
-export const BEND_SNAP_TOLERANCE_SCREEN_PX = 8;
+const BEND_SIMPLIFY_TOLERANCE_PX = 4;
+const BEND_SNAP_TOLERANCE_SCREEN_PX = 8;
 
 const AXIS_EPSILON = 0.01;
 
@@ -18,7 +18,7 @@ function pointAt(points: ReadonlyArray<CanvasPoint>, index: number): CanvasPoint
   return point;
 }
 
-export type BendSegmentAxis = "horizontal" | "vertical";
+type BendSegmentAxis = "horizontal" | "vertical";
 
 export type ConnectorBendSegment = {
   index: number;

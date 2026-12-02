@@ -37,7 +37,7 @@ export const DELTA_KINDS = [
 ] as const;
 
 /** A delta discriminator. */
-export type DeltaKind = (typeof DELTA_KINDS)[number];
+type DeltaKind = (typeof DELTA_KINDS)[number];
 
 /** One classified document delta. */
 export type BoardDelta =

@@ -3,7 +3,7 @@
  * full canvas schema types are unnecessary (render crops, delta regions,
  * lint geometry). Deliberately dependency-free.
  */
-export interface Point {
+interface Point {
   x: number;
   y: number;
 }

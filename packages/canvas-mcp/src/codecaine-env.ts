@@ -6,12 +6,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /** The env file: CODECAINE_ENV_FILE overrides the location, for tests and isolated services. */
-export const codecaineEnvFile = Config.String('CODECAINE_ENV_FILE').pipe(
+const codecaineEnvFile = Config.String('CODECAINE_ENV_FILE').pipe(
  Config.withDefault(join(homedir(), '.config', 'codecaine', 'env')),
 );
 
 /** Parse KEY=value lines. Comments, blank lines, malformed lines, and empty values are skipped. */
-export function parseCodecaineEnv(text: string): Record<string, string> {
+function parseCodecaineEnv(text: string): Record<string, string> {
  const out: Record<string, string> = {};
  for (const raw of text.split(/\r?\n/)) {
   const line = raw.trim();
@@ -27,7 +27,7 @@ export function parseCodecaineEnv(text: string): Record<string, string> {
 }
 
 /** The file's variables. A missing or unreadable file reads as empty. */
-export const readCodecaineEnv = Effect.fn('readCodecaineEnv')(function* (file?: string) {
+const readCodecaineEnv = Effect.fn('readCodecaineEnv')(function* (file?: string) {
  const fs = yield* FileSystem.FileSystem;
  const path = yield* Path.Path;
  const at = path.resolve(file ?? (yield* codecaineEnvFile));
@@ -39,7 +39,7 @@ export const readCodecaineEnv = Effect.fn('readCodecaineEnv')(function* (file?: 
  * The process environment, then the env file. An empty variable counts as unset, so the file fills it,
  * as it did when the file was copied into process.env at startup.
  */
-export const codecaineEnvProvider = readCodecaineEnv().pipe(
+const codecaineEnvProvider = readCodecaineEnv().pipe(
  Effect.map((vars) => ConfigProvider.orElse(ConfigProvider.fromEnv(), ConfigProvider.fromUnknown(vars))),
 );
 

@@ -111,7 +111,7 @@ export interface TextFitSize {
 export type TextFitTarget = InteractiveCanvasObject | InteractiveCanvasConnection;
 
 /** Which rendering path decided the verdict (useful in tests and prose). */
-export type TextFitSlot =
+type TextFitSlot =
   | "shape-label"
   | "sticky-body"
   | "section-title"
@@ -119,14 +119,14 @@ export type TextFitSlot =
   | "none";
 
 /** `fits` / `overflows` hold at the box size and ±TEXT_FIT_TOLERANCE_PX; `borderline` flips inside that band. */
-export type TextFitVerdict = FitVerdict;
+type TextFitVerdict = FitVerdict;
 
 /**
  * Half-width, px, of the band around the box edge where an answer is
  * `borderline` (text-measure's fitText default): within it the browser may
  * wrap or cut where the measurement does not.
  */
-export const TEXT_FIT_TOLERANCE_PX = 1;
+const TEXT_FIT_TOLERANCE_PX = 1;
 
 export interface TextFitReport {
   /** The verdict at `size` (see TextFitVerdict). */

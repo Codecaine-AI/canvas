@@ -62,7 +62,7 @@ import { routedPolyline, type Point } from "./lints/geometry.ts";
 const AXIS_EPSILON = 0.01;
 
 /** `h` = horizontal (defined by its y) · `v` = vertical (defined by its x). */
-export type RouteSegmentAxis = "h" | "v";
+type RouteSegmentAxis = "h" | "v";
 
 export interface NumberedRouteSegment {
   /** Point-pair index — the index `route`'s `shift` accepts. */

@@ -53,7 +53,7 @@ export function floorLayoutUnit(px: number): number {
  * the box by up to 1/64 px stays on its line; measureWidth(text) - 1/64 still
  * holds `text` on one line.
  */
-export function lineFitLimit(boxWidth: number): number {
+function lineFitLimit(boxWidth: number): number {
   return Number.isFinite(boxWidth) ? floorLayoutUnit(boxWidth) + 1 / 64 + 1e-6 : boxWidth;
 }
 
@@ -85,7 +85,7 @@ export function checkWhiteSpace(value: unknown): Effect.Effect<WhiteSpace, Inval
  * lone CR or FF is nothing); normal leaves them to Pretext's whitespace
  * collapsing (a CR collapses like a space there).
  */
-export function layoutText(text: string, whiteSpace: WhiteSpace): string {
+function layoutText(text: string, whiteSpace: WhiteSpace): string {
   return whiteSpace === "pre-wrap" ? stripPreWrapControls(text) : text;
 }
 

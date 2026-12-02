@@ -1,25 +1,22 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { renderFigjam as render } from "../../theme/__tests__/figjam";
-import { cleanup } from "@testing-library/react";
+import { mountFigjamStage, mountFigjamViewer } from "../../theme/__tests__/figjam";
+import { unmountViews } from "./canvas-stage-test-utils";
 import v2FlowElementsDocumentJson from "../../__tests__/__fixtures__/v2-flow-elements.json";
-import { InteractiveCanvasViewer } from "../viewer/InteractiveCanvasViewer";
-import { CanvasStage } from "../CanvasStage";
 import { OBJECT_DEFS_CSS } from "../../objects/object-def";
 import { TITLE_CHIP, titleChipMaxWidthPx, titleChipScale } from "../../objects/text-slots";
 import type { InteractiveCanvasDocument } from "../../state/schema";
 
 const v2FlowElementsDocument = v2FlowElementsDocumentJson as InteractiveCanvasDocument;
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountViews);
 
 /**
  * jsdom/happy-dom performs no real layout, so getBoundingClientRect() on the
  * measured `.interactive-canvas-shell` element returns all-zero by default —
- * same mock pattern as viewer-view-crop.test.tsx.
+ * same mock pattern as viewer-view-crop.test.tsx. The viewer measures it
+ * while it mounts, so the stub stays in place until `run` settles.
  */
-function withMeasuredShell<T>(width: number, height: number, run: () => T): T {
+async function withMeasuredShell(width: number, height: number, run: () => Promise<void>): Promise<void> {
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
     if ((this as HTMLElement).classList.contains("interactive-canvas-shell")) {
@@ -38,7 +35,7 @@ function withMeasuredShell<T>(width: number, height: number, run: () => T): T {
     return originalRect.call(this);
   };
   try {
-    return run();
+    await run();
   } finally {
     HTMLElement.prototype.getBoundingClientRect = originalRect;
   }
@@ -66,9 +63,9 @@ const sectionTitleScaleDocument: InteractiveCanvasDocument = {
 };
 
 describe("W2 render smoke: every new object type renders without throwing", () => {
-  it("renders one of each new W2 shape/section type", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders one of each new W2 shape/section type", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
 
       for (const object of v2FlowElementsDocument.objects) {
         const node = container.querySelector(`[data-canvas-object-id="${object.id}"]`);
@@ -77,9 +74,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders sections with a title chip showing their text", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders sections with a title chip showing their text", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
 
       const outer = container.querySelector('[data-canvas-object-id="outer-section"]') as HTMLElement | null;
       expect(outer).toBeTruthy();
@@ -97,10 +94,8 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders section title chips in the z3 header layer above objects and below world overlays", () => {
-    const { container } = render(
-      <CanvasStage document={sectionTitleScaleDocument} viewport={{ x: 0, y: 0, zoom: 1 }} />,
-    );
+  it("renders section title chips in the z3 header layer above objects and below world overlays", async () => {
+    const { container } = await mountFigjamStage({ document: sectionTitleScaleDocument, viewport: { x: 0, y: 0, zoom: 1 } });
 
     const headerLayer = container.querySelector('[data-canvas-section-header-layer="true"]') as HTMLElement | null;
     const worldOverlay = container.querySelector('[data-canvas-world-overlay-layer="true"]') as HTMLElement | null;
@@ -124,34 +119,24 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     expect(chip!.style.top).toBe(`${80 + TITLE_CHIP.insetFromSectionCornerPx}px`);
   });
 
-  it("hides the section title chip while that section title is being edited", () => {
-    const { container } = render(
-      <CanvasStage
-        document={sectionTitleScaleDocument}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        editingTextObjectId="wide-section"
-      />,
-    );
+  it("hides the section title chip while that section title is being edited", async () => {
+    const { container } = await mountFigjamStage({ document: sectionTitleScaleDocument, viewport: { x: 0, y: 0, zoom: 1 }, editingTextObjectId: "wide-section" });
 
     expect(container.querySelector('[data-canvas-object-id="wide-section"]')).toBeTruthy();
     expect(container.querySelector('[data-canvas-section-title-chip="wide-section"]')).toBeNull();
   });
 
-  it("counter-scales section title chips only when zoomed out", () => {
-    const identity = render(
-      <CanvasStage document={sectionTitleScaleDocument} viewport={{ x: 0, y: 0, zoom: 1 }} />,
-    );
+  it("counter-scales section title chips only when zoomed out", async () => {
+    const identity = await mountFigjamStage({ document: sectionTitleScaleDocument, viewport: { x: 0, y: 0, zoom: 1 } });
     const naturalChip = identity.container.querySelector(
       "[data-canvas-section-title-chip='wide-section']",
     ) as HTMLElement | null;
     expect(naturalChip).toBeTruthy();
     expect(naturalChip!.style.transform).toBe("");
     expect(naturalChip!.getAttribute("style")).not.toMatch(/(?:^|;)\s*transform:/);
-    identity.unmount();
+    await identity.unmount();
 
-    const zoomedOut = render(
-      <CanvasStage document={sectionTitleScaleDocument} viewport={{ x: 0, y: 0, zoom: 0.25 }} />,
-    );
+    const zoomedOut = await mountFigjamStage({ document: sectionTitleScaleDocument, viewport: { x: 0, y: 0, zoom: 0.25 } });
     const scaledChip = zoomedOut.container.querySelector(
       "[data-canvas-section-title-chip='wide-section']",
     ) as HTMLElement | null;
@@ -166,8 +151,8 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     );
   });
 
-  it("renders a section color pick with dashed border style through the section role cells", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+  it("renders a section color pick with dashed border style through the section role cells", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       const document = {
         ...v2FlowElementsDocument,
         objects: v2FlowElementsDocument.objects.map((object) =>
@@ -180,7 +165,7 @@ describe("W2 render smoke: every new object type renders without throwing", () =
             : object,
         ),
       };
-      const { container } = render(<InteractiveCanvasViewer document={document} />);
+      const { container } = await mountFigjamViewer({ document });
       const section = container.querySelector('[data-canvas-object-id="outer-section"]') as HTMLElement | null;
 
       // blue section cells: tint fill; frame border = chip FILL (§3.2).
@@ -191,8 +176,8 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders section strokeStyle none without a border", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+  it("renders section strokeStyle none without a border", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       const document = {
         ...v2FlowElementsDocument,
         objects: v2FlowElementsDocument.objects.map((object) =>
@@ -201,7 +186,7 @@ describe("W2 render smoke: every new object type renders without throwing", () =
             : object,
         ),
       };
-      const { container } = render(<InteractiveCanvasViewer document={document} />);
+      const { container } = await mountFigjamViewer({ document });
       const section = container.querySelector('[data-canvas-object-id="outer-section"]') as HTMLElement | null;
 
       expect(section?.style.borderStyle).toBe("none");
@@ -209,9 +194,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders sections below non-section objects in DOM order", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders sections below non-section objects in DOM order", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
 
       const allObjectNodes = Array.from(
         container.querySelectorAll('[data-canvas-object-layer="true"] [data-canvas-object-id]'),
@@ -228,9 +213,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders the migrated chip visual as a model icon glyph", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders the migrated chip visual as a model icon glyph", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
       const chipSvg = container.querySelector('[data-canvas-object-id="chip-icon-node"] [data-canvas-icon-glyph="model"]');
       expect(chipSvg).toBeTruthy();
     });
@@ -246,9 +231,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     expect(iconRule).toContain("background: transparent !important");
   });
 
-  it("renders the restyled person/chat labels BELOW the icon, not overlaid", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders the restyled person/chat labels BELOW the icon, not overlaid", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
 
       const person = container.querySelector('[data-canvas-object-id="restyled-person"]');
       expect(person?.querySelector(".interactive-canvas-label-below-icon")?.textContent).toBe("Interviewee");
@@ -260,9 +245,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders the compact person's label below the glyph", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders the compact person's label below the glyph", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
       const compactPerson = container.querySelector('[data-canvas-object-id="compact-person"]');
       expect(compactPerson?.querySelector(".interactive-canvas-label-below-icon")?.textContent).toBe(
         "Compact person",
@@ -270,9 +255,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders sticky bullet lines without the author chip", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders sticky bullet lines without the author chip", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
 
       const sticky = container.querySelector('[data-canvas-object-id="partial-overlap-note"]') as HTMLElement | null;
       expect(sticky).toBeTruthy();
@@ -288,9 +273,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders arrow-shape objects pointing in their configured direction", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders arrow-shape objects pointing in their configured direction", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
 
       const rightArrow = container.querySelector('[data-canvas-object-id="outside-arrow"] .interactive-canvas-arrow-shape-silhouette') as SVGElement | null;
       const leftArrow = container.querySelector('[data-canvas-object-id="outside-arrow-left"] .interactive-canvas-arrow-shape-silhouette') as SVGElement | null;
@@ -304,20 +289,18 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("renders predefined-process's two inner bars", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={v2FlowElementsDocument} />);
+  it("renders predefined-process's two inner bars", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument });
       const node = container.querySelector('[data-canvas-object-id="predefined-process-node"]');
       const bars = node?.querySelectorAll(".interactive-canvas-predefined-process-bar");
       expect(bars?.length).toBe(2);
     });
   });
 
-  it("gives a selected section corner-only resize handles (no edge midpoints)", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer document={v2FlowElementsDocument} selectedObjectIds={["outer-section"]} />,
-      );
+  it("gives a selected section corner-only resize handles (no edge midpoints)", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument, selectedObjectIds: ["outer-section"] });
       const handles = Array.from(container.querySelectorAll("[data-canvas-handle]"));
       expect(handles.length).toBeGreaterThan(0);
       const handleNames = handles.map((node) => node.getAttribute("data-canvas-handle"));
@@ -329,11 +312,9 @@ describe("W2 render smoke: every new object type renders without throwing", () =
     });
   });
 
-  it("gives a selected non-section object corner squares plus invisible full-edge resize strips", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(
-        <InteractiveCanvasViewer document={v2FlowElementsDocument} selectedObjectIds={["captured-pill"]} />,
-      );
+  it("gives a selected non-section object corner squares plus invisible full-edge resize strips", async () => {
+    await withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: v2FlowElementsDocument, selectedObjectIds: ["captured-pill"] });
       const handles = Array.from(container.querySelectorAll("[data-canvas-handle]"));
       const handleNames = handles.map((node) => node.getAttribute("data-canvas-handle"));
       expect(handleNames.sort()).toEqual(["e", "n", "ne", "nw", "s", "se", "sw", "w"]);

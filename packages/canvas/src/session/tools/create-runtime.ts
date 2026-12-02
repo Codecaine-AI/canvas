@@ -19,7 +19,7 @@ import { toolFinalize } from "./workflow/finalize";
 import { toolLook } from "./workflow/look";
 import { toolResolveRequest } from "./workflow/resolve-request";
 
-export interface LayoutToolState {
+interface LayoutToolState {
   renderCount: number;
 }
 
@@ -29,7 +29,7 @@ export interface LayoutToolHost {
   onRender(sessionId: string, png: Buffer, index: number): void;
 }
 
-export function createLayoutToolState(): LayoutToolState {
+function createLayoutToolState(): LayoutToolState {
   return { renderCount: 0 };
 }
 
@@ -41,7 +41,7 @@ export function createLayoutToolState(): LayoutToolState {
  * pipeline eagerly refreshes the session's current-board raster. `look`
  * produces requested close-ups and crops in its own result.
  */
-export function toolOperation(
+function toolOperation(
   session: LayoutSession,
   name: string,
   params: Record<string, unknown>,

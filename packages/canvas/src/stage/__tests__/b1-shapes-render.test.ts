@@ -1,18 +1,16 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
-import { InteractiveCanvasViewer } from "../viewer/InteractiveCanvasViewer";
+import { CanvasViewer } from "../viewer/CanvasViewer";
+import { mountView, unmountViews } from "./canvas-stage-test-utils";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountViews);
 
 /**
  * jsdom/happy-dom performs no real layout, so getBoundingClientRect() on the
  * measured `.interactive-canvas-shell` element returns all-zero by default —
- * same mock pattern as w2-render-smoke.test.tsx / viewer-view-crop.test.tsx.
+ * same mock pattern as w2-render-smoke.test.ts / viewer-view-crop.test.ts.
  */
-function withMeasuredShell<T>(width: number, height: number, run: () => T): T {
+async function withMeasuredShell(width: number, height: number, run: () => Promise<void>): Promise<void> {
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
     if ((this as HTMLElement).classList.contains("interactive-canvas-shell")) {
@@ -31,7 +29,7 @@ function withMeasuredShell<T>(width: number, height: number, run: () => T): T {
     return originalRect.call(this);
   };
   try {
-    return run();
+    await run();
   } finally {
     HTMLElement.prototype.getBoundingClientRect = originalRect;
   }
@@ -82,8 +80,8 @@ const shapeDocument: InteractiveCanvasDocument = {
   connections: [],
 } as InteractiveCanvasDocument;
 
-function renderShapes() {
-  return render(<InteractiveCanvasViewer document={shapeDocument} />);
+async function renderShapes() {
+  return mountView(CanvasViewer, { document: shapeDocument });
 }
 
 function polygonPointCount(container: HTMLElement, objectId: string): number | undefined {
@@ -93,8 +91,8 @@ function polygonPointCount(container: HTMLElement, objectId: string): number | u
 
 describe("Native shape render smoke: every shape renders without crashing", () => {
   it("renders each true-outline polygon shape with the expected vertex count (same math as connection-cascade.ts)", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = renderShapes();
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await renderShapes();
       expect(polygonPointCount(container as HTMLElement, "triangle-up")).toBe(3);
       expect(polygonPointCount(container as HTMLElement, "triangle-down")).toBe(3);
       expect(polygonPointCount(container as HTMLElement, "octagon-1")).toBe(8);
@@ -102,8 +100,8 @@ describe("Native shape render smoke: every shape renders without crashing", () =
   });
 
   it("orients the triangle by its direction field (apex up vs apex down)", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = renderShapes();
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await renderShapes();
       const up = container
         .querySelector('[data-canvas-object-id="triangle-up"] polygon')
         ?.getAttribute("points");
@@ -118,15 +116,15 @@ describe("Native shape render smoke: every shape renders without crashing", () =
   });
 
   it("renders ellipse as an SVG ellipse", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = renderShapes();
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await renderShapes();
       expect(container.querySelector('[data-canvas-object-id="ellipse-1"] ellipse')).toBeTruthy();
     });
   });
 
   it("arrow-shape body is blocky — bodyHeightRatio 0.60 puts the body top edge at 20% of height", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = renderShapes();
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await renderShapes();
       const points = container
         .querySelector('[data-canvas-object-id="arrow-1"] polygon')
         ?.getAttribute("points");
@@ -137,9 +135,9 @@ describe("Native shape render smoke: every shape renders without crashing", () =
   });
 
   it("special-cases the icon type via IconShapeBody (glyph + label-below-glyph)", () => {
-    // See icon-shape-render.test.tsx for the fuller render coverage
+    // See icon-shape-render.test.ts for the fuller render coverage
     // (multiple glyphs, hideText behavior, explicit-color override).
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       const iconDocument: InteractiveCanvasDocument = {
         ...shapeDocument,
         objects: [
@@ -153,7 +151,7 @@ describe("Native shape render smoke: every shape renders without crashing", () =
           },
         ],
       } as InteractiveCanvasDocument;
-      const { container } = render(<InteractiveCanvasViewer document={iconDocument} />);
+      const { container } = await mountView(CanvasViewer, { document: iconDocument });
       const node = container.querySelector('[data-canvas-object-id="icon-1"]');
       expect(node).toBeTruthy();
       const body = node?.querySelector("[data-canvas-icon-shape-body]");

@@ -66,7 +66,7 @@ const CSS_VARIABLE_KEYS = [
 ] as const satisfies ReadonlyArray<readonly [`--${string}`, CanvasStyleKey]>;
 
 /** Style keys with one of the original six custom properties. */
-export type CanvasStyleCssKey = (typeof CSS_VARIABLE_KEYS)[number][1];
+type CanvasStyleCssKey = (typeof CSS_VARIABLE_KEYS)[number][1];
 
 /**
  * Number tokens no static CSS reads — renderers apply them in JS (the process

@@ -39,11 +39,11 @@ import {
 import type { CanvasStyle } from "../theme/canvas-style";
 
 /** Hover hit-zone expansion applied to an object's bound before it's considered a connect target. Upstream `:976`. */
-export const HOVER_HIT_EXPAND_PX = 10;
+const HOVER_HIT_EXPAND_PX = 10;
 /** Anchor-snap radius, VIEW (screen) px — divide by zoom to compare against world distances. Upstream `:1006`. */
-export const ANCHOR_SNAP_VIEW_PX = 8;
+const ANCHOR_SNAP_VIEW_PX = 8;
 /** Outline-snap radius, WORLD px. Upstream `:1011`. */
-export const OUTLINE_SNAP_WORLD_PX = 8;
+const OUTLINE_SNAP_WORLD_PX = 8;
 
 /** Bound expanded by `margin` on every side — upstream `Bound.expand(10)`. */
 function expandBounds(bounds: CanvasBounds, margin: number): CanvasBounds {

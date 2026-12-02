@@ -12,7 +12,7 @@ import { nextId } from "./helpers";
 import { withHistory } from "./history";
 import type { CanvasAction, InteractiveCanvasState } from "./types";
 
-export function hasValidConnectionAnchor(anchor: unknown): boolean {
+function hasValidConnectionAnchor(anchor: unknown): boolean {
   return (
     anchor === undefined ||
     anchor === "top" ||

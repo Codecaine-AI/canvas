@@ -1,17 +1,73 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { fireEvent } from "@testing-library/dom";
+import { UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { Schema } from "effect";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CanvasStageWithInteraction as CanvasStage } from "./canvas-stage-test-utils";
+import { mountStage, mountView, settle, unmountViews, type StageTestArgs } from "./canvas-stage-test-utils";
+import { CanvasStage, resolveStageStyle, StageMarkerScope } from "../CanvasStage";
+import { InteractionFeedbackScreen } from "../editor/pipeline/InteractionFeedback";
 import { ANCHOR_DOT_OFFSET_PX, ANCHOR_DOTS_MIN_ZOOM } from "../../connectors/AnchorDots";
 import { connectionBoundsForObject } from "../../objects/geometry";
 import { CONNECTOR_END_GAP_PX } from "../../connectors/routing";
-import { renderFigjam } from "../../theme/__tests__/figjam";
+import { FIGJAM_CANVAS_STYLE } from "../../theme/__tests__/figjam";
+import type { CanvasStyleInput } from "../../theme/canvas-style";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
-afterEach(() => {
-  cleanup();
+afterEach(unmountViews);
+
+/** The React `onStagePointerEvent` handler: the stage reports pointer input. */
+const pointer = { pointer: true } as const;
+
+const render = (args: StageTestArgs) => mountStage(args);
+
+const QuickConnectMessage = UiSchema.TaggedEnum({
+  ChangedHoveredAnchor: {
+    port: Schema.NullOr(
+      Schema.Struct({ objectId: Schema.String, anchor: Schema.Literals(["top", "right", "bottom", "left"]) }),
+    ),
+  },
 });
+type QuickConnectMessage = typeof QuickConnectMessage.Type;
+
+/**
+ * A selected object's stage with the editor's screen feedback, keeping the
+ * hovered anchor dot the way the editor does (the React stage kept it in its
+ * own state): hovering a dot draws the quick-connect preview.
+ */
+function mountQuickConnect(objects: InteractiveCanvasObject[], selectedObjectIds: string[], canvasStyle?: CanvasStyleInput) {
+  const board = makeDocument(objects);
+  const viewport = { x: 0, y: 0, zoom: 1 };
+  const style = resolveStageStyle(canvasStyle);
+  const QuickConnectHost = Html.component({
+    name: "QuickConnectHost",
+    model: Schema.Struct({ hovered: QuickConnectMessage.cases.ChangedHoveredAnchor.fields.port }),
+    message: QuickConnectMessage,
+  }).make({
+    init: () => ({ hovered: null }),
+    update: { ChangedHoveredAnchor: ($, { port }) => $.evolve({ hovered: port }) },
+    view: (h, model) =>
+      CanvasStage(h, {
+        document: board,
+        viewport,
+        style,
+        selectedObjectIds,
+        editable: true,
+        overlay: InteractionFeedbackScreen<QuickConnectMessage>(h, {
+          document: board,
+          viewport,
+          style,
+          selectedObjectIds,
+          interactionEnabled: true,
+          markerScope: StageMarkerScope(h, board.id),
+          hoveredAnchorDot: model.hovered,
+          onHoveredAnchorChange: (port) => QuickConnectMessage.ChangedHoveredAnchor({ port }),
+        }),
+      }),
+  });
+  return mountView(QuickConnectHost, {});
+}
 
 function makeDocument(objects: InteractiveCanvasObject[]): InteractiveCanvasDocument {
   return {
@@ -41,7 +97,7 @@ const rect: InteractiveCanvasObject = {
 const iconWithBelowLabel: InteractiveCanvasObject = {
   id: "icon-with-label",
   type: "icon",
-  icon: "person",
+  icon: "users",
   text: "Interviewee Response",
   geometry: { x: 10, y: 20, width: 87, height: 87 },
 };
@@ -77,15 +133,8 @@ function packageSourceFiles(dir = join(import.meta.dir, "../../../..")): string[
 }
 
 describe("AnchorDots (P3 — D5/D15)", () => {
-  it("places dots 20 screen px outside the object bounds at edge midpoints", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 2 }}
-        selectedObjectIds={["rect"]}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("places dots 20 screen px outside the object bounds at edge midpoints", async () => {
+    const { container } = await render({ document: makeDocument([rect]), viewport: { x: 0, y: 0, zoom: 2 }, selectedObjectIds: ["rect"], input: pointer });
     const left = dots(container, "rect").find(
       (dot) => dot.getAttribute("data-canvas-port") === "left",
     );
@@ -102,15 +151,8 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     expect(left!.style.height).toBe("28px");
   });
 
-  it("places the bottom dot outside the full visual bounds for below-slot labels", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([iconWithBelowLabel])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        selectedObjectIds={["icon-with-label"]}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("places the bottom dot outside the full visual bounds for below-slot labels", async () => {
+    const { container } = await render({ document: makeDocument([iconWithBelowLabel]), viewport: { x: 0, y: 0, zoom: 1 }, selectedObjectIds: ["icon-with-label"], input: pointer });
     const bottom = dots(container, "icon-with-label").find(
       (dot) => dot.getAttribute("data-canvas-port") === "bottom",
     );
@@ -123,15 +165,8 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     );
   });
 
-  it("previews quick-connect on dot hover and clears it on unhover", () => {
-    const { container } = renderFigjam(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        selectedObjectIds={["rect"]}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("previews quick-connect on dot hover and clears it on unhover", async () => {
+    const { container } = await mountQuickConnect([rect], ["rect"], FIGJAM_CANVAS_STYLE);
     const right = dots(container, "rect").find(
       (dot) => dot.getAttribute("data-canvas-port") === "right",
     );
@@ -139,6 +174,7 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     expect(right!.style.cursor).toBe("default");
 
     fireEvent.pointerEnter(right!);
+    await settle();
 
     const ghost = container.querySelector("[data-canvas-quick-connect-ghost]") as HTMLElement;
     expect(ghost).toBeTruthy();
@@ -156,26 +192,21 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     expect(previewPath.getAttribute("marker-end")).toMatch(/^url\(#anchor-dots-doc-.+-arrow-forward\)$/);
 
     fireEvent.pointerLeave(right!);
+    await settle();
 
     expect(container.querySelector("[data-canvas-quick-connect-ghost]")).toBeNull();
     expect(container.querySelector("[data-canvas-connector-preview-path]")).toBeNull();
   });
 
-  it("terminates quick-connect hover preview at the ghost's near edge", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        selectedObjectIds={["rect"]}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("terminates quick-connect hover preview at the ghost's near edge", async () => {
+    const { container } = await mountQuickConnect([rect], ["rect"]);
     const right = dots(container, "rect").find(
       (dot) => dot.getAttribute("data-canvas-port") === "right",
     );
     expect(right).toBeDefined();
 
     fireEvent.pointerEnter(right!);
+    await settle();
 
     const ghostWrapper = container.querySelector(
       "[data-canvas-quick-connect-ghost]",
@@ -195,76 +226,38 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     expect(Math.abs(renderedEnd.x - ghostCenter)).toBeGreaterThan(CONNECTOR_END_GAP_PX);
   });
 
-  it("makes select-mode dots hidden and inert below the zoom gate", () => {
-    const below = render(
-      <CanvasStage
-        document={makeDocument([triangle])}
-        viewport={{ x: 0, y: 0, zoom: ANCHOR_DOTS_MIN_ZOOM / 2 }}
-        selectedObjectIds={["tri"]}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("makes select-mode dots hidden and inert below the zoom gate", async () => {
+    const below = await render({ document: makeDocument([triangle]), viewport: { x: 0, y: 0, zoom: ANCHOR_DOTS_MIN_ZOOM / 2 }, selectedObjectIds: ["tri"], input: pointer });
     const hiddenDots = dots(below.container as HTMLElement, "tri");
     expect(hiddenDots.length).toBe(4);
     for (const dot of hiddenDots) {
       expect(dot.style.opacity).toBe("0");
       expect(dot.style.pointerEvents).toBe("none");
     }
-    below.unmount();
+    await below.unmount();
 
-    const above = render(
-      <CanvasStage
-        document={makeDocument([triangle])}
-        viewport={{ x: 0, y: 0, zoom: ANCHOR_DOTS_MIN_ZOOM }}
-        selectedObjectIds={["tri"]}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+    const above = await render({ document: makeDocument([triangle]), viewport: { x: 0, y: 0, zoom: ANCHOR_DOTS_MIN_ZOOM }, selectedObjectIds: ["tri"], input: pointer });
     for (const dot of dots(above.container as HTMLElement, "tri")) {
       expect(dot.style.opacity).toBe("1");
       expect(dot.style.pointerEvents).toBe("auto");
     }
   });
 
-  it("renders 4 dots per selected object in a multi-selection", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([triangle, rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        selectedObjectIds={["tri", "rect"]}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("renders 4 dots per selected object in a multi-selection", async () => {
+    const { container } = await render({ document: makeDocument([triangle, rect]), viewport: { x: 0, y: 0, zoom: 1 }, selectedObjectIds: ["tri", "rect"], input: pointer });
     expect(dots(container as HTMLElement, "tri").length).toBe(4);
     expect(dots(container as HTMLElement, "rect").length).toBe(4);
   });
 
-  it("renders connector-mode dots for an unselected hovered object only", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([triangle, rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        selectedObjectIds={["tri"]}
-        activeTool="connector"
-        hoveredObjectId="rect"
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("renders connector-mode dots for an unselected hovered object only", async () => {
+    const { container } = await render({ document: makeDocument([triangle, rect]), viewport: { x: 0, y: 0, zoom: 1 }, selectedObjectIds: ["tri"], activeTool: "connector", hoveredObjectId: "rect", input: pointer });
 
     expect(dots(container as HTMLElement, "rect").length).toBe(4);
     expect(dots(container as HTMLElement, "tri").length).toBe(0);
   });
 
-  it("keeps connector-mode hovered dots visible and interactive below the select-mode zoom gate", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 0.25 }}
-        activeTool="connector"
-        hoveredObjectId="rect"
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("keeps connector-mode hovered dots visible and interactive below the select-mode zoom gate", async () => {
+    const { container } = await render({ document: makeDocument([rect]), viewport: { x: 0, y: 0, zoom: 0.25 }, activeTool: "connector", hoveredObjectId: "rect", input: pointer });
 
     const visibleDots = dots(container as HTMLElement, "rect");
     expect(visibleDots.length).toBe(4);
@@ -274,33 +267,15 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     }
   });
 
-  it("keeps select-mode dots driven by selection rather than hover", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([triangle, rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        selectedObjectIds={["tri"]}
-        activeTool="select"
-        hoveredObjectId="rect"
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("keeps select-mode dots driven by selection rather than hover", async () => {
+    const { container } = await render({ document: makeDocument([triangle, rect]), viewport: { x: 0, y: 0, zoom: 1 }, selectedObjectIds: ["tri"], activeTool: "select", hoveredObjectId: "rect", input: pointer });
 
     expect(dots(container as HTMLElement, "tri").length).toBe(4);
     expect(dots(container as HTMLElement, "rect").length).toBe(0);
   });
 
-  it("keeps select-mode selected dots hidden below the zoom gate", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 0.25 }}
-        selectedObjectIds={["rect"]}
-        activeTool="select"
-        hoveredObjectId="rect"
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("keeps select-mode selected dots hidden below the zoom gate", async () => {
+    const { container } = await render({ document: makeDocument([rect]), viewport: { x: 0, y: 0, zoom: 0.25 }, selectedObjectIds: ["rect"], activeTool: "select", hoveredObjectId: "rect", input: pointer });
 
     const hiddenDots = dots(container as HTMLElement, "rect");
     expect(hiddenDots.length).toBe(4);
@@ -309,16 +284,8 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     }
   });
 
-  it("renders the hover highlight only for idle connector-mode hover", () => {
-    const connector = render(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        activeTool="connector"
-        hoveredObjectId="rect"
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("renders the hover highlight only for idle connector-mode hover", async () => {
+    const connector = await render({ document: makeDocument([rect]), viewport: { x: 0, y: 0, zoom: 1 }, activeTool: "connector", hoveredObjectId: "rect", input: pointer });
 
     const highlight = connector.container.querySelector(
       "[data-canvas-hover-highlight]",
@@ -327,40 +294,27 @@ describe("AnchorDots (P3 — D5/D15)", () => {
     expect(highlight.getAttribute("data-canvas-object-id")).toBe("rect");
     expect(highlight.style.left).toBe(`${rect.geometry.x - 3}px`);
     expect(highlight.style.top).toBe(`${rect.geometry.y - 3}px`);
-    connector.unmount();
+    await connector.unmount();
 
-    const select = render(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        activeTool="select"
-        hoveredObjectId="rect"
-        onStagePointerEvent={() => {}}
-      />,
-    );
+    const select = await render({ document: makeDocument([rect]), viewport: { x: 0, y: 0, zoom: 1 }, activeTool: "select", hoveredObjectId: "rect", input: pointer });
     expect(select.container.querySelector("[data-canvas-hover-highlight]")).toBeNull();
   });
 
-  it("does not show dots for an unselected object on hover", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument([rect])}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        onStagePointerEvent={() => {}}
-      />,
-    );
+  it("does not show dots for an unselected object on hover", async () => {
+    const { container } = await render({ document: makeDocument([rect]), viewport: { x: 0, y: 0, zoom: 1 }, input: pointer });
     expect(dots(container as HTMLElement, "rect").length).toBe(0);
 
     const object = container.querySelector('[data-canvas-object-id="rect"]') as HTMLElement;
     fireEvent.pointerMove(object);
+    await settle();
     expect(dots(container as HTMLElement, "rect").length).toBe(0);
   });
 
-  it("confines the crosshair cursor to connector and annotation modes", () => {
+  it("confines the crosshair cursor to connector and annotation modes", async () => {
     const uses = packageSourceFiles().filter((file) => readFileSync(file, "utf8").includes("crosshair"));
     expect(uses.sort()).toEqual([
-      join(import.meta.dir, "../CanvasStage.tsx"),
-      join(import.meta.dir, "../editor/InteractiveCanvasEditor.tsx"),
+      join(import.meta.dir, "../CanvasStage.ts"),
+      join(import.meta.dir, "../editor/CanvasEditor.ts"),
     ]);
   });
 });

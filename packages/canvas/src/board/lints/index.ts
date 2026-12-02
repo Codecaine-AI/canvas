@@ -29,4 +29,4 @@ export const LAYOUT_RULES: readonly LayoutRule[] = [coveredContent, integrity];
 
 export const FINISHING_RULES: readonly LayoutRule[] = [...LAYOUT_RULES];
 
-export type { Diagnostic, LayoutRule, LintContext, Severity } from "./types";
+export type { Diagnostic, LayoutRule } from "./types";

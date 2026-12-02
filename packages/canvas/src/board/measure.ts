@@ -45,7 +45,7 @@ export function rectIntersectionArea(a: Rect, b: Rect): number {
 }
 
 /** One measured corridor between two boxes, along one axis. */
-export interface PairGap {
+interface PairGap {
   axis: Axis;
   a: string;
   b: string;
@@ -54,14 +54,14 @@ export interface PairGap {
 }
 
 /** The repeat interval of the rows (axis `y`) or columns (axis `x`). */
-export interface AxisPitch {
+interface AxisPitch {
   axis: Axis;
   /** Consecutive deltas between the sorted distinct leading edges. Rounded. */
   deltas: number[];
 }
 
 /** Unused margin on each side of a section frame, in world units. Rounded. */
-export interface FreeRect {
+interface FreeRect {
   left: number;
   right: number;
   top: number;

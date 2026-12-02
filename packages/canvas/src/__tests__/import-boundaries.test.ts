@@ -19,6 +19,13 @@ import ts from "typescript-compiler-api";
  *                                                                                           \
  *                                                                                            -> stage/editor
  *
+ *   react (the one React mount entry: CanvasMount and the React viewer
+ *          wrapper over the Effect UI viewer; only index.ts imports it, and
+ *          no other folder imports react, react-dom, radix-ui or cva)
+ *
+ * Tests are not layered: __tests__/ folders and the colocated `*.test.ts`
+ * files (component scenes, browser checks) are left out.
+ *
  * stage core is src/stage/* excluding stage/viewer/** and stage/editor/**.
  * stage/editor/features/* are vertical slices; sideways imports are forbidden
  * except into features/snapping/, which is the declared service slice.
@@ -53,7 +60,7 @@ function sourceFiles(dir: string): string[] {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...sourceFiles(path));
-    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+    } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
       out.push(path);
     }
   }
@@ -249,7 +256,7 @@ describe("import boundaries", () => {
     // TODO(layout): tighten theme to type-only state/schema imports once
     // palette.ts no longer imports and re-exports CANVAS_COLORS at runtime.
     expect(formatEdges(themeEdges.filter((edge) => !edge.typeOnly))).toEqual([
-      "theme/canvas-style-context.tsx -> ./canvas-style",
+      "theme/canvas-style-context.ts -> ./canvas-style",
       "theme/canvas-style.ts -> ../state/schema/colors",
       "theme/canvas-style.ts -> ./color-math",
       "theme/palette.ts -> ../state/schema/colors",
@@ -258,10 +265,24 @@ describe("import boundaries", () => {
     ]);
   });
 
-  test("state/ is first-party self-contained", () => {
+  test("state/ is first-party self-contained except the Effect UI schema edges", () => {
+    // TODO(layout): the Effect UI flip added state/schema/schemas.ts, the
+    // Schemas of the shared types for component props. Its CanvasStyle
+    // Schemas need the theme id list (CANVAS_THEME_IDS) from the pure-data
+    // canvas-style leaf at runtime, and it proves the viewport Schema against
+    // the stage ViewportState type (type-only). Move ViewportState and the
+    // theme ids below state/ to drop these.
     expect(
       formatEdges(edgesFromDir("state").filter((edge) => !targetStartsWith(edge, ["state/"]))),
-    ).toEqual([]);
+    ).toEqual([
+      "state/schema/schemas.ts -> ../../stage/viewport",
+      "state/schema/schemas.ts -> ../../theme/canvas-style",
+    ]);
+    expect(
+      edgesFromDir("state")
+        .filter((edge) => edge.target === "stage/viewport.ts")
+        .every((edge) => edge.typeOnly),
+    ).toBe(true);
   });
 
   test("objects/ imports only objects/, state/, and theme/ except current connector-def exceptions", () => {
@@ -273,7 +294,7 @@ describe("import boundaries", () => {
     // upward from connectors/ into object definitions.
     expect(formatEdges(outsideObjectsStateTheme)).toEqual([
       "objects/object-def.ts -> ../connectors/def",
-      "objects/section/def.tsx -> ../../connectors/def",
+      "objects/section/def.ts -> ../../connectors/def",
     ]);
   });
 
@@ -312,9 +333,9 @@ describe("import boundaries", () => {
     // TODO(layout): tighten connectors/ so presentation pieces no longer reach
     // into stage core for viewport projection or ObjectShape previews.
     expect(formatEdges(outsideConnectorLayers)).toEqual([
-      "connectors/AnchorDots.tsx -> ../stage/viewport",
-      "connectors/ConnectorDragPreview.tsx -> ../stage/ObjectShape",
-      "connectors/ConnectorDragPreview.tsx -> ../stage/viewport",
+      "connectors/AnchorDots.ts -> ../stage/viewport",
+      "connectors/ConnectorDragPreview.ts -> ../stage/ObjectShape",
+      "connectors/ConnectorDragPreview.ts -> ../stage/viewport",
     ]);
   });
 
@@ -395,15 +416,19 @@ describe("import boundaries", () => {
     ).toEqual([]);
   });
 
-  test("stage core imports interaction only through type-only interaction/types.ts", () => {
+  test("stage core imports interaction only through type-only interaction/types.ts and the input frame coalescer", () => {
     const stageCoreEdges = firstPartyEdges().filter((edge) => isStageCorePath(edge.importer));
 
+    // The stage input mount (stage/stage-input.ts) took over the pointer and
+    // wheel listeners of the React stage, and commits coalesced moves once
+    // per animation frame with the kernel's frame coalescer.
     expect(
       formatEdges(
         stageCoreEdges.filter(
           (edge) =>
             edge.target?.startsWith("interaction/") &&
-            (!edge.typeOnly || edge.target !== "interaction/types.ts"),
+            (!edge.typeOnly || edge.target !== "interaction/types.ts") &&
+            !(edge.importer === "stage/stage-input.ts" && edge.target === "interaction/frame-coalescer.ts"),
         ),
       ),
     ).toEqual([]);
@@ -457,7 +482,7 @@ describe("import boundaries", () => {
     expect(
       formatEdges(viewerEdges.filter((edge) => edge.target?.startsWith("stage/editor/"))),
     ).toEqual([
-      "stage/viewer/InteractiveCanvasViewer.tsx -> ../editor/pipeline/InteractionFeedback",
+      "stage/viewer/CanvasViewer.ts -> ../editor/pipeline/InteractionFeedback",
     ]);
   });
 
@@ -476,14 +501,14 @@ describe("import boundaries", () => {
           // DOM-equivalence composition harness, queued for retirement.
           if (edge.importer === "zz-dom-fixtures.ts") return false;
           // TODO(layout): remove when viewer no longer imports editor feedback.
-          if (edge.importer === "stage/viewer/InteractiveCanvasViewer.tsx") return false;
+          if (edge.importer === "stage/viewer/CanvasViewer.ts") return false;
           return true;
         }),
       ),
     ).toEqual([]);
   });
 
-  test("stage/editor/features/ slices do not import sideways except snapping service imports and current section-fit exceptions", () => {
+  test("stage/editor/features/ slices do not import sideways except snapping service imports and current section-fit and focus-mount exceptions", () => {
     const sidewaysFeatureEdges = firstPartyEdges().filter((edge) => {
       const importerSlice = featureSlice(edge.importer);
       const targetSlice = edge.target ? featureSlice(edge.target) : null;
@@ -492,15 +517,44 @@ describe("import boundaries", () => {
 
     // TODO(layout): tighten section-fit into a declared service slice or move
     // the fit orchestration behind each consuming feature.
+    // TODO(layout): text-editing/focus-mounts.ts holds the focus and caret
+    // Mounts of the Effect UI flip; the annotate popup and the inspector's
+    // inputs reuse them. Move it to a shared editor module (or declare it a
+    // service slice) to drop these.
     expect(
       formatEdges(
         sidewaysFeatureEdges.filter((edge) => featureSlice(edge.target ?? "") !== "snapping"),
       ),
     ).toEqual([
-      "stage/editor/features/context-menu/use-canvas-context-menu.ts -> ../section-fit/animate-section-fit",
-      "stage/editor/features/inspector/Inspector.tsx -> ../section-fit/animate-section-fit",
-      "stage/editor/features/selection-toolbar/use-selection-toolbar.ts -> ../section-fit/animate-section-fit",
+      "stage/editor/features/annotate/AnnotationPopup.ts -> ../text-editing/focus-mounts",
+      "stage/editor/features/context-menu/context-menu-model.ts -> ../section-fit/animate-section-fit",
+      "stage/editor/features/inspector/IconGlyphPicker.ts -> ../text-editing/focus-mounts",
+      "stage/editor/features/inspector/Inspector.ts -> ../section-fit/animate-section-fit",
+      "stage/editor/features/inspector/Inspector.ts -> ../text-editing/focus-mounts",
+      "stage/editor/features/selection-toolbar/selection-toolbar-model.ts -> ../section-fit/animate-section-fit",
     ]);
+  });
+
+  test("only react/ imports React, react-dom, radix-ui or class-variance-authority", () => {
+    const reactPackage = /^(react|react-dom|radix-ui|@radix-ui\/[^/]+|class-variance-authority)(\/.*)?$/;
+    expect(
+      formatEdges(
+        sourceImportEdges.filter(
+          (edge) => reactPackage.test(edge.specifier) && !edge.importer.startsWith("react/"),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("react/ is the top composition entry: only index.ts imports it", () => {
+    expect(
+      formatEdges(
+        firstPartyEdges().filter(
+          (edge) =>
+            edge.target?.startsWith("react/") && !edge.importer.startsWith("react/") && edge.importer !== "index.ts",
+        ),
+      ),
+    ).toEqual([]);
   });
 
   test("no source imports legacy vendor/blocksuite paths", () => {

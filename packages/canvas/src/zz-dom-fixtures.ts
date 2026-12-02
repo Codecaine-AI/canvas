@@ -49,7 +49,7 @@ export const ALL_OBJECT_TYPES = [
 
 type ShapeName = NonNullable<CanvasObjectStyle["shape"]>;
 
-export const ALL_SHAPES = [
+const ALL_SHAPES = [
   "rounded-rect",
   "diamond",
   "note",
@@ -75,9 +75,9 @@ type _MissingShape = AssertNever<Exclude<ShapeName, (typeof ALL_SHAPES)[number]>
 // Fixture loading (repo-root canvases/*.canvas.json)
 // ---------------------------------------------------------------------------
 
-export type FixtureLoadFailure = { file: string; message: string };
+type FixtureLoadFailure = { file: string; message: string };
 
-export type CorpusEntry = {
+type CorpusEntry = {
   name: string;
   document: InteractiveCanvasDocument;
   adversarial: boolean;
@@ -96,7 +96,7 @@ function defaultCanvasesDir(): string {
   return fileURLToPath(new URL("../../../canvases", import.meta.url));
 }
 
-export function loadFixtureDocuments(canvasesDir?: string): {
+function loadFixtureDocuments(canvasesDir?: string): {
   entries: CorpusEntry[];
   failures: FixtureLoadFailure[];
 } {
@@ -544,8 +544,8 @@ export function buildCorpus(canvasesDir?: string): Corpus {
 // Rendering profiles
 // ---------------------------------------------------------------------------
 
-export const PROFILE_NAMES = ["viewer", "editor", "compact"] as const;
-export type ProfileName = (typeof PROFILE_NAMES)[number];
+const PROFILE_NAMES = ["viewer", "editor", "compact"] as const;
+type ProfileName = (typeof PROFILE_NAMES)[number];
 
 /** { [docName]: { [profile]: html } } */
 export type Capture = Record<string, Record<string, string>>;
@@ -598,7 +598,7 @@ function stageArgs(document: InteractiveCanvasDocument, profile: ProfileName): S
 }
 
 /** The stage's markup for one document under one profile (the server renderer's string). */
-export function renderProfileHtml(
+function renderProfileHtml(
   document: InteractiveCanvasDocument,
   profile: ProfileName,
   canvasStyle?: CanvasStyle,
@@ -629,15 +629,15 @@ export async function captureCorpus(corpus: Corpus): Promise<Capture> {
 // ---------------------------------------------------------------------------
 
 /** The schematic themes the themed baseline renders the whole corpus under. */
-export const THEMED_CORPUS_THEMES = ["schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
+const THEMED_CORPUS_THEMES = ["schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
 
 /** The detail doc's themes: figjam included (its figjam render is new, so it lives in the themed file). */
-export const DETAIL_DOC_THEMES = ["figjam", "schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
+const DETAIL_DOC_THEMES = ["figjam", "schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
 
-export const DETAIL_DOC_NAME = "zz-e-detail";
+const DETAIL_DOC_NAME = "zz-e-detail";
 
 /** The real boards the themed corpus keeps (the full fixture set stays in the figjam gate). */
-export const THEMED_FIXTURE_NAMES: ReadonlySet<string> = new Set([
+const THEMED_FIXTURE_NAMES: ReadonlySet<string> = new Set([
   "fixture:intent-classification-1",
   "fixture:bubba-voice",
 ]);
@@ -734,7 +734,7 @@ function normalizeDeclBlock(block: string): string {
  * into single-selector rules: comments stripped, comma groups expanded,
  * whitespace normalized.
  */
-export function parseCssRules(css: string, context: string, failures: string[]): CssRule[] {
+function parseCssRules(css: string, context: string, failures: string[]): CssRule[] {
   const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules: CssRule[] = [];
   const re = /([^{}]+)\{([^{}]*)\}/g;
@@ -827,11 +827,11 @@ function compareCss(cssA: string, cssB: string, context: string, result: Compare
  * Nothing else is normalized: attribute order, style declarations and their
  * order, text and entities compare byte for byte.
  */
-export function normalizeEmptyAttributes(html: string): string {
+function normalizeEmptyAttributes(html: string): string {
   return html.replace(/ ([A-Za-z_:][-\w:.]*)=""/g, " $1");
 }
 
-export function compareHtml(rawA: string, rawB: string, context: string): CompareResult {
+function compareHtml(rawA: string, rawB: string, context: string): CompareResult {
   const result: CompareResult = { equal: true, failures: [], warnings: [] };
   const a = normalizeEmptyAttributes(rawA);
   const b = normalizeEmptyAttributes(rawB);

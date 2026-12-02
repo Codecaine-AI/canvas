@@ -93,12 +93,12 @@ export type AnnotationPopupProps = typeof AnnotationPopupProps.Type;
 
 const AnnotationPopupModel = Schema.Struct({ body: Schema.String });
 
-export const AnnotationPopupMessage = UiSchema.TaggedEnum({
+const AnnotationPopupMessage = UiSchema.TaggedEnum({
   UpdatedBody: { body: Schema.String },
   PressedEnter: {},
   PressedEscape: {},
 });
-export type AnnotationPopupMessage = typeof AnnotationPopupMessage.Type;
+type AnnotationPopupMessage = typeof AnnotationPopupMessage.Type;
 
 export const AnnotationPopupEvents = UiSchema.TaggedEnum({
   RequestedSave: { body: Schema.String },

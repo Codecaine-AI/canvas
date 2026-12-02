@@ -67,9 +67,9 @@ const BULLET_GUTTER_EM = 0.75;
 /** Bullet glyphs bucket raw depth 0 / 1 / 2+ (markdown.tsx stickyMarkdownLineAttrs). */
 const BULLET_GLYPHS = ["•", "◦", "▪"] as const;
 
-export type StickySegmentStyle = "plain" | "strong" | "code";
+type StickySegmentStyle = "plain" | "strong" | "code";
 
-export interface StickyTextSegment {
+interface StickyTextSegment {
   /** The run's text on this row as laid out (hanging trailing spaces included). */
   text: string;
   style: StickySegmentStyle;
@@ -102,7 +102,7 @@ function bulletGlyphForDepth(depth: number): string {
 }
 
 /** The font a segment of `style` paints in on a row of this size and weight. */
-export function stickySegmentFont(style: StickySegmentStyle, fontSizePx: number, fontWeight: number): FontSpec {
+function stickySegmentFont(style: StickySegmentStyle, fontSizePx: number, fontWeight: number): FontSpec {
   return style === "code"
     ? { family: CANVAS_MONO_FONT_STACK, size: fontSizePx, weight: STICKY_MARKDOWN_MONO_FONT_WEIGHT }
     : { family: CANVAS_SANS_FONT_STACK, size: fontSizePx, weight: fontWeight };

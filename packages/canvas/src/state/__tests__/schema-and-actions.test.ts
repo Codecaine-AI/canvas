@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/dom";
 import syntheticCanvas from "../../__tests__/__fixtures__/synthetic.json";
 import v2FlowSampleDocumentJson from "../../__tests__/__fixtures__/v2-flow-interactive.json";
 import {
   buildPastePayload,
   copySelection,
   createInteractiveCanvasState,
-  InteractiveCanvasEditor,
   reduceInteractiveCanvasState,
   validateInteractiveCanvasDocument,
   type CanvasAction,
@@ -17,20 +16,20 @@ import {
   type InteractiveCanvasObjectType,
 } from "../../index";
 import { routeConnection } from "../../connectors/routing";
+import {
+  changedDocuments,
+  mountEditor,
+  settle,
+  settleFrame,
+  stubStageSize,
+  unmountEditors,
+} from "../../stage/editor/__tests__/editor-mount";
 import { reconcileSectionMembership } from "../section-membership";
 
 const syntheticCanvasDocument = syntheticCanvas as InteractiveCanvasDocument;
 const v2FlowSampleDocument = v2FlowSampleDocumentJson as InteractiveCanvasDocument;
 
-afterEach(() => {
-  cleanup();
-});
-
-async function waitForAnimationFrame() {
-  await act(async () => {
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-  });
-}
+afterEach(unmountEditors);
 
 function makeSetParentDocument(): InteractiveCanvasDocument {
   return {
@@ -244,7 +243,6 @@ function makeMembershipObject(
   overrides: Partial<InteractiveCanvasObject> & { id: string },
 ): InteractiveCanvasObject {
   return {
-    id: overrides.id,
     type: "process",
     text: overrides.id,
     geometry: { x: 0, y: 0, width: 100, height: 100 },
@@ -527,7 +525,7 @@ describe("interactive canvas schema and actions", () => {
       const added = state.document.objects.at(-1);
       expect(added?.type).toBe(testCase.objectType);
       if (testCase.icon) expect(added?.icon).toBe(testCase.icon);
-      expect(added?.style?.shape).toBe(testCase.expectedShape);
+      expect<string | undefined>(added?.style?.shape).toBe(testCase.expectedShape);
       expect(added?.geometry.width).toBe(testCase.expectedSize.width);
       expect(added?.geometry.height).toBe(testCase.expectedSize.height);
       // D17 — new objects take the per-kind first-use color (no pick made yet).
@@ -536,35 +534,9 @@ describe("interactive canvas schema and actions", () => {
   });
 
   it("moves and resizes objects through editor pointer interactions and publishes the geometry", async () => {
-    const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-      if ((this as HTMLElement).dataset.canvasStage === "true") {
-        return {
-          x: 0,
-          y: 0,
-          left: 0,
-          top: 0,
-          width: 1240,
-          height: 760,
-          right: 1240,
-          bottom: 760,
-          toJSON: () => ({}),
-        } as DOMRect;
-      }
-      return originalRect.call(this);
-    };
-
+    const restoreSize = stubStageSize(1240, 760);
     try {
-      const saved: InteractiveCanvasDocument[] = [];
-      render(
-        <InteractiveCanvasEditor
-          document={syntheticCanvasDocument}
-          onDocumentChange={(document) => {
-            saved.push(document);
-          }}
-          onCancel={() => undefined}
-        />,
-      );
+      const { events } = await mountEditor({ document: syntheticCanvasDocument });
 
       expect(document.querySelector("[data-canvas-stage='true']")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Select" })).toBeTruthy();
@@ -579,8 +551,10 @@ describe("interactive canvas schema and actions", () => {
         clientX: 220,
         clientY: 220,
       });
+      await settle();
       expect(screen.getByRole("menu", { name: "Canvas context menu" })).toBeTruthy();
       fireEvent.click(screen.getByRole("menuitem", { name: "Add sticky" }));
+      await settle();
       expect(screen.queryByRole("menu", { name: "Canvas context menu" })).toBeNull();
       const sticky = screen.getByRole("button", { name: "sticky" });
       expect(sticky.querySelector(".interactive-canvas-sticky-body")?.textContent?.trim()).toBe("");
@@ -590,8 +564,10 @@ describe("interactive canvas schema and actions", () => {
         clientX: 560,
         clientY: 220,
       });
+      await settle();
       expect(screen.getByRole("menuitem", { name: "Delete object" })).toBeTruthy();
       fireEvent.keyDown(window, { key: "Escape" });
+      await settle();
       expect(screen.queryByRole("menu", { name: "Canvas context menu" })).toBeNull();
 
       const originalGeometry = syntheticCanvasDocument.objects.find(
@@ -599,93 +575,77 @@ describe("interactive canvas schema and actions", () => {
       )?.geometry;
       expect(originalGeometry).toBeTruthy();
 
-      await act(async () => {
-        fireEvent.pointerDown(object, {
-          pointerId: 1,
-          button: 0,
-          clientX: 560,
-          clientY: 220,
-        });
-        fireEvent.pointerMove(window, {
-          pointerId: 1,
-          clientX: 660,
-          clientY: 252,
-        });
-        fireEvent.pointerUp(window, { pointerId: 1 });
+      fireEvent.pointerDown(object, {
+        pointerId: 1,
+        button: 0,
+        clientX: 560,
+        clientY: 220,
       });
+      await settle();
+      fireEvent.pointerMove(window, {
+        pointerId: 1,
+        clientX: 660,
+        clientY: 252,
+      });
+      await settleFrame();
+      fireEvent.pointerUp(window, { pointerId: 1 });
+      await settle();
 
       const resizeHandle = document.querySelector('[data-canvas-handle="se"]');
       expect(resizeHandle).toBeTruthy();
-      await act(async () => {
-        fireEvent.pointerDown(resizeHandle!, {
-          pointerId: 2,
-          button: 0,
-          clientX: 720,
-          clientY: 304,
-        });
-        fireEvent.pointerMove(window, {
-          pointerId: 2,
-          clientX: 800,
-          clientY: 368,
-        });
-        fireEvent.pointerUp(window, { pointerId: 2 });
+      fireEvent.pointerDown(resizeHandle!, {
+        pointerId: 2,
+        button: 0,
+        clientX: 720,
+        clientY: 304,
       });
+      await settle();
+      fireEvent.pointerMove(window, {
+        pointerId: 2,
+        clientX: 800,
+        clientY: 368,
+      });
+      await settleFrame();
+      fireEvent.pointerUp(window, { pointerId: 2 });
+      await settle();
 
-      const savedGeometry = saved.at(-1)?.objects.find(
+      const savedGeometry = changedDocuments(events).at(-1)?.objects.find(
         (candidate) => candidate.id === "agent-summarizes",
       )?.geometry;
       expect(savedGeometry).toBeTruthy();
       expect(savedGeometry!.x).toBeGreaterThan(originalGeometry!.x);
       expect(savedGeometry!.width).toBeGreaterThan(originalGeometry!.width);
     } finally {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      restoreSize();
     }
   });
 
   it("pans with the hand tool without starting drag-select or changing selection", async () => {
-    const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-      if ((this as HTMLElement).dataset.canvasStage === "true") {
-        return {
-          x: 0,
-          y: 0,
-          left: 0,
-          top: 0,
-          width: 1240,
-          height: 760,
-          right: 1240,
-          bottom: 760,
-          toJSON: () => ({}),
-        } as DOMRect;
-      }
-      return originalRect.call(this);
-    };
-
+    const restoreSize = stubStageSize(1240, 760);
     try {
-      render(
-        <InteractiveCanvasEditor
-          document={syntheticCanvasDocument}
-          onSave={() => undefined}
-          onCancel={() => undefined}
-        />,
-      );
+      await mountEditor({ document: syntheticCanvasDocument });
 
       const stage = document.querySelector("[data-canvas-stage='true']") as HTMLElement;
       const worldLayer = document.querySelector(".interactive-canvas-world-layer") as HTMLElement;
       const object = screen.getByRole("button", { name: /Agent summarizes/i });
 
       fireEvent.pointerDown(object, { pointerId: 11, button: 0, clientX: 560, clientY: 220 });
+      await settle();
       fireEvent.pointerUp(window, { pointerId: 11 });
+      await settle();
       expect(object.getAttribute("data-selected")).toBe("true");
 
       fireEvent.click(screen.getByRole("button", { name: "Hand" }));
+      await settle();
       const beforeTransform = worldLayer.style.transform;
 
       fireEvent.pointerDown(stage, { pointerId: 12, button: 0, clientX: 400, clientY: 300 });
+      await settle();
       expect(stage.style.cursor).toBe("grabbing");
       fireEvent.pointerMove(stage, { pointerId: 12, clientX: 360, clientY: 280 });
-      await waitForAnimationFrame();
+      await settleFrame();
       fireEvent.pointerUp(stage, { pointerId: 12 });
+      await settle();
 
       expect(worldLayer.style.transform).not.toBe(beforeTransform);
       expect(document.querySelector("[data-canvas-drag-select='true']")).toBeNull();
@@ -693,21 +653,16 @@ describe("interactive canvas schema and actions", () => {
       expect(stage.style.cursor).toBe("grab");
 
       fireEvent.keyDown(window, { key: "d", code: "KeyD" });
+      await settle();
       expect(stage.style.cursor).toContain('url("data:image/svg+xml');
       expect(stage.style.cursor).toContain(", default");
     } finally {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      restoreSize();
     }
   });
 
   it("does not stay in space-pan mode after a lost keyup (window blur)", async () => {
-    render(
-      <InteractiveCanvasEditor
-        document={syntheticCanvasDocument}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
+    await mountEditor({ document: syntheticCanvasDocument });
 
     const stage = document.querySelector("[data-canvas-stage='true']") as HTMLElement;
 
@@ -718,16 +673,20 @@ describe("interactive canvas schema and actions", () => {
 
     // Sanity: while space is held, a drag really is a pan (cursor: grabbing).
     fireEvent.pointerDown(stage, { pointerId: 13, button: 0, clientX: 400, clientY: 300 });
+    await settle();
     expect(stage.style.cursor).toBe("grabbing");
     fireEvent.pointerUp(stage, { pointerId: 13 });
+    await settle();
 
     fireEvent.keyDown(window, { key: " ", code: "Space" });
     fireEvent.blur(window);
 
     // After the lost keyup, a plain drag must NOT enter pan mode.
     fireEvent.pointerDown(stage, { pointerId: 14, button: 0, clientX: 400, clientY: 300 });
+    await settle();
     expect(stage.style.cursor).not.toBe("grabbing");
     fireEvent.pointerUp(stage, { pointerId: 14 });
+    await settle();
   });
 });
 
@@ -1530,7 +1489,7 @@ describe("interactive canvas: canvas.duplicateSelection action", () => {
     expect(clone?.text).toBe("Process A");
     expect(clone?.parentId).toBe("section-a");
     expect(clone?.geometry).toEqual({ x: 104, y: 120, width: 160, height: 96 });
-    expect(state.selection).toEqual({ kind: "objects", objectIds: [cloneId] });
+    expect<unknown>(state.selection).toEqual({ kind: "objects", objectIds: [cloneId] });
   });
 
   it("reconciles a cloned child's parent from geometry after duplicating a section", () => {
@@ -1877,7 +1836,7 @@ describe("interactive canvas: quickConnect action (3.3.2)", () => {
       style: { shape: "triangle", strokeWidth: 6 },
       direction: "down",
     });
-    expect(state.selection).toEqual({ kind: "objects", objectIds: [newObject?.id] });
+    expect<unknown>(state.selection).toEqual({ kind: "objects", objectIds: [newObject?.id] });
     const newConnection = state.document.connections.find(
       (connection) => connection.to.objectId === newObject?.id,
     );

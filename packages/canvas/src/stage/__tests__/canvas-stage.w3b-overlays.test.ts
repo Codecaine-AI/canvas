@@ -1,14 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
-import { CanvasStageWithInteraction as CanvasStage } from "./canvas-stage-test-utils";
+import { mountStage, unmountViews } from "./canvas-stage-test-utils";
 import type { InteractionOverlay } from "../editor/pipeline/state";
 import type { InteractiveCanvasDocument } from "../../state/schema";
-import { renderFigjam } from "../../theme/__tests__/figjam";
+import { mountFigjamStage } from "../../theme/__tests__/figjam";
 import { DISTRIBUTION_GUIDE_COLOR } from "../editor/features/snapping/snapping";
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountViews);
 
 /**
  * W3b render smokes: hover ports + snapped-anchor highlight during connector
@@ -53,7 +50,7 @@ function makeDocument(overrides: Partial<InteractiveCanvasDocument> = {}): Inter
 
 const viewport = { x: 0, y: 0, zoom: 1 };
 
-describe("CanvasStage: connector drag hover ports (W3b)", () => {
+describe("CanvasStage: connector drag hover ports (W3b)", async () => {
   function dragOverlay(
     candidate: NonNullable<InteractionOverlay["connectorDrag"]>["candidate"],
     point = { x: 402, y: 48 },
@@ -68,19 +65,13 @@ describe("CanvasStage: connector drag hover ports (W3b)", () => {
     };
   }
 
-  it("renders 4 hover-port dots on the candidate object with the snapped anchor emphasized", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        interactionOverlay={dragOverlay({
+  it("renders 4 hover-port dots on the candidate object with the snapped anchor emphasized", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport, interactionOverlay: dragOverlay({
           objectId: "process-b",
           anchor: "left",
           point: { x: 400, y: 48 }, // process-b's left outline anchor
           snapKind: "anchor",
-        })}
-      />,
-    );
+        }) });
     const dots = container.querySelectorAll("[data-canvas-anchor-dot]");
     expect(dots.length).toBe(4);
     const snapped = container.querySelectorAll("[data-canvas-anchor-snapped]");
@@ -92,20 +83,14 @@ describe("CanvasStage: connector drag hover ports (W3b)", () => {
     expect(plain.style.border).toContain("1.5px");
   });
 
-  it("renders the outline-snap dot at the exact off-anchor attach point", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        interactionOverlay={dragOverlay({
+  it("renders the outline-snap dot at the exact off-anchor attach point", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport, interactionOverlay: dragOverlay({
           objectId: "process-b",
           anchor: "top",
           point: { x: 480, y: 0 },
           position: [0.5, 0],
           snapKind: "outline",
-        })}
-      />,
-    );
+        }) });
     const dot = container.querySelector("[data-canvas-outline-snap-dot]") as HTMLElement;
     expect(dot).toBeTruthy();
     expect(dot.style.left).toBe("480px");
@@ -114,17 +99,13 @@ describe("CanvasStage: connector drag hover ports (W3b)", () => {
     expect(container.querySelectorAll("[data-canvas-anchor-snapped]").length).toBe(0);
   });
 
-  it("renders no port dots when there is no candidate", () => {
-    const { container } = render(
-      <CanvasStage document={makeDocument()} viewport={viewport} interactionOverlay={dragOverlay(undefined)} />,
-    );
+  it("renders no port dots when there is no candidate", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport, interactionOverlay: dragOverlay(undefined) });
     expect(container.querySelectorAll("[data-canvas-anchor-dot]").length).toBe(0);
   });
 
-  it("renders a source-shaped empty-canvas ghost and gray preview stroke", () => {
-    const { container } = renderFigjam(
-      <CanvasStage document={makeDocument()} viewport={viewport} interactionOverlay={dragOverlay(undefined)} />,
-    );
+  it("renders a source-shaped empty-canvas ghost and gray preview stroke", async () => {
+    const { container } = await mountFigjamStage({ document: makeDocument(), viewport, interactionOverlay: dragOverlay(undefined) });
     const ghost = container.querySelector("[data-canvas-quick-connect-ghost]") as HTMLElement;
     expect(ghost).toBeTruthy();
     expect(ghost.style.opacity).toBe("0.35");
@@ -150,14 +131,8 @@ describe("CanvasStage: connector drag hover ports (W3b)", () => {
     expect(previewPath.getAttribute("marker-end")).toMatch(/^url\(#w3b-overlay-doc-.+-arrow-forward\)$/);
   });
 
-  it("renders an empty-canvas create preview as a routed elbow, not a diagonal line", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        interactionOverlay={dragOverlay(undefined, { x: 280, y: 180 })}
-      />,
-    );
+  it("renders an empty-canvas create preview as a routed elbow, not a diagonal line", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport, interactionOverlay: dragOverlay(undefined, { x: 280, y: 180 }) });
 
     const previewPath = container.querySelector("[data-canvas-connector-preview-path]") as SVGPathElement;
     expect(previewPath).toBeTruthy();
@@ -165,39 +140,27 @@ describe("CanvasStage: connector drag hover ports (W3b)", () => {
     expect(previewPath.getAttribute("d")).not.toBe("M 160 48 L 280 180");
   });
 
-  it("renders a forward arrowhead only on to-endpoint re-drag previews", () => {
-    const toDrag = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        interactionOverlay={{
+  it("renders a forward arrowhead only on to-endpoint re-drag previews", async () => {
+    const toDrag = await mountStage({ document: makeDocument(), viewport, interactionOverlay: {
           connectorDrag: {
             connectionId: "connection-a",
             end: "to",
             point: { x: 280, y: 180 },
           },
-        }}
-      />,
-    );
+        } });
     const toPreviewPath = toDrag.container.querySelector(
       "[data-canvas-connector-preview-path]",
     ) as SVGPathElement;
     expect(toPreviewPath.getAttribute("marker-end")).toMatch(/^url\(#w3b-overlay-doc-.+-arrow-forward\)$/);
-    toDrag.unmount();
+    await toDrag.unmount();
 
-    const fromDrag = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        interactionOverlay={{
+    const fromDrag = await mountStage({ document: makeDocument(), viewport, interactionOverlay: {
           connectorDrag: {
             connectionId: "connection-a",
             end: "from",
             point: { x: 280, y: 180 },
           },
-        }}
-      />,
-    );
+        } });
     const fromPreviewPath = fromDrag.container.querySelector(
       "[data-canvas-connector-preview-path]",
     ) as SVGPathElement;
@@ -205,48 +168,27 @@ describe("CanvasStage: connector drag hover ports (W3b)", () => {
   });
 });
 
-describe("CanvasStage: selected-connector trim (W3b)", () => {
+describe("CanvasStage: selected-connector trim (W3b)", async () => {
   // regression: 929b641
-  it("hides selected object handles while connector mode is active", () => {
-    const select = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        selectedObjectIds={["process-a"]}
-        activeTool="select"
-      />,
-    );
+  it("hides selected object handles while connector mode is active", async () => {
+    const select = await mountStage({ document: makeDocument(), viewport, selectedObjectIds: ["process-a"], activeTool: "select" });
     expect(select.container.querySelector("[data-canvas-selection-box]")).toBeTruthy();
     expect(select.container.querySelectorAll("[data-canvas-handle]").length).toBeGreaterThan(0);
-    select.unmount();
+    await select.unmount();
 
-    const connector = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        selectedObjectIds={["process-a"]}
-        activeTool="connector"
-      />,
-    );
+    const connector = await mountStage({ document: makeDocument(), viewport, selectedObjectIds: ["process-a"], activeTool: "connector" });
     expect(connector.container.querySelector("[data-canvas-selection-box]")).toBeNull();
     expect(connector.container.querySelectorAll("[data-canvas-handle]").length).toBe(0);
   });
 
-  it("hides selected connector trim while connector mode is active", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={viewport}
-        selectedConnectionId="connection-a"
-        activeTool="connector"
-      />,
-    );
+  it("hides selected connector trim while connector mode is active", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport, selectedConnectionId: "connection-a", activeTool: "connector" });
     expect(container.querySelector("[data-canvas-connection-trim]")).toBeNull();
     expect(container.querySelector('[data-canvas-endpoint="from"]')).toBeNull();
     expect(container.querySelectorAll("[data-canvas-bend-segment]").length).toBe(0);
   });
 
-  it("renders segment bend pills for every routed segment with axis cursors", () => {
+  it("renders segment bend pills for every routed segment with axis cursors", async () => {
     // A vertical offset between the two objects forces the elbow route to turn.
     const documentWithElbow = makeDocument({
       objects: [
@@ -263,9 +205,7 @@ describe("CanvasStage: selected-connector trim (W3b)", () => {
         },
       ],
     });
-    const { container } = render(
-      <CanvasStage document={documentWithElbow} viewport={viewport} selectedConnectionId="connection-a" />,
-    );
+    const { container } = await mountStage({ document: documentWithElbow, viewport, selectedConnectionId: "connection-a" });
     const pills = container.querySelectorAll('[data-canvas-connection-id="connection-a"][data-canvas-bend-segment]');
     expect(pills.length).toBeGreaterThan(0);
     expect(container.querySelectorAll("[data-canvas-bend-stub]").length).toBe(0);
@@ -278,54 +218,42 @@ describe("CanvasStage: selected-connector trim (W3b)", () => {
     expect(cursors.has("ew-resize")).toBe(true);
   });
 
-  it("hides bend pills below 40% zoom but keeps endpoint handles visible", () => {
-    const { container } = render(
-      <CanvasStage
-        document={makeDocument()}
-        viewport={{ x: 0, y: 0, zoom: 0.39 }}
-        selectedConnectionId="connection-a"
-      />,
-    );
+  it("hides bend pills below 40% zoom but keeps endpoint handles visible", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport: { x: 0, y: 0, zoom: 0.39 }, selectedConnectionId: "connection-a" });
     expect(container.querySelectorAll("[data-canvas-bend-segment]").length).toBe(0);
     expect(container.querySelector('[data-canvas-endpoint="from"]')).toBeTruthy();
     expect(container.querySelector('[data-canvas-endpoint="to"]')).toBeTruthy();
   });
 
-  it("renders no bend pills when the connection is not selected", () => {
-    const { container } = render(
-      <CanvasStage document={makeDocument()} viewport={viewport} selectedConnectionId={null} />,
-    );
+  it("renders no bend pills when the connection is not selected", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport, selectedConnectionId: null });
     expect(container.querySelectorAll("[data-canvas-bend-segment]").length).toBe(0);
   });
 });
 
-describe("CanvasStage: distribution guides (W3b)", () => {
-  it("renders equal-spacing guide segments in AFFiNE's distribution color", () => {
+describe("CanvasStage: distribution guides (W3b)", async () => {
+  it("renders equal-spacing guide segments in AFFiNE's distribution color", async () => {
     const overlay: InteractionOverlay = {
       distributionGuides: [
         { x1: 100, y1: 50, x2: 200, y2: 50 },
         { x1: 300, y1: 50, x2: 400, y2: 50 },
       ],
     };
-    const { container } = render(
-      <CanvasStage document={makeDocument()} viewport={viewport} interactionOverlay={overlay} />,
-    );
+    const { container } = await mountStage({ document: makeDocument(), viewport, interactionOverlay: overlay });
     const guides = container.querySelectorAll("[data-canvas-distribution-guide]");
     expect(guides.length).toBe(2);
     const path = guides[0]!.querySelector("path");
     expect(path?.getAttribute("stroke")).toBe(DISTRIBUTION_GUIDE_COLOR);
   });
 
-  it("renders nothing when distributionGuides is absent", () => {
-    const { container } = render(
-      <CanvasStage document={makeDocument()} viewport={viewport} interactionOverlay={{}} />,
-    );
+  it("renders nothing when distributionGuides is absent", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport, interactionOverlay: {} });
     expect(container.querySelectorAll("[data-canvas-distribution-guide]").length).toBe(0);
   });
 });
 
-describe("CanvasStage: connection color (P1 palette picks)", () => {
-  it("resolves connection.color through the connector role cells, falling back to the default gray", () => {
+describe("CanvasStage: connection color (P1 palette picks)", async () => {
+  it("resolves connection.color through the connector role cells, falling back to the default gray", async () => {
     const documentWithColor = makeDocument({
       connections: [
         {
@@ -338,21 +266,19 @@ describe("CanvasStage: connection color (P1 palette picks)", () => {
         },
       ],
     });
-    const { container } = renderFigjam(<CanvasStage document={documentWithColor} viewport={viewport} />);
+    const { container } = await mountFigjamStage({ document: documentWithColor, viewport });
     const group = container.querySelector('[data-canvas-connection-group="connection-a"]');
     const visiblePath = group!.querySelectorAll("path")[1]!;
     // The "orange" pick's connector cell is the sampled #EB7500 stroke.
     expect(visiblePath.getAttribute("stroke")).toBe("#EB7500");
 
-    cleanup();
-    const { container: defaultContainer } = renderFigjam(
-      <CanvasStage document={makeDocument()} viewport={viewport} />,
-    );
+    await unmountViews();
+    const { container: defaultContainer } = await mountFigjamStage({ document: makeDocument(), viewport });
     const defaultGroup = defaultContainer.querySelector('[data-canvas-connection-group="connection-a"]');
     expect(defaultGroup!.querySelectorAll("path")[1]!.getAttribute("stroke")).toBe("#757575");
   });
 
-  it("selection keeps the connector palette stroke over connection.color", () => {
+  it("selection keeps the connector palette stroke over connection.color", async () => {
     const documentWithColor = makeDocument({
       connections: [
         {
@@ -363,15 +289,13 @@ describe("CanvasStage: connection color (P1 palette picks)", () => {
         },
       ],
     });
-    const { container } = renderFigjam(
-      <CanvasStage document={documentWithColor} viewport={viewport} selectedConnectionId="connection-a" />,
-    );
+    const { container } = await mountFigjamStage({ document: documentWithColor, viewport, selectedConnectionId: "connection-a" });
     const group = container.querySelector('[data-canvas-connection-group="connection-a"]');
     expect(group!.querySelectorAll("path")[1]!.getAttribute("stroke")).toBe("#019142");
   });
 
-  it("arrowhead markers inherit the connector stroke via context-stroke fill", () => {
-    const { container } = render(<CanvasStage document={makeDocument()} viewport={viewport} />);
+  it("arrowhead markers inherit the connector stroke via context-stroke fill", async () => {
+    const { container } = await mountStage({ document: makeDocument(), viewport });
     const markerPaths = container.querySelectorAll("marker path");
     expect(markerPaths.length).toBe(2);
     for (const path of markerPaths) {

@@ -35,7 +35,6 @@ const ShapeSearchPopoverProps = Schema.Struct({
   className: Schema.optionalKey(Schema.String),
   style: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
-export type ShapeSearchPopoverProps = typeof ShapeSearchPopoverProps.Type;
 
 const ShapeSearchPopoverModel = Schema.Struct({
   query: Schema.String,

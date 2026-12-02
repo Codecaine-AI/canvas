@@ -85,7 +85,7 @@ export function sectionHue(
 }
 
 /** The page: the page frame, or a parentless section stored white. */
-export function isPageSection(section: Pick<InteractiveCanvasObject, "id" | "parentId" | "color">): boolean {
+function isPageSection(section: Pick<InteractiveCanvasObject, "id" | "parentId" | "color">): boolean {
   return section.id === PAGE_FRAME_ID || ((section.parentId ?? null) === null && section.color === "white");
 }
 
@@ -270,7 +270,7 @@ function heldNodeHues(document: InteractiveCanvasDocument, id: string): Set<Canv
  * it holds directly shares. Null when it holds no colored node, or several
  * hues.
  */
-export function categoryHue(document: InteractiveCanvasDocument, id: string): CanvasColor | null {
+function categoryHue(document: InteractiveCanvasDocument, id: string): CanvasColor | null {
   const held = heldNodeHues(document, id);
   return held.size === 1 ? [...held][0]! : null;
 }

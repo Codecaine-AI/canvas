@@ -62,7 +62,7 @@ const WIRE_BAND_PX = 8;
 /** The air a chip prefers around it: a tie-break, never a reason to leave a clear spot for a hit. */
 const NEAR_MISS_PX = 4;
 /** Another wire may cross a chip for this long before it counts. */
-export const EDGE_RUN_TOLERANCE_PX = 8;
+const EDGE_RUN_TOLERANCE_PX = 8;
 
 /**
  * Where an object's box paints: its geometry, except a tile-style icon,

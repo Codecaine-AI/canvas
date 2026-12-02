@@ -23,8 +23,6 @@ import {
 } from "../../perception/perception";
 import type { LayoutSession } from "../../session";
 
-export type { OpOutcome } from "./op-context";
-
 type OperationFields = Record<string, TSchema>;
 
 /**
@@ -105,7 +103,7 @@ function noopRouteLine(
 }
 
 /** Run one validated operation through mutation, perception, and event reporting. */
-export function runOperation<TFields extends OperationFields>(
+function runOperation<TFields extends OperationFields>(
   spec: OperationSpec<TFields>,
   params: FieldParams<TFields>,
   host: OperationHost,

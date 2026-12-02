@@ -22,6 +22,17 @@
  * with stopPropagation. A chrome element may also stop the keydown's
  * propagation; then it never arrives here.
  *
+ * A key pressed inside a host's side panel is left alone too: the editor
+ * does not act on it, cancel it or stop it. A side panel is what a host puts
+ * in the editor's `sidePanel` slot with `data-canvas-chrome` on its root (the
+ * studio's Style rail): a `[data-canvas-chrome]` child of the editor root
+ * that is not one of the editor's own chrome layers there (the context menu
+ * and the selection toolbar, whose keys stay hotkeys: Escape closes the
+ * menu). The React rail stopped its keydowns for this: an arrow on a slider,
+ * or Backspace on a button, must not nudge or delete the selection. Escape is
+ * left alone as well, so the panel's own Escape handling decides what it
+ * does.
+ *
  * The result is the key (`CanvasHotkeyKey`). The editor's `update` resolves
  * it again against its Model and applies the intent, so the mount's args are
  * only the facts that decide "is the key taken" and "is the default
@@ -44,8 +55,8 @@ const hotkeyInputArgs = {
   placementActive: Schema.Boolean,
 };
 
-export const HotkeyInputArgs = Schema.Struct(hotkeyInputArgs);
-export type HotkeyInputArgs = typeof HotkeyInputArgs.Type;
+const HotkeyInputArgs = Schema.Struct(hotkeyInputArgs);
+type HotkeyInputArgs = typeof HotkeyInputArgs.Type;
 
 /** The key a keydown reported: the fields `resolveCanvasHotkey` reads. */
 export const HotkeyKeySchema = Schema.Struct({
@@ -60,6 +71,21 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
+const CHROME_ATTRIBUTE = "data-canvas-chrome";
+
+/** The editor's own chrome layers beside the stage: the context menu and the selection toolbar. */
+function isEditorChromeLayer(element: Element): boolean {
+  return element.getAttribute("role") === "menu" || element.querySelector("[data-selection-toolbar]") !== null;
+}
+
+/** The key's target is inside a host's side panel (see the file comment). */
+function isSidePanelTarget(root: HTMLElement, target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || target === root || !root.contains(target)) return false;
+  let child: Element = target;
+  while (child.parentElement !== null && child.parentElement !== root) child = child.parentElement;
+  return child.hasAttribute(CHROME_ATTRIBUTE) && !isEditorChromeLayer(child);
 }
 
 /** The hotkey context of a keydown: the args, and whether its target takes typing. */
@@ -93,7 +119,7 @@ export const TrackHotkeys = Mount.makeStream(
         let args = initial;
         const view = root.ownerDocument.defaultView;
         const onKeyDown = (event: KeyboardEvent) => {
-          if (event.defaultPrevented) return;
+          if (event.defaultPrevented || isSidePanelTarget(root, event.target)) return;
           const key: CanvasHotkeyKey = {
             key: event.key,
             shift: event.shiftKey,

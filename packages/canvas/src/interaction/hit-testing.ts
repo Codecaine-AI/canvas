@@ -38,7 +38,7 @@ export function objectGeometryMap(
 /**
  * Returns descendants (transitively) of `containerId`, not including itself.
  */
-export function descendantIds(document: InteractiveCanvasDocument, containerId: string): Set<string> {
+function descendantIds(document: InteractiveCanvasDocument, containerId: string): Set<string> {
   const children = new Map<string, string[]>();
   for (const object of document.objects) {
     if (!object.parentId) continue;

@@ -436,7 +436,7 @@ export const TrackMarkdownEditing = Mount.makeStream(
 
 const SelectionSchema = Schema.Struct({ start: Schema.Number, end: Schema.Number });
 
-export const MarkdownSlotTextEditorProps = Schema.Struct({
+const MarkdownSlotTextEditorProps = Schema.Struct({
   target: CanvasObjectSchema,
   value: Schema.String,
   style: CanvasStyleSchema,
@@ -444,13 +444,13 @@ export const MarkdownSlotTextEditorProps = Schema.Struct({
 
 const MarkdownSlotTextEditorModel = Schema.Struct({ selection: SelectionSchema });
 
-export const MarkdownSlotTextEditorMessage = UiSchema.TaggedEnum({
+const MarkdownSlotTextEditorMessage = UiSchema.TaggedEnum({
   EditedSource: { source: Schema.String, selection: SelectionSchema },
   MovedSelection: { selection: SelectionSchema },
   PressedEscape: {},
   BlurredEditor: {},
 });
-export type MarkdownSlotTextEditorMessage = typeof MarkdownSlotTextEditorMessage.Type;
+type MarkdownSlotTextEditorMessage = typeof MarkdownSlotTextEditorMessage.Type;
 
 export const MarkdownSlotTextEditorEvents = UiSchema.TaggedEnum({
   Changed: { value: Schema.String },

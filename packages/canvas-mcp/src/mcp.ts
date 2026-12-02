@@ -64,21 +64,21 @@ function summarize(result: { isError?: boolean; content: Array<{ type: string; t
 }
 
 /** text-measure's HarfBuzz backend did not load. The server never answers with approximate widths. */
-export class MeasureBackendFailed extends Data.TaggedError("MeasureBackendFailed")<{ readonly cause: unknown }> {
+class MeasureBackendFailed extends Data.TaggedError("MeasureBackendFailed")<{ readonly cause: unknown }> {
   override get message(): string {
     return this.cause instanceof Error ? this.cause.message : String(this.cause);
   }
 }
 
 /** HarfBuzz loaded, but another backend is the active one. */
-export class HarfBuzzInactive extends Data.TaggedError("HarfBuzzInactive")<{ readonly backend: string }> {
+class HarfBuzzInactive extends Data.TaggedError("HarfBuzzInactive")<{ readonly backend: string }> {
   override get message(): string {
     return `text-measure: HarfBuzz did not become the active backend (${this.backend} is)`;
   }
 }
 
 /** The stdio transport did not connect. */
-export class TransportFailed extends Data.TaggedError("TransportFailed")<{ readonly cause: unknown }> {
+class TransportFailed extends Data.TaggedError("TransportFailed")<{ readonly cause: unknown }> {
   override get message(): string {
     return this.cause instanceof Error ? this.cause.message : String(this.cause);
   }

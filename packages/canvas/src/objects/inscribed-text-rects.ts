@@ -8,7 +8,7 @@ import type {
 import { NATURAL_ASPECT_BY_TYPE, naturalAspectRect } from "./natural-aspect";
 import type { LocalRect } from "./text-slots";
 
-export type InscribedTextRectResolver = (object: InteractiveCanvasObject) => LocalRect;
+type InscribedTextRectResolver = (object: InteractiveCanvasObject) => LocalRect;
 
 function centeredRect(object: InteractiveCanvasObject, width: number, height: number): LocalRect {
   const rectWidth = Math.max(0, width);

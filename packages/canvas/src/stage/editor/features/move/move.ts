@@ -68,7 +68,7 @@ type MoveResult = {
  * generic move machinery already drags/snaps/undoes as a single unit. No new
  * gesture kind or history plumbing needed.
  */
-export function expandMoveObjectIds(
+function expandMoveObjectIds(
   document: InteractiveCanvasDocument,
   dragObjectIds: string[],
 ): string[] {

@@ -178,7 +178,7 @@ export function renderBoardView(
  *
  * Fails with `SectionNotFoundError` for an id that is not a section on this document.
  */
-export function renderSectionViewEffect(
+function renderSectionViewEffect(
   document: InteractiveCanvasDocument,
   sectionId: string,
   opts: RenderViewOptions,
@@ -197,7 +197,7 @@ export function renderSectionViewEffect(
 }
 
 /** A section view was asked for an id that is not a section on the document. */
-export class SectionNotFoundError extends Data.TaggedError("SectionNotFoundError")<{
+class SectionNotFoundError extends Data.TaggedError("SectionNotFoundError")<{
   readonly sectionId: string;
   readonly message: string;
 }> {}

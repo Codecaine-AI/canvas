@@ -30,7 +30,9 @@
  *   `topBarLeading`, `topBarActions`, `worldOverlay` (after the editor
  *   feedback in the transformed world layer), `screenOverlay` (after the
  *   editor feedback in the screen-space overlay), `sidePanel` (in the editor
- *   chrome beside the Inspector).
+ *   chrome beside the Inspector). Give a side panel's root
+ *   `data-canvas-chrome`: the editor hotkeys then leave every key pressed
+ *   inside it alone, Escape included (./hotkey-input.ts).
  * - events (React callback -> event):
  *   | `onDocumentChange(document)`  | `DocumentChanged { document }`                               |
  *   | `onEditorStateChange(state)`  | `EditorStateChanged { selection, viewport, tool, lastChange? }` |
@@ -98,6 +100,7 @@ import type { CanvasStyle, CanvasStyleInput } from "../../theme/canvas-style";
 import { resolveCanvasStyle } from "../../theme/canvas-style-context";
 import { CanvasStage, StageMarkerScope, stageSectionDepths } from "../CanvasStage";
 import { StageDomHitSchema, type StageInputResult } from "../stage-input";
+import { TextMeasureBackend } from "../text-measure-backend";
 import { panBy, screenToWorld } from "../viewport";
 import { resolveCanvasHotkey, type CanvasHotkeyContext, type CanvasHotkeyIntent } from "./canvas-hotkeys";
 import { CanvasDock, type ToolId } from "./components/CanvasDock";
@@ -308,6 +311,8 @@ const CanvasEditorModel = Schema.Struct({
   /** The running section-fit animations (./section-fit-animation.ts). */
   sectionFits: Schema.Array(SectionFitAnimationSchema),
   reducedMotion: Schema.Boolean,
+  /** Text-measure backend switches seen: the stage lays its text out again on each one. */
+  measureEpoch: Schema.Number,
   /** The in-memory canvas clipboard, as this editor last read or wrote it. */
   clipboard: Schema.NullOr(ClipboardSchema),
 });
@@ -345,6 +350,7 @@ export const CanvasEditorMessage = UiSchema.TaggedEnum({
   ChangedCameraOnly: {},
   ChangedNoteStyle: {},
   ChangedMotionPreference: { reduced: Schema.Boolean },
+  ChangedTextMeasure: { switches: Schema.Number },
   // Commands.
   CompletedWaitBeforeHidingHint: {},
   CompletedReadCanvasClipboard: { payload: Schema.NullOr(ClipboardSchema) },
@@ -963,6 +969,9 @@ const transition = (turn: Turn, message: Message): void =>
     ChangedMotionPreference: ({ reduced }) => {
       turn.set({ reducedMotion: reduced });
     },
+    ChangedTextMeasure: ({ switches }) => {
+      turn.set({ measureEpoch: switches });
+    },
     CompletedWaitBeforeHidingHint: () => {
       turn.set({ annotate: annotationHintExpired(turn.model.annotate) });
     },
@@ -1253,6 +1262,7 @@ const canvasEditorView = CanvasEditorDef.view((h, model) => {
         dropTargetId: overlay.dropTargetId,
         editable: !cameraOnly,
         editingTextObjectId: cameraOnly ? null : model.textEditing.objectTextEditId,
+        measureEpoch: model.measureEpoch,
         activeTool,
         connectorDragActive: !cameraOnly && !annotateActive && Boolean(overlay.connectorDrag),
         className: "h-full",
@@ -1442,8 +1452,8 @@ const canvasEditorView = CanvasEditorDef.view((h, model) => {
     );
 });
 
-/** The editor with nothing provided. It needs no domain Layer, so this is also `CanvasEditor`. */
-export const CanvasEditor = CanvasEditorDef.make({
+/** The editor with nothing provided, for a test that provides its own text-measure backend. */
+export const CanvasEditorNoDeps = CanvasEditorDef.make({
   init: ($) => {
     const style = styleOf($.props);
     const cameraOnly = $.props.cameraOnly ?? false;
@@ -1465,6 +1475,7 @@ export const CanvasEditor = CanvasEditorDef.make({
       pickedShapeEntry: null,
       sectionFits: [],
       reducedMotion: false,
+      measureEpoch: 0,
       clipboard: null,
     };
     return $.set(model).run(ReadCanvasClipboard.make()).emit(editorStateChanged(model));
@@ -1490,6 +1501,16 @@ export const CanvasEditor = CanvasEditorDef.make({
     HtmlSubscription.onMediaQuery("(prefers-reduced-motion: reduce)", (reduced) =>
       Message.ChangedMotionPreference({ reduced }),
     ),
+    // A text-measure backend switch (the bundled fonts arriving) lays the board's text out again.
+    Subscription.make(
+      "text-measure",
+      Stream.unwrap(Effect.map(TextMeasureBackend, (backend) => backend.switches)).pipe(
+        Stream.map((switches) => Message.ChangedTextMeasure({ switches })),
+      ),
+    ),
   ],
   view: canvasEditorView,
 });
+
+/** The editor, with the text-measure backend it follows. */
+export const CanvasEditor = CanvasEditorNoDeps.pipe(Component.provide(TextMeasureBackend.layer));

@@ -26,7 +26,7 @@ function bmpBits(ranges: readonly number[]): Uint32Array {
 }
 
 /** True when the face's cmap maps `cp`. */
-export function faceCovers(faceId: FaceId, cp: number): boolean {
+function faceCovers(faceId: FaceId, cp: number): boolean {
   const ranges = FACE_COVERAGE[faceId];
   if (cp <= 0xffff) return ((bmpBits(ranges)[cp >>> 5]! >>> (cp & 31)) & 1) === 1;
   let lo = 0;

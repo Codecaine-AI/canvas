@@ -44,7 +44,7 @@ function glyphPreview(glyph: CanvasIconGlyph) {
 
 const IconGlyphSchema = Schema.Literals(CANVAS_ICON_GLYPHS);
 
-export const IconGlyphPickerProps = Schema.Struct({
+const IconGlyphPickerProps = Schema.Struct({
   /** Row label: "Icon" for a section's header icon, "Glyph" for an icon object. */
   label: Schema.String,
   /** The current glyph; absent shows "None". */
@@ -53,7 +53,7 @@ export const IconGlyphPickerProps = Schema.Struct({
   allowNone: Schema.optionalKey(Schema.Boolean),
   style: CanvasStyleSchema,
 });
-export type IconGlyphPickerProps = typeof IconGlyphPickerProps.Type;
+type IconGlyphPickerProps = typeof IconGlyphPickerProps.Type;
 
 const IconGlyphPickerModel = Schema.Struct({
   open: Schema.Boolean,
@@ -61,14 +61,14 @@ const IconGlyphPickerModel = Schema.Struct({
   query: Schema.String,
 });
 
-export const IconGlyphPickerMessage = UiSchema.TaggedEnum({
+const IconGlyphPickerMessage = UiSchema.TaggedEnum({
   ClickedToggle: {},
   UpdatedQuery: { query: Schema.String },
   ClickedNone: {},
   ClickedGlyph: { glyph: IconGlyphSchema },
   PressedEscape: {},
 });
-export type IconGlyphPickerMessage = typeof IconGlyphPickerMessage.Type;
+type IconGlyphPickerMessage = typeof IconGlyphPickerMessage.Type;
 
 export const IconGlyphPickerEvents = UiSchema.TaggedEnum({
   Picked: { glyph: Schema.optional(IconGlyphSchema) },

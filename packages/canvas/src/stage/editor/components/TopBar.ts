@@ -36,7 +36,7 @@ const TopBarProps = Schema.Struct({
   hasTitleContent: Schema.optionalKey(Schema.Boolean),
   hasTopBarActions: Schema.optionalKey(Schema.Boolean),
 });
-export type TopBarProps = typeof TopBarProps.Type;
+type TopBarProps = typeof TopBarProps.Type;
 
 const TopBarModel = Schema.Struct({
   editing: Schema.Boolean,

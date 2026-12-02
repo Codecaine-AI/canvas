@@ -1,19 +1,17 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
-import { InteractiveCanvasViewer } from "../viewer/InteractiveCanvasViewer";
-import { renderFigjam } from "../../theme/__tests__/figjam";
+import { CanvasViewer } from "../viewer/CanvasViewer";
+import { mountView, unmountViews } from "./canvas-stage-test-utils";
+import { mountFigjamViewer } from "../../theme/__tests__/figjam";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(unmountViews);
 
 /**
  * jsdom/happy-dom performs no real layout, so getBoundingClientRect() on the
  * measured `.interactive-canvas-shell` element returns all-zero by default —
- * same mock pattern as b1-shapes-render.test.tsx / w2-render-smoke.test.tsx.
+ * same mock pattern as b1-shapes-render.test.ts / w2-render-smoke.test.ts.
  */
-function withMeasuredShell<T>(width: number, height: number, run: () => T): T {
+async function withMeasuredShell(width: number, height: number, run: () => Promise<void>): Promise<void> {
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
     if ((this as HTMLElement).classList.contains("interactive-canvas-shell")) {
@@ -32,7 +30,7 @@ function withMeasuredShell<T>(width: number, height: number, run: () => T): T {
     return originalRect.call(this);
   };
   try {
-    return run();
+    await run();
   } finally {
     HTMLElement.prototype.getBoundingClientRect = originalRect;
   }
@@ -85,8 +83,8 @@ function expectGlyphFillAndInk(svg: Element | null, fill: string, stroke: string
 
 describe("Wave C render smoke: the `icon` object type", () => {
   it("renders IconShapeBody for each sampled glyph (model/memory/server)", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={iconDocument(ICON_OBJECTS)} />);
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { document: iconDocument(ICON_OBJECTS) });
       for (const object of ICON_OBJECTS) {
         const node = container.querySelector(`[data-canvas-object-id="${object.id}"]`);
         expect(node).toBeTruthy();
@@ -100,8 +98,8 @@ describe("Wave C render smoke: the `icon` object type", () => {
   });
 
   it("renders the label BELOW the glyph", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = render(<InteractiveCanvasViewer document={iconDocument(ICON_OBJECTS)} />);
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountView(CanvasViewer, { document: iconDocument(ICON_OBJECTS) });
       const node = container.querySelector('[data-canvas-object-id="icon-model"]');
       const label = node?.querySelector(".interactive-canvas-label-below-icon");
       expect(label?.textContent).toBe("icon-model label");
@@ -112,8 +110,8 @@ describe("Wave C render smoke: the `icon` object type", () => {
   });
 
   it("renders the default (gray) pick as glyph-interior fill + saturated stroke (P1/D13 — no fixed colors)", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
-      const { container } = renderFigjam(<InteractiveCanvasViewer document={iconDocument(ICON_OBJECTS)} />);
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
+      const { container } = await mountFigjamViewer({ document: iconDocument(ICON_OBJECTS) });
       const svg = container.querySelector('[data-canvas-object-id="icon-model"] [data-canvas-icon-glyph="model"]');
       // gray shape cells: ink #757575 strokes the glyph, fill #E6E6E6 paints glyph interiors.
       expectGlyphFillAndInk(svg, "#E6E6E6", "#757575");
@@ -121,7 +119,7 @@ describe("Wave C render smoke: the `icon` object type", () => {
   });
 
   it("renders every pick as glyph-interior fill + ink stroke", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       const softObject: InteractiveCanvasObject = {
         ...iconObject("icon-blue", "guardrail", 0),
         color: "blue",
@@ -130,9 +128,7 @@ describe("Wave C render smoke: the `icon` object type", () => {
         ...iconObject("icon-bold", "config", 1),
         color: "red",
       };
-      const { container } = renderFigjam(
-        <InteractiveCanvasViewer document={iconDocument([softObject, boldObject])} />,
-      );
+      const { container } = await mountFigjamViewer({ document: iconDocument([softObject, boldObject]) });
       const softSvg = container.querySelector('[data-canvas-object-id="icon-blue"] [data-canvas-icon-glyph="guardrail"]');
       expectGlyphFillAndInk(softSvg, "#CDDFFF", "#1A5CDF");
       const boldSvg = container.querySelector('[data-canvas-object-id="icon-bold"] [data-canvas-icon-glyph="config"]');
@@ -141,12 +137,10 @@ describe("Wave C render smoke: the `icon` object type", () => {
   });
 
   it("skips the fill layer for all-open line-art icons", () => {
-    withMeasuredShell(SCREEN.width, SCREEN.height, () => {
+    return withMeasuredShell(SCREEN.width, SCREEN.height, async () => {
       const lineArtObject = iconObject("icon-tool", "tool", 0);
       const closedObject = iconObject("icon-model-closed", "model", 1);
-      const { container } = renderFigjam(
-        <InteractiveCanvasViewer document={iconDocument([lineArtObject, closedObject])} />,
-      );
+      const { container } = await mountFigjamViewer({ document: iconDocument([lineArtObject, closedObject]) });
 
       const lineArtSvg = container.querySelector('[data-canvas-object-id="icon-tool"] [data-canvas-icon-glyph="tool"]');
       expect(lineArtSvg).toBeTruthy();

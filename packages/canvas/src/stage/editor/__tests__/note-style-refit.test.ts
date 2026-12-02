@@ -1,15 +1,14 @@
 /**
  * A sticky text style change refits the board's card notes in one undo step
- * (InteractiveCanvasEditor, objects/sticky/note-fit.ts).
+ * (CanvasEditor, objects/sticky/note-fit.ts).
  */
-import { afterEach, describe, expect, it, mock } from "bun:test";
-import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "bun:test";
 import type { InteractiveCanvasDocument } from "../../../state/schema";
 import { noteNeededHeight } from "../../../objects/sticky/note-fit";
 import { canvasThemePreset } from "../../../theme/canvas-style";
-import { InteractiveCanvasEditor } from "../InteractiveCanvasEditor";
+import { changedDocuments, keyDown, mountEditor, unmountEditors } from "./editor-mount";
 
-afterEach(() => cleanup());
+afterEach(unmountEditors);
 
 const board: InteractiveCanvasDocument = {
   schemaVersion: 1,
@@ -31,22 +30,19 @@ const board: InteractiveCanvasDocument = {
 const SMALL = { theme: "schematic-light", stickyFontSizePx: 16, stickyLineHeightPx: 24 } as const;
 const LARGE = { theme: "schematic-light", stickyFontSizePx: 32, stickyLineHeightPx: 48 } as const;
 
-describe("InteractiveCanvasEditor · sticky text style change", () => {
-  it("refits every card note to the new text size, and one undo restores it", () => {
-    const onDocumentChange = mock((_document: InteractiveCanvasDocument) => {});
-    const view = render(<InteractiveCanvasEditor document={board} canvasStyle={SMALL} onDocumentChange={onDocumentChange} />);
+describe("CanvasEditor · sticky text style change", () => {
+  it("refits every card note to the new text size, and one undo restores it", async () => {
+    const { events, setProps } = await mountEditor({ document: board, canvasStyle: SMALL });
     // Opening the board does not refit it.
-    expect(onDocumentChange).not.toHaveBeenCalled();
+    expect(changedDocuments(events)).toEqual([]);
 
-    view.rerender(<InteractiveCanvasEditor document={board} canvasStyle={LARGE} onDocumentChange={onDocumentChange} />);
-    const refit = onDocumentChange.mock.calls.at(-1)![0].objects[0]!;
+    await setProps({ document: board, canvasStyle: LARGE });
+    const refit = changedDocuments(events).at(-1)!.objects[0]!;
     const needed = noteNeededHeight(refit, { ...canvasThemePreset("schematic-light"), ...LARGE })!;
     expect(needed).toBeGreaterThan(100);
     expect(refit.geometry).toEqual({ x: 80, y: 80, width: 240, height: needed });
 
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));
-    });
-    expect(onDocumentChange.mock.calls.at(-1)![0].objects[0]!.geometry.height).toBe(100);
+    await keyDown({ key: "z", metaKey: true });
+    expect(changedDocuments(events).at(-1)!.objects[0]!.geometry.height).toBe(100);
   });
 });

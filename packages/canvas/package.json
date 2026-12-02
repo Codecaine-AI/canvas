@@ -45,12 +45,10 @@
     "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
-    "@happy-dom/global-registrator": "^20.9.0",
     "@testing-library/dom": "^10.4.1",
     "@types/bun": "latest",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "happy-dom": "^20.9.0",
     "playwright": "^1.58",
     "typescript": "7.0.2",
     "typescript-compiler-api": "npm:typescript@5.9.3"

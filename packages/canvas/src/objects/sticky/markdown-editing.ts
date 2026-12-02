@@ -18,11 +18,11 @@
 
 import { CANVAS_MONO_FONT_STACK } from "../../theme/fonts";
 
-export type StickyMarkdownLineKind = "text" | "heading" | "bullet";
-export type StickyMarkdownInlineKind = "text" | "strong" | "code";
-export type StickyMarkdownLeafRole = "text" | "marker" | "placeholder";
-export type StickyMarkdownLeafStyle = "plain" | "strong" | "code";
-export type StickyMarkdownMarkerKind =
+type StickyMarkdownLineKind = "text" | "heading" | "bullet";
+type StickyMarkdownInlineKind = "text" | "strong" | "code";
+type StickyMarkdownLeafRole = "text" | "marker" | "placeholder";
+type StickyMarkdownLeafStyle = "plain" | "strong" | "code";
+type StickyMarkdownMarkerKind =
   | "indent-prefix"
   | "heading-prefix"
   | "bullet-prefix"
@@ -40,12 +40,12 @@ export interface StickyMarkdownLeaf {
   markerKind?: StickyMarkdownMarkerKind;
 }
 
-export interface StickyMarkdownTextToken {
+interface StickyMarkdownTextToken {
   kind: "text";
   leaf: StickyMarkdownLeaf;
 }
 
-export interface StickyMarkdownMarkedToken {
+interface StickyMarkdownMarkedToken {
   kind: "strong" | "code";
   sourceStart: number;
   sourceEnd: number;
@@ -465,7 +465,7 @@ export function stickyMarkdownDomPositionToSourceOffset(
 }
 
 /** Returns the source line that owns a textarea-style offset. */
-export function stickyMarkdownLineIndexAtOffset(
+function stickyMarkdownLineIndexAtOffset(
   document: StickyMarkdownDocument,
   sourceOffset: number,
 ): number {

@@ -29,7 +29,7 @@ export interface SessionView {
 }
 
 /** Rasters retained per session. Older entries drop off the front. */
-export const VIEW_LOG_LIMIT = 8;
+const VIEW_LOG_LIMIT = 8;
 
 /**
  * Record one raster. Tolerates a session built before the log existed (the
@@ -58,7 +58,7 @@ export function recordSessionView(
 }
 
 /** The `count` most recently captured views, newest first. */
-export function newestSessionViews(
+function newestSessionViews(
   session: LayoutSession,
   count: number,
 ): SessionView[] {
