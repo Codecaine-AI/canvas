@@ -29,6 +29,7 @@
     "packages/canvas-mcp/src/**/*",
     "packages/eval-suite/runner/src/**/*",
     "packages/eval-suite/runner/scripts/**/*",
+    "tools/lib/*.ts",
     "tools/dev-icons/*.ts",
     "tools/nucleo-icons/*.ts",
     "tools/migrate-canvas-docs/*.ts",

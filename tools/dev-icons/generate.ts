@@ -43,6 +43,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { BunRuntime } from "@effect/platform-bun";
+import { Cause, Console, Data, Effect } from "effect";
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -681,14 +683,21 @@ function emitBrandColors(entries: readonly GlyphEntry[]): string {
 
 export type DevIconModules = { tabler: string; brands: string };
 
+/** Every problem of one run, listed together. */
+export class DevIconErrors extends Data.TaggedError("DevIconErrors")<{ readonly errors: readonly string[] }> {
+  override get message(): string {
+    return `dev icons: ${this.errors.length} error(s):\n  - ${this.errors.join("\n  - ")}`;
+  }
+}
+
 /**
  * Render both generated modules from the manifest + vendored SVGs. Pure apart
- * from reading files: throws one Error listing every validation problem.
+ * from reading files: fails with one DevIconErrors listing every validation problem.
  */
-export function renderDevIconModules(): DevIconModules {
+export function renderDevIconModules(): Effect.Effect<DevIconModules, DevIconErrors> {
   const errors: string[] = [];
   const manifest = loadManifest(errors);
-  if (!manifest) throw new Error(`dev icons: ${errors.length} error(s):\n  - ${errors.join("\n  - ")}`);
+  if (!manifest) return Effect.fail(new DevIconErrors({ errors }));
 
   const build = (key: PackageKey, toBlock: typeof tablerGlyph): GlyphBlock[] => {
     const blocks: GlyphBlock[] = [];
@@ -712,11 +721,11 @@ export function renderDevIconModules(): DevIconModules {
   };
   const tablerBlocks = build("tabler", tablerGlyph);
   const brandBlocks = build("simple-icons", brandGlyph);
-  if (errors.length > 0) throw new Error(`dev icons: ${errors.length} error(s):\n  - ${errors.join("\n  - ")}`);
+  if (errors.length > 0) return Effect.fail(new DevIconErrors({ errors }));
 
   const tabler = manifest.packages.tabler;
   const brands = manifest.packages["simple-icons"];
-  return {
+  return Effect.succeed({
     tabler: emitModule(
       "TABLER_ICON_GLYPH_ELEMENTS",
       [
@@ -736,7 +745,7 @@ export function renderDevIconModules(): DevIconModules {
       "Brand logo geometry per `brand-*` glyph id, fill paint: the Simple Icons logo (24-unit grid, one color), or a full-color brand-art mark whose shapes keep their own `fill`. `viewBox` sets every mark in one optical box.",
       brandBlocks,
     ) + emitBrandColors(manifest.brands),
-  };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -758,56 +767,57 @@ function tarballUrl(pin: PackagePin): string {
 /** One verified package's vendored files, held in memory until every package verifies. */
 type StagedPackage = { key: PackageKey; files: Map<string, Buffer> };
 
-// TODO(port:A-FN): stagePackage: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Download one pinned tarball, verify its sha512, and extract the license
  * file plus every SVG the manifest names. Records problems and returns null
  * on any failure — nothing is written to vendor/ here.
  */
-async function stagePackage(manifest: Manifest, key: PackageKey, errors: string[]): Promise<StagedPackage | null> {
+const stagePackage = Effect.fn("stagePackage")(function* (manifest: Manifest, key: PackageKey, errors: string[]) {
   const pin = manifest.packages[key];
   const url = tarballUrl(pin);
-  let tgz: Buffer;
-  try {
+  const fetched = yield* Effect.tryPromise(async () => {
     const response = await fetch(url);
-    if (!response.ok) {
-      errors.push(`${key}: GET ${url} → HTTP ${response.status}`);
-      return null;
-    }
-    tgz = Buffer.from(await response.arrayBuffer());
-  } catch (e) {
-    errors.push(`${key}: GET ${url} failed: ${(e as Error).message}`);
+    return response.ok ? Buffer.from(await response.arrayBuffer()) : response.status;
+  }).pipe(Effect.result);
+  if (fetched._tag === "Failure") {
+    const cause = fetched.failure.cause;
+    errors.push(`${key}: GET ${url} failed: ${cause instanceof Error ? cause.message : String(cause)}`);
     return null;
   }
+  if (typeof fetched.success === "number") {
+    errors.push(`${key}: GET ${url} → HTTP ${fetched.success}`);
+    return null;
+  }
+  const tgz = fetched.success;
   const integrity = `sha512-${createHash("sha512").update(tgz).digest("base64")}`;
   if (integrity !== pin.integrity) {
     errors.push(`${key}: ${pin.npm}@${pin.version} tarball integrity ${integrity} does not match the pinned ${pin.integrity}`);
     return null;
   }
-  const work = mkdtempSync(join(tmpdir(), "dev-icons-"));
-  try {
-    const tgzPath = join(work, "package.tgz");
-    writeFileSync(tgzPath, tgz);
-    // Distinct members only: GNU tar rejects a member named twice.
-    const vendored = [pin.licenseFile, ...distinctSources(entriesFor(manifest, key)).map((source) => `${pin.iconDir}/${source}.svg`)];
-    const members = key === "simple-icons" ? [...vendored, SIMPLE_ICONS_DATA] : vendored;
-    const tar = Bun.spawnSync(["tar", "-xzf", tgzPath, "-C", work, ...members.map((member) => `package/${member}`)]);
-    if (tar.exitCode !== 0) {
-      errors.push(`${key}: extracting from ${pin.npm}@${pin.version} failed (a source name may not exist in this version):\n${tar.stderr.toString().trim()}`);
-      return null;
-    }
-    if (key === "simple-icons") {
-      checkBrandMetadata(manifest, JSON.parse(readFileSync(join(work, "package", SIMPLE_ICONS_DATA), "utf8")), errors);
-    }
-    const files = new Map<string, Buffer>();
-    for (const member of vendored) {
-      files.set(member.split("/").pop()!, readFileSync(join(work, "package", member)));
-    }
-    return { key, files };
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+  const work = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(tmpdir(), "dev-icons-"))),
+    (dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
+  );
+  const tgzPath = join(work, "package.tgz");
+  writeFileSync(tgzPath, tgz);
+  // Distinct members only: GNU tar rejects a member named twice.
+  const vendored = [pin.licenseFile, ...distinctSources(entriesFor(manifest, key)).map((source) => `${pin.iconDir}/${source}.svg`)];
+  const members = key === "simple-icons" ? [...vendored, SIMPLE_ICONS_DATA] : vendored;
+  const tar = Bun.spawnSync(["tar", "-xzf", tgzPath, "-C", work, ...members.map((member) => `package/${member}`)]);
+  if (tar.exitCode !== 0) {
+    errors.push(`${key}: extracting from ${pin.npm}@${pin.version} failed (a source name may not exist in this version):\n${tar.stderr.toString().trim()}`);
+    return null;
   }
-}
+  if (key === "simple-icons") {
+    checkBrandMetadata(manifest, JSON.parse(readFileSync(join(work, "package", SIMPLE_ICONS_DATA), "utf8")), errors);
+  }
+  const files = new Map<string, Buffer>();
+  for (const member of vendored) {
+    files.set(member.split("/").pop()!, readFileSync(join(work, "package", member)));
+  }
+  const staged: StagedPackage = { key, files };
+  return staged;
+}, Effect.scoped);
 
 /**
  * Each brand entry's `license` must match the per-logo license Simple Icons
@@ -883,15 +893,14 @@ function versionsNote(manifest: Manifest): string {
 // Main
 // ---------------------------------------------------------------------------
 
-// TODO(port:A-FN): main: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function main(): Promise<void> {
+const main = Effect.gen(function* () {
   const errors: string[] = [];
   if (process.argv.includes("--vendor")) {
     const manifest = loadManifest(errors);
     if (manifest) {
       const staged: StagedPackage[] = [];
       for (const key of PACKAGE_KEYS) {
-        const pkg = await stagePackage(manifest, key, errors);
+        const pkg = yield* stagePackage(manifest, key, errors);
         if (pkg) staged.push(pkg);
       }
       // All or nothing: vendor/ only changes once every package verified.
@@ -900,24 +909,25 @@ async function main(): Promise<void> {
         writeIfChanged(VERSIONS_PATH, versionsNote(manifest));
       }
     }
-    if (errors.length > 0) {
-      console.error(`dev icons: ${errors.length} error(s):\n  - ${errors.join("\n  - ")}`);
-      process.exit(1);
-    }
-    console.log(`dev icons: vendored pinned sources → ${VENDOR_DIR}`);
+    if (errors.length > 0) return yield* new DevIconErrors({ errors });
+    yield* Console.log(`dev icons: vendored pinned sources → ${VENDOR_DIR}`);
   }
 
-  let modules: DevIconModules;
-  try {
-    modules = renderDevIconModules();
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(1);
-  }
+  const modules = yield* renderDevIconModules();
   for (const [path, text] of [[TABLER_OUT_PATH, modules.tabler], [BRANDS_OUT_PATH, modules.brands]] as const) {
     const changed = writeIfChanged(path, text);
-    console.log(`dev icons: ${changed ? "wrote" : "unchanged"} ${path}`);
+    yield* Console.log(`dev icons: ${changed ? "wrote" : "unchanged"} ${path}`);
   }
-}
+});
 
-if (import.meta.main) await main();
+// The one runner: a failure prints its message on stderr and exits 1.
+if (import.meta.main) {
+  main.pipe(
+    Effect.tapCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+      const error = Cause.squash(cause);
+      return Console.error(error instanceof Error ? error.message : String(error));
+    }),
+    BunRuntime.runMain({ disableErrorReporting: true }),
+  );
+}

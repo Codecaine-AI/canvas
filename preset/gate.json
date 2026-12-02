@@ -10,7 +10,8 @@
     "packages/eval-suite/docs-eval",
     "action-log-preload.ts",
     "happydom.ts",
-    "text-measure-preload.ts"
+    "text-measure-preload.ts",
+    "tools/lib/invariant.ts"
   ],
   "reason": {
     "packages/canvas": "batch 1.7, another lane",
@@ -22,6 +23,7 @@
     "packages/eval-suite/docs-eval": "Dated eval notes. Its one prototype script imports absolute paths of an old checkout and does not run.",
     "action-log-preload.ts": "A bun test preload (bunfig.toml): test setup, like the test files the gate leaves out.",
     "happydom.ts": "A bun test preload (bunfig.toml): test setup, like the test files the gate leaves out.",
-    "text-measure-preload.ts": "A bun test preload (bunfig.toml): test setup, like the test files the gate leaves out."
+    "text-measure-preload.ts": "A bun test preload (bunfig.toml): test setup, like the test files the gate leaves out.",
+    "tools/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3)."
   }
 }

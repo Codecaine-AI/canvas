@@ -39,6 +39,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { resolve } from "node:path";
+import { BunRuntime } from "@effect/platform-bun";
+import { Config, Data, Effect, Option } from "effect";
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -86,17 +88,14 @@ function libraryFromArgv(): string | null {
  * contains the requested source is used. The vendored copy is always the last
  * resort so CI / library-less machines still regenerate.
  */
-function libraryRoots(): string[] {
+function libraryRoots(fromEnv: string | undefined): string[] {
   const roots: string[] = [];
   const fromArgv = libraryFromArgv();
   if (fromArgv) roots.push(resolve(fromArgv));
-  const fromEnv = process.env.NUCLEO_LIBRARY_DIR;
   if (fromEnv) roots.push(resolve(fromEnv));
   roots.push(DEFAULT_LIBRARY_DIR);
   return roots;
 }
-
-const LIBRARY_ROOTS = libraryRoots();
 
 /** source path (nucleo_ui/outline/.../18px_check.svg) → vendored basename. */
 function vendorName(source: string): string {
@@ -623,10 +622,10 @@ const vendoredThisRun = new Set<string>();
  * library roots (copying byte-verbatim into the vendored dir) and falling back
  * to the vendored copy. Records an error and returns null if unresolvable.
  */
-function loadSourceText(source: string): string | null {
+function loadSourceText(source: string, libraryRoots: readonly string[]): string | null {
   const vendorPath = resolve(VENDOR_DIR, vendorName(source));
 
-  for (const root of LIBRARY_ROOTS) {
+  for (const root of libraryRoots) {
     const abs = resolve(root, source);
     if (existsSync(abs)) {
       const bytes = readFileSync(abs);
@@ -646,15 +645,15 @@ function loadSourceText(source: string): string | null {
   }
 
   fail(
-    `${source}: source not found in the Nucleo library (checked ${LIBRARY_ROOTS.join(
+    `${source}: source not found in the Nucleo library (checked ${libraryRoots.join(
       ", ",
     )}) nor in the vendored copy at ${vendorPath}`,
   );
   return null;
 }
 
-function loadSource(source: string): ParsedSvg | null {
-  const text = loadSourceText(source);
+function loadSource(source: string, libraryRoots: readonly string[]): ParsedSvg | null {
+  const text = loadSourceText(source, libraryRoots);
   if (text === null) return null;
   return parseSvg(source, text);
 }
@@ -706,11 +705,10 @@ function loadManifest(): Manifest | null {
   }
 }
 
-function main(): void {
+function main(libraryRoots: readonly string[]): boolean {
   const manifest = loadManifest();
   if (manifest === null) {
-    report(0, 0, 0);
-    return;
+    return report(0, 0, 0);
   }
   const trim = manifest.trim ?? [];
   const glyphs = manifest.glyphs ?? [];
@@ -751,7 +749,7 @@ function main(): void {
   // { exportName, fileBase } for the barrel, in export order.
   const modules: { exportName: string; fileBase: string; text: string }[] = [];
   for (const entry of trimSorted) {
-    const svg = loadSource(entry.source!);
+    const svg = loadSource(entry.source!, libraryRoots);
     if (svg === null) continue;
     const text = emitTsxModule(entry.export, svg, entry.source!);
     if (text !== null) {
@@ -765,7 +763,7 @@ function main(): void {
     .filter((e) => typeof e.source === "string")
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const entry of glyphsSorted) {
-    const svg = loadSource(entry.source);
+    const svg = loadSource(entry.source, libraryRoots);
     if (svg === null) continue;
     const context = `${entry.source} (glyph "${entry.id}")`;
     const converted: GlyphElementOut[] = [];
@@ -790,8 +788,7 @@ function main(): void {
   }
 
   if (errors.length > 0) {
-    report(0, 0, 0);
-    return;
+    return report(0, 0, 0);
   }
 
   // --- Write outputs --------------------------------------------------------
@@ -833,18 +830,28 @@ function main(): void {
 
   pruneVendored();
 
-  report(modules.length, glyphBlocks.length, vendoredThisRun.size);
+  return report(modules.length, glyphBlocks.length, vendoredThisRun.size);
 }
 
-function report(componentCount: number, glyphCount: number, vendoredCount: number): void {
+/** Print the run's errors, or its summary. True when the run had no error. */
+function report(componentCount: number, glyphCount: number, vendoredCount: number): boolean {
   if (errors.length > 0) {
     console.error(`nucleo icons: ${errors.length} error(s):`);
     for (const e of errors) console.error(`  - ${e}`);
-    process.exit(1);
+    return false;
   }
   console.log(`nucleo icons: wrote ${componentCount} trim component module(s) → ${NUCLEO_DIR}`);
   console.log(`nucleo icons: wrote ${glyphCount} glyph entr(ies) → ${GLYPH_OUT_PATH}`);
   console.log(`nucleo icons: vendored ${vendoredCount} distinct source SVG(s) → ${VENDOR_DIR}`);
+  return true;
 }
 
-main();
+/** The run printed its errors. The runner exits 1. */
+class NucleoIconsFailed extends Data.TaggedError("NucleoIconsFailed")<{ readonly errors: number }> {}
+
+// The one runner: NUCLEO_LIBRARY_DIR from Config, the generator, exit 1 when it reported errors.
+Effect.gen(function* () {
+  const fromEnv = yield* Config.option(Config.String("NUCLEO_LIBRARY_DIR"));
+  const ok = main(libraryRoots(Option.getOrUndefined(fromEnv)));
+  if (!ok) return yield* new NucleoIconsFailed({ errors: errors.length });
+}).pipe(BunRuntime.runMain({ disableErrorReporting: true }));
