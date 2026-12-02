@@ -37,6 +37,8 @@ import {
 import { renderSceneToSvg } from "./static-svg";
 import { normalizeCanvasStyle, type CanvasStyle } from "../theme/canvas-style";
 import type { RenderedSvg } from "./types";
+import { Data, Effect } from "effect";
+import { runSyncFacade } from "../lib/facade";
 
 /** A rendered named view: the SVG plus the world-space camera it framed. */
 export interface RenderedView extends RenderedSvg {
@@ -47,7 +49,7 @@ export interface RenderViewOptions {
   /** Output width in px; height derives from the camera's aspect ratio. */
   width: number;
   /** Workspace canvas style (see RenderStaticSvgOptions.canvasStyle). */
-  canvasStyle?: Partial<CanvasStyle>;
+  canvasStyle?: Partial<CanvasStyle> | undefined;
 }
 
 /** World padding framing a view's painted content. */
@@ -174,19 +176,47 @@ export function renderBoardView(
  * partial edge must aim at its true endpoint). Off-camera endpoints render
  * without rasterizer-unsafe features (see the renderer's viewBox gating).
  *
- * Throws for an id that is not a section on this document.
+ * Fails with `SectionNotFoundError` for an id that is not a section on this document.
  */
+export function renderSectionViewEffect(
+  document: InteractiveCanvasDocument,
+  sectionId: string,
+  opts: RenderViewOptions,
+): Effect.Effect<RenderedView, SectionNotFoundError> {
+  return Effect.suspend(() => {
+    const section = document.objects.find(
+      (object) => object.id === sectionId && object.type === "section",
+    );
+    return section
+      ? Effect.sync(() => renderFoundSection(document, section, opts))
+      : Effect.fail(new SectionNotFoundError({
+        sectionId,
+        message: `renderSectionView: "${sectionId}" is not a section on this document`,
+      }));
+  });
+}
+
+/** A section view was asked for an id that is not a section on the document. */
+export class SectionNotFoundError extends Data.TaggedError("SectionNotFoundError")<{
+  readonly sectionId: string;
+  readonly message: string;
+}> {}
+
+/** Sync facade of `renderSectionViewEffect`: throws the `SectionNotFoundError` (same message as before). */
 export function renderSectionView(
   document: InteractiveCanvasDocument,
   sectionId: string,
   opts: RenderViewOptions,
 ): RenderedView {
-  const section = document.objects.find(
-    (object) => object.id === sectionId && object.type === "section",
-  );
-  if (!section) {
-    throw new Error(`renderSectionView: "${sectionId}" is not a section on this document`);
-  }
+  return runSyncFacade(renderSectionViewEffect(document, sectionId, opts));
+}
+
+function renderFoundSection(
+  document: InteractiveCanvasDocument,
+  section: InteractiveCanvasObject,
+  opts: RenderViewOptions,
+): RenderedView {
+  const sectionId = section.id;
 
   const canvasStyle = normalizeCanvasStyle(opts.canvasStyle);
   const descendantIds = sectionDescendantIds(document, sectionId);

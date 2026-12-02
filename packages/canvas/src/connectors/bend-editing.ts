@@ -4,12 +4,19 @@
  * Connector bend-editing helpers expose segment handles, drag translation,
  * waypoint commits, and polyline simplification.
  */
+import { invariant } from "../lib/invariant";
 import type { CanvasPoint } from "../state/geometry";
 
 export const BEND_SIMPLIFY_TOLERANCE_PX = 4;
 export const BEND_SNAP_TOLERANCE_SCREEN_PX = 8;
 
 const AXIS_EPSILON = 0.01;
+
+function pointAt(points: ReadonlyArray<CanvasPoint>, index: number): CanvasPoint {
+  const point = points[index];
+  invariant(point !== undefined, "bend-editing: point index out of range");
+  return point;
+}
 
 export type BendSegmentAxis = "horizontal" | "vertical";
 
@@ -58,6 +65,7 @@ export function connectorBendSegments(
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index];
     const end = points[index + 1];
+    if (start === undefined || end === undefined) continue;
     const axis = segmentAxis(start, end);
     if (!axis) continue;
     const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
@@ -106,7 +114,7 @@ function dragTranslatedSegment(
   const lastIndex = points.length - 1;
 
   if (lastIndex === 1) {
-    return dragDirectSegment(points[0], points[1], axis, offset);
+    return dragDirectSegment(pointAt(points, 0), pointAt(points, 1), axis, offset);
   }
 
   if (segmentIndex === 0) {
@@ -117,17 +125,17 @@ function dragTranslatedSegment(
     return dragEndStub(points, axis, offset);
   }
 
-  const movedStart = offsetPoint(points[segmentIndex], axis, offset);
-  const movedEnd = offsetPoint(points[segmentIndex + 1], axis, offset);
+  const movedStart = offsetPoint(pointAt(points, segmentIndex), axis, offset);
+  const movedEnd = offsetPoint(pointAt(points, segmentIndex + 1), axis, offset);
   const previousIsCollinear = segmentAxis(points[segmentIndex - 1], points[segmentIndex]) === axis;
   const nextIsCollinear = segmentAxis(points[segmentIndex + 1], points[segmentIndex + 2]) === axis;
 
   return [
     ...clonePoints(points.slice(0, segmentIndex)),
-    ...(previousIsCollinear ? [clonePoint(points[segmentIndex])] : []),
+    ...(previousIsCollinear ? [clonePoint(pointAt(points, segmentIndex))] : []),
     movedStart,
     movedEnd,
-    ...(nextIsCollinear ? [clonePoint(points[segmentIndex + 1])] : []),
+    ...(nextIsCollinear ? [clonePoint(pointAt(points, segmentIndex + 1))] : []),
     ...clonePoints(points.slice(segmentIndex + 2)),
   ];
 }
@@ -145,6 +153,7 @@ export function simplifyOrthogonalPolyline(
     for (let index = 0; index < simplified.length; index += 1) {
       const previous = next[next.length - 1];
       const current = simplified[index];
+      if (current === undefined) continue;
       const following = simplified[index + 1];
 
       if (previous && distance(previous, current) <= tolerance) {
@@ -197,7 +206,7 @@ export function polylinesAlmostEqual(
   tolerance = AXIS_EPSILON,
 ): boolean {
   if (a.length !== b.length) return false;
-  return a.every((point, index) => distance(point, b[index]) <= tolerance);
+  return a.every((point, index) => distance(point, pointAt(b, index)) <= tolerance);
 }
 
 function dragDirectSegment(
@@ -219,15 +228,15 @@ function dragStartStub(
   axis: BendSegmentAxis,
   offset: number,
 ): CanvasPoint[] {
-  const start = clonePoint(points[0]);
-  const movedEnd = offsetPoint(points[1], axis, offset);
+  const start = clonePoint(pointAt(points, 0));
+  const movedEnd = offsetPoint(pointAt(points, 1), axis, offset);
   const nextIsCollinear = segmentAxis(points[1], points[2]) === axis;
   if (axis === "horizontal") {
     return [
       start,
       { x: start.x, y: movedEnd.y },
       movedEnd,
-      ...(nextIsCollinear ? [clonePoint(points[1])] : []),
+      ...(nextIsCollinear ? [clonePoint(pointAt(points, 1))] : []),
       ...clonePoints(points.slice(2)),
     ];
   }
@@ -235,7 +244,7 @@ function dragStartStub(
     start,
     { x: movedEnd.x, y: start.y },
     movedEnd,
-    ...(nextIsCollinear ? [clonePoint(points[1])] : []),
+    ...(nextIsCollinear ? [clonePoint(pointAt(points, 1))] : []),
     ...clonePoints(points.slice(2)),
   ];
 }
@@ -245,14 +254,14 @@ function dragEndStub(
   axis: BendSegmentAxis,
   offset: number,
 ): CanvasPoint[] {
-  const last = clonePoint(points[points.length - 1]);
+  const last = clonePoint(pointAt(points, points.length - 1));
   const movedStartIndex = points.length - 2;
-  const movedStart = offsetPoint(points[movedStartIndex], axis, offset);
+  const movedStart = offsetPoint(pointAt(points, movedStartIndex), axis, offset);
   const previousIsCollinear = segmentAxis(points[movedStartIndex - 1], points[movedStartIndex]) === axis;
   if (axis === "horizontal") {
     return [
       ...clonePoints(points.slice(0, -2)),
-      ...(previousIsCollinear ? [clonePoint(points[movedStartIndex])] : []),
+      ...(previousIsCollinear ? [clonePoint(pointAt(points, movedStartIndex))] : []),
       movedStart,
       { x: last.x, y: movedStart.y },
       last,
@@ -260,7 +269,7 @@ function dragEndStub(
   }
   return [
     ...clonePoints(points.slice(0, -2)),
-    ...(previousIsCollinear ? [clonePoint(points[movedStartIndex])] : []),
+    ...(previousIsCollinear ? [clonePoint(pointAt(points, movedStartIndex))] : []),
     movedStart,
     { x: movedStart.x, y: last.y },
     last,
@@ -317,7 +326,7 @@ function snapDraggedSegment(
     straightAxisPosition !== null &&
     Math.abs(currentAxisPosition - straightAxisPosition) <= tolerance
   ) {
-    return [clonePoint(points[0]), clonePoint(points[points.length - 1])];
+    return [clonePoint(pointAt(points, 0)), clonePoint(pointAt(points, points.length - 1))];
   }
 
   return null;
@@ -344,8 +353,8 @@ function segmentAxisPosition(
   segmentIndex: number,
   axis: BendSegmentAxis,
 ): number {
-  const start = points[segmentIndex];
-  const end = points[segmentIndex + 1];
+  const start = pointAt(points, segmentIndex);
+  const end = pointAt(points, segmentIndex + 1);
   return axis === "horizontal"
     ? (start.y + end.y) / 2
     : (start.x + end.x) / 2;
@@ -356,8 +365,8 @@ function endpointStraightAxisPosition(
   axis: BendSegmentAxis,
   tolerance: number,
 ): number | null {
-  const start = points[0];
-  const end = points[points.length - 1];
+  const start = pointAt(points, 0);
+  const end = pointAt(points, points.length - 1);
   const startPosition = axis === "horizontal" ? start.y : start.x;
   const endPosition = axis === "horizontal" ? end.y : end.x;
   if (Math.abs(startPosition - endPosition) > tolerance) return null;
@@ -411,7 +420,7 @@ function collapseShortSegments(points: CanvasPoint[], tolerance: number): Canvas
   let index = 0;
   while (index < result.length - 1) {
     if (result.length <= 2) break;
-    if (distance(result[index], result[index + 1]) <= tolerance) {
+    if (distance(pointAt(result, index), pointAt(result, index + 1)) <= tolerance) {
       const removeIndex = index === result.length - 2 ? index : index + 1;
       removePointAndSnapJoin(result, removeIndex, tolerance);
       index = Math.max(0, index - 1);
@@ -485,6 +494,7 @@ function normalizeNearlyOrthogonalSegments(points: CanvasPoint[], tolerance: num
   for (let index = 0; index < result.length - 1; index += 1) {
     const start = result[index];
     const end = result[index + 1];
+    if (start === undefined || end === undefined) continue;
     const dx = Math.abs(end.x - start.x);
     const dy = Math.abs(end.y - start.y);
 
@@ -511,6 +521,7 @@ function removeNearDuplicatePoints(points: CanvasPoint[], tolerance: number): Ca
   const result: CanvasPoint[] = [];
   for (let index = 0; index < points.length; index += 1) {
     const point = points[index];
+    if (point === undefined) continue;
     const previous = result[result.length - 1];
     if (previous && distance(previous, point) <= tolerance) {
       if (index === points.length - 1 && result.length > 1) {
@@ -525,8 +536,8 @@ function removeNearDuplicatePoints(points: CanvasPoint[], tolerance: number): Ca
 
 function isStraightRun(points: ReadonlyArray<CanvasPoint>, tolerance: number): boolean {
   if (points.length <= 2) return true;
-  const start = points[0];
-  const end = points[points.length - 1];
+  const start = pointAt(points, 0);
+  const end = pointAt(points, points.length - 1);
   if (!isOrthogonalSegment(start, end, AXIS_EPSILON)) return false;
   return points.slice(1, -1).every((point) => distanceToSegment(point, start, end) <= tolerance);
 }
@@ -539,6 +550,7 @@ function orthogonalizePolyline(points: ReadonlyArray<CanvasPoint>): CanvasPoint[
   for (let index = 1; index < points.length; index += 1) {
     const current = points[index];
     const previous = result[result.length - 1];
+    if (current === undefined || previous === undefined) continue;
     if (isOrthogonalSegment(previous, current, AXIS_EPSILON)) {
       pushDistinctPoint(result, current);
       continue;
@@ -591,6 +603,7 @@ function segmentIndexContainingPoint(
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index];
     const end = points[index + 1];
+    if (start === undefined || end === undefined) continue;
     const axis = segmentAxis(start, end);
     if (!axis) continue;
 
@@ -618,7 +631,7 @@ function bendHandlePointAwayFromLabel(
   }
 
   const preferred = [0.25, 0.75].map((t) => pointAlongSegment(start, end, t));
-  const preferredPoint = fartherFromLabel(preferred[0], preferred[1], labelPoint);
+  const preferredPoint = fartherFromLabel(pointAt(preferred, 0), pointAt(preferred, 1), labelPoint);
   if (distance(preferredPoint, labelPoint) >= labelClearancePx) return preferredPoint;
 
   const labelT = segmentParameterForPoint(start, end, labelPoint);
@@ -627,7 +640,7 @@ function bendHandlePointAwayFromLabel(
     pointAlongSegment(start, end, Math.max(0, labelT - clearanceT)),
     pointAlongSegment(start, end, Math.min(1, labelT + clearanceT)),
   ];
-  return fartherFromLabel(clearanceCandidates[0], clearanceCandidates[1], labelPoint);
+  return fartherFromLabel(pointAt(clearanceCandidates, 0), pointAt(clearanceCandidates, 1), labelPoint);
 }
 
 function pointAlongSegment(start: CanvasPoint, end: CanvasPoint, t: number): CanvasPoint {

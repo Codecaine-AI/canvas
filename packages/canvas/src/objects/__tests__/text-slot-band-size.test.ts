@@ -53,7 +53,7 @@ describe("text slot below band sizing", () => {
     const object = makeObject({
       id: "person-one-line",
       type: "icon",
-      icon: "person",
+      icon: "agent",
       geometry: { x: 10, y: 20, width: 120, height: 140 },
       style: { shape: "icon" },
     });
@@ -92,7 +92,7 @@ describe("text slot below band sizing", () => {
     const object = makeObject({
       id: "chat-long",
       type: "icon",
-      icon: "chat",
+      icon: "message",
       text: "Adapt Question Based on Interview History",
       geometry: { x: 10, y: 20, width: 120, height: 110 },
       style: { shape: "icon" },
@@ -175,7 +175,7 @@ describe("text slot below band sizing", () => {
     const empty = makeObject({
       id: "person-empty",
       type: "icon",
-      icon: "person",
+      icon: "agent",
       text: "",
       geometry: { x: 10, y: 20, width: 120, height: 140 },
       style: { shape: "icon" },
@@ -183,7 +183,7 @@ describe("text slot below band sizing", () => {
     const compact = makeObject({
       id: "person-compact",
       type: "icon",
-      icon: "person",
+      icon: "agent",
       geometry: { x: 10, y: 20, width: 120, height: 90 },
       style: { shape: "icon" },
     });
@@ -203,7 +203,7 @@ describe("text slot below band sizing", () => {
       id: "synthetic-compact",
       type: "rectangle",
       geometry: { x: 10, y: 20, width: 120, height: 90 },
-      style: { shape: "rectangle" },
+      style: { shape: "rounded-rect" },
     });
     const slot = belowTextSlot({ compactBelowHeightPx: 100 });
 
@@ -214,7 +214,7 @@ describe("text slot below band sizing", () => {
     const object = makeObject({
       id: "person-bounds",
       type: "icon",
-      icon: "person",
+      icon: "agent",
       geometry: { x: 10, y: 20, width: 120, height: 140 },
       style: { shape: "icon" },
     });

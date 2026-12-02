@@ -103,7 +103,7 @@ export function toolResolveRequest(
   };
 }
 
-// TODO(port:A-CALLBACK): invoke: it returns `runtime.resolveRequest( params.id, params.sta...`, which may be a Promise
+// `invoke` is async only for the WorkflowTool contract; the runtime call is sync, so there is no I/O to port.
 export const resolveRequest = defineWorkflowTool({
   name: "resolve_request",
   label: "Resolve user request",

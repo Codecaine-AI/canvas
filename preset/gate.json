@@ -11,7 +11,10 @@
     "tools/lib/invariant.ts",
     "packages/studio/src",
     "packages/text-measure/src/lib/invariant.ts",
-    "packages/canvas/src/lib/invariant.ts"
+    "packages/canvas/src/lib/invariant.ts",
+    "action-log-preload.ts",
+    "happydom.ts",
+    "text-measure-preload.ts"
   ],
   "reason": {
     "tools/docs-framework": "A git submodule: the docs-framework repo, not code of this repo.",
@@ -24,6 +27,9 @@
     "tools/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3).",
     "packages/studio/src": "The Studio React app. It stays on React through the server facades until its UI batch (4.2).",
     "packages/text-measure/src/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3).",
-    "packages/canvas/src/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3)."
+    "packages/canvas/src/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3).",
+    "action-log-preload.ts": "A root bun test preload, part of the canvas root unit, which batch 1.2 owns.",
+    "happydom.ts": "A root bun test preload, part of the canvas root unit, which batch 1.2 owns.",
+    "text-measure-preload.ts": "A root bun test preload, part of the canvas root unit, which batch 1.2 owns."
   }
 }

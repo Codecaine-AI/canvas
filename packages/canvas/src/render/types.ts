@@ -17,7 +17,7 @@ export interface RenderStaticSvgOptions {
    * document — same semantics as stage/viewport.ts containerViewBounds.
    * Unknown id falls back to whole-document bounds.
    */
-  sectionId?: string;
+  sectionId?: string | undefined;
   /**
    * Crop to an arbitrary world-space rect (agent draft renders, scope crops).
    * The viewBox becomes the rect expanded by `padding` on all sides
@@ -36,25 +36,25 @@ export interface RenderStaticSvgOptions {
    * own framing. Empty sections fall back to "frame". No effect without
    * `sectionId`.
    */
-  fit?: "frame" | "content";
+  fit?: "frame" | "content" | undefined;
   /**
    * Target output size in px. Give one dimension and the other derives from
    * the content aspect ratio; give neither and the natural world size at
    * zoom 1 is used. Giving both letterboxes (contain-fit) the content.
    */
-  width?: number;
-  height?: number;
+  width?: number | undefined;
+  height?: number | undefined;
   /** World-space padding around the content bounds. */
-  padding?: number;
+  padding?: number | undefined;
   /** "board" paints the board surface (the style's `boardBackground`); "transparent" omits it. */
-  background?: "board" | "transparent";
+  background?: "board" | "transparent" | undefined;
   /**
    * Workspace canvas style (corner radii, border/stroke widths, connector
    * bend radius). Partial bags are normalized (defaults filled, clamped) —
    * omit for the defaults. Hosts pass the same overrides the live stage uses
    * so exports and previews match the app.
    */
-  canvasStyle?: Partial<CanvasStyle>;
+  canvasStyle?: Partial<CanvasStyle> | undefined;
 }
 
 export interface RenderedSvg {

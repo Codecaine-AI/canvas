@@ -56,7 +56,7 @@ export function toolLook(
   return readSessionLook(session, request, onRender);
 }
 
-// TODO(port:A-CALLBACK): invoke: it returns `runtime.look({ view: params.view })`, which may be a Promise
+// `invoke` is async only for the WorkflowTool contract; the runtime call is sync, so there is no I/O to port.
 export const look = defineWorkflowTool({
   name: "look",
   label: "Look",

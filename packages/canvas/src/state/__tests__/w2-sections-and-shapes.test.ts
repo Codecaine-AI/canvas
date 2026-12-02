@@ -204,7 +204,7 @@ describe("schema: W2 object types round-trip", () => {
       makeObject({
         id: "styled",
         color: "white",
-        style: { shape: "pill", strokeWidth: 8 },
+        style: { shape: "pill", strokeWidth: 8 } as unknown as NonNullable<InteractiveCanvasObject["style"]>,
       }),
     ]);
     const validation = validateInteractiveCanvasDocument(document);
@@ -299,7 +299,7 @@ describe("schema: W2 object types round-trip", () => {
         style: {
           shape: "pill",
           strokeWidth: -3,
-        } as unknown as InteractiveCanvasObject["style"],
+        } as unknown as NonNullable<InteractiveCanvasObject["style"]>,
       }),
     ]);
     const validation = validateInteractiveCanvasDocument(document);
@@ -433,7 +433,11 @@ describe("schema: W5 FigJam parity shape set (Wave A)", () => {
 
   it("addObject applies the brief's default geometry/color/shape for each new native type", () => {
     const state = createInteractiveCanvasState(makeDocument([makeObject({ id: "seed" })]));
-    const cases: Array<{ type: InteractiveCanvasObject["type"]; width: number; height: number }> = [
+    const cases: Array<{
+      type: InteractiveCanvasObject["type"] & NonNullable<NonNullable<InteractiveCanvasObject["style"]>["shape"]>;
+      width: number;
+      height: number;
+    }> = [
       { type: "ellipse", width: 160, height: 128 },
       { type: "triangle", width: 144, height: 128 }, // snapped to 16px grid
       { type: "octagon", width: 144, height: 144 },

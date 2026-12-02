@@ -143,13 +143,13 @@ export function draftPlacedObject(
   objectType: InteractiveCanvasObjectType,
   geometry: CanvasGeometry,
   options?: {
-    id?: string;
-    text?: string;
-    parentId?: string | null;
+    id?: string | undefined;
+    text?: string | undefined;
+    parentId?: string | null | undefined;
     /** Color pick stamped on the new object (D17: last-picked memory); omit for the per-kind first-use fallback. */
-    color?: CanvasColor;
-    direction?: CanvasShapeDirection;
-    icon?: CanvasIconGlyph;
+    color?: CanvasColor | undefined;
+    direction?: CanvasShapeDirection | undefined;
+    icon?: CanvasIconGlyph | undefined;
   },
 ): InteractiveCanvasObject {
   return {

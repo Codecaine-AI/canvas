@@ -110,7 +110,9 @@ describe("place gesture render parity", () => {
     uiObjects.forEach((uiObject, index) => {
       const agentObject = placed(uiObject.id);
       expect(renderShapeFor(agentObject)).toBe(renderShapeFor(uiObject));
-      expect(renderShapeFor(agentObject)).toBe(expectedShapes[index]);
+      const expectedShape = expectedShapes[index];
+      if (expectedShape === undefined) throw new Error("expected a shape for index " + index);
+      expect(renderShapeFor(agentObject)).toBe(expectedShape);
     });
   });
 

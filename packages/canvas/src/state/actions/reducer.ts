@@ -84,12 +84,9 @@ export function reduceInteractiveCanvasState(
   const sectionReconciledDocument = shouldReconcileSections
     ? reconcileSectionMembership(waypointsReconciledDocument)
     : waypointsReconciledDocument;
-  if (shouldReconcileSections && process.env.NODE_ENV !== "production") {
-    const invariantDocument = reconcileSectionMembership(sectionReconciledDocument);
-    if (invariantDocument !== sectionReconciledDocument) {
-      console.error("Section membership invariant violation after", action.type);
-    }
-  }
+  // The reconciled document is a membership fixed point. The test suite
+  // asserts it (state/__tests__/reducer-membership-fixed-point.test.ts), so
+  // the reducer reads no host environment and runs the same in every bundle.
   if (sectionReconciledDocument === next.document) return next;
   return { ...next, document: sectionReconciledDocument };
 }

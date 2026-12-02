@@ -110,7 +110,7 @@ describe("paintedBounds", () => {
     const icon: InteractiveCanvasObject = {
       id: "i",
       type: "icon",
-      icon: "bolt",
+      icon: "event",
       text: "A long caption that wraps below the glyph",
       geometry: { x: 0, y: 0, width: 120, height: 120 },
       style: { shape: "icon" },
@@ -132,7 +132,7 @@ describe("paintedBounds", () => {
       geometry: { x: 0, y: 0, width: 64, height: 64 },
       style: { shape: "icon" },
     };
-    const plain = { ...icon, detail: undefined };
+    const { detail: _detail, ...plain } = icon;
     for (const style of [canvasThemePreset("schematic-light"), FIGJAM_CANVAS_STYLE]) {
       expect(objectPaintedBounds(icon, style)).toEqual(objectPaintedBounds(plain, style));
       expect(paintedBounds(makeDocument([icon]), undefined, style)).toEqual(objectPaintedBounds(plain, style));

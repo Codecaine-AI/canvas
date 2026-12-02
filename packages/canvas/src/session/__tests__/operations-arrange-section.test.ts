@@ -130,7 +130,7 @@ describe("arrange_section — rows in, coordinates out", () => {
   function nestedBoard(outerLock?: "background"): InteractiveCanvasDocument {
     return makeDocument([
       { ...box("root", 0, 0, 800, 800, "section"), text: "Root" },
-      { ...box("outer", 40, 80, 720, 680, "section"), text: "Outer", color: "blue" as const, parentId: "root", locked: outerLock },
+      { ...box("outer", 40, 80, 720, 680, "section"), text: "Outer", color: "blue" as const, parentId: "root", ...(outerLock === undefined ? {} : { locked: outerLock }) },
       { ...box("inner", 80, 160, 640, 560, "section"), text: "Inner", color: "green" as const, parentId: "outer" },
       ...["a", "b", "c"].map((id, row) => ({ ...box(id, 120, 240 + row * 140, 280, 100, "process"), parentId: "inner" })),
     ]);

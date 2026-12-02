@@ -23,6 +23,25 @@ import { boardDiffBlock, documentDelta } from "../perception/perception";
 import { makeTestSession, runOp } from "./helpers";
 import { box, connect, makeDocument } from "./synthetic";
 
+type FieldSchema = { description?: string; enum?: readonly unknown[] };
+
+/** The `properties` of an operation tool's parameter schema. */
+function propsOf(name: Parameters<typeof findOperationTool>[0]): Record<string, FieldSchema> {
+  const operation = findOperationTool(name);
+  if (operation === undefined) throw new Error(`Unknown operation tool: ${name}`);
+  return (operation.parameters as unknown as { properties: Record<string, FieldSchema> }).properties;
+}
+
+function withoutDetail(object: InteractiveCanvasObject): InteractiveCanvasObject {
+  const { detail: _detail, ...rest } = object;
+  return rest;
+}
+
+function withoutIcon(object: InteractiveCanvasObject): InteractiveCanvasObject {
+  const { icon: _icon, ...rest } = object;
+  return rest;
+}
+
 function objectOf(session: ReturnType<typeof makeTestSession>, id: string): InteractiveCanvasObject {
   const found = session.draft.objects.find((object) => object.id === id);
   if (!found) throw new Error(`no object ${id} on the draft`);
@@ -60,7 +79,7 @@ describe("place_section — title and header glyph in one gesture", () => {
     expect("detail" in objectOf(session, "services")).toBe(false);
     // The DELTA line carries the glyph, in the digest's own spelling.
     expect(result.text).toContain("icon=agent");
-    expect(findOperationTool("place_section")!.parameters.properties).not.toHaveProperty("detail");
+    expect(propsOf("place_section")).not.toHaveProperty("detail");
 
     // An empty or "none" icon means none.
     const empty = runOp(session, "place_section", { id: "plain", text: "Plain", at: [1000, 400], icon: "" });
@@ -89,7 +108,8 @@ describe("place_section — title and header glyph in one gesture", () => {
   });
 
   test("the color field is the board's closed roster", () => {
-    const color = findOperationTool("place_section")!.parameters.properties.color;
+    const color = propsOf("place_section").color;
+    if (color === undefined) throw new Error("expected a color field");
     expect(color.enum).toContain("teal");
     expect(color.enum).not.toContain("magenta");
   });
@@ -117,7 +137,7 @@ describe("place_section — title and header glyph in one gesture", () => {
 describe("place_shape, clone and update_text — a node shows its name only", () => {
   test("place_shape and clone have no detail field, and a placed node carries none", () => {
     for (const name of ["place_shape", "clone"]) {
-      expect(findOperationTool(name)!.parameters.properties).not.toHaveProperty("detail");
+      expect(propsOf(name)).not.toHaveProperty("detail");
     }
     const session = makeTestSession(board(), ["frame"]);
     runOp(session, "place_shape", { id: "db", type: "memory", at: [600, 80], text: "Orders" });
@@ -162,9 +182,7 @@ describe("place_shape, clone and update_text — a node shows its name only", ()
   });
 
   test("the name field quotes the name limit, and asking for no text is refused", () => {
-    const fields = (findOperationTool("update_text")!.parameters as unknown as {
-      properties: Record<string, { description: string }>;
-    }).properties;
+    const fields = propsOf("update_text");
     expect(fields.text!.description).toContain(`≤ ~${NAME_TARGET_WORDS}`);
 
     const result = runOp(makeTestSession(board(), ["frame"]), "update_text", { id: "step" });
@@ -254,7 +272,7 @@ describe("the diff carries a stored detail and the header glyph", () => {
     const draft = {
       ...baseline,
       objects: baseline.objects.map((object) => object.id === "step"
-        ? { ...object, detail: undefined }
+        ? withoutDetail(object)
         : object.id === "frame" ? { ...object, detail: "127.0.0.1", icon: "agent" as const } : object),
     };
 
@@ -285,8 +303,8 @@ describe("the diff carries a stored detail and the header glyph", () => {
     const after = {
       ...before,
       objects: before.objects.map((object) => {
-        if (object.id === "frame") return { ...object, icon: undefined };
-        if (object.id === "step") return { ...object, detail: undefined };
+        if (object.id === "frame") return withoutIcon(object);
+        if (object.id === "step") return withoutDetail(object);
         return object;
       }),
     };

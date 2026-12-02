@@ -277,7 +277,7 @@ export type InteractiveCanvasState = {
     past: InteractiveCanvasDocument[];
     future: InteractiveCanvasDocument[];
   };
-  lastChange?: CanvasChangeSummary;
+  lastChange?: CanvasChangeSummary | undefined;
   /**
    * Last-picked color memory (P1, D17), per kind: every color pick made
    * through canvas.updateObject / canvas.updateConnection updates its kind's

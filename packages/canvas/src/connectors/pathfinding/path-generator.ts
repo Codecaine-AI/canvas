@@ -24,8 +24,19 @@
  * `BlockSuiteError` throws were replaced with plain `Error`.
  */
 
+import { Data, Effect } from "effect";
 import { almostEqual, Bound, isOverlap, lineIntersects, Vec, type IVec, type IVec3 } from "./gfx-types";
 import { AStarRunner } from "./a-star";
+import { invariant } from "../../lib/invariant";
+import { runSyncFacade } from "../../lib/facade";
+
+/**
+ * The orthogonal router found no route for this geometry (an anchor whose
+ * outward ray misses its own bound). The caller falls back to a simple route.
+ */
+export class PathfindingError extends Data.TaggedError("PathfindingError")<{ readonly message: string }> {}
+
+const NO_NEXT_POINT = "Failed to get line intersections for getNextPoint";
 
 /** A plain rectangle obstacle the router should avoid crossing. */
 export type OrthogonalObstacle = {
@@ -302,9 +313,8 @@ function getConnectablePoints(
       item => almostEqual(item[0], point[0], 0.02) && almostEqual(item[1], point[1], 0.02),
     );
   });
-  if (!startEnds[0] || !startEnds[1]) {
-    throw new Error("Failed to get start and end points when getting connectable points");
-  }
+  // Both were pushed first, and the dedupe keeps the first of equal points.
+  invariant(startEnds[0] && startEnds[1], "Failed to get start and end points when getting connectable points");
   return { points: deduped, nextStartPoint: startEnds[0], lastEndPoint: startEnds[1] };
 }
 
@@ -438,7 +448,7 @@ function getNextPoint(
   offsetY = 10,
   offsetW = 10,
   offsetH = 10,
-): IVec {
+): IVec | PathfindingError {
   const result: IVec = [point[0], point[1]];
   if (almostEqual(bound.x, result[0])) result[0] -= offsetX;
   else if (almostEqual(bound.y, result[1])) result[1] -= offsetY;
@@ -459,9 +469,7 @@ function getNextPoint(
           result,
           [bound.maxX + 10, result[1]],
         );
-        if (!intersects) {
-          throw new Error("Failed to get line intersections for getNextPoint");
-        }
+        if (!intersects) return new PathfindingError({ message: NO_NEXT_POINT });
         result[0] = intersects[0] + offsetX;
       } else {
         const intersects = lineIntersects(
@@ -470,9 +478,7 @@ function getNextPoint(
           result,
           [bound.x - 10, result[1]],
         );
-        if (!intersects) {
-          throw new Error("Failed to get line intersections for getNextPoint");
-        }
+        if (!intersects) return new PathfindingError({ message: NO_NEXT_POINT });
         result[0] = intersects[0] - offsetX;
       }
     } else {
@@ -483,9 +489,7 @@ function getNextPoint(
           result,
           [result[0], bound.maxY + 10],
         );
-        if (!intersects) {
-          throw new Error("Failed to get line intersections for getNextPoint");
-        }
+        if (!intersects) return new PathfindingError({ message: NO_NEXT_POINT });
         result[1] = intersects[1] + offsetY;
       } else {
         const intersects = lineIntersects(
@@ -494,9 +498,7 @@ function getNextPoint(
           result,
           [result[0], bound.y - 10],
         );
-        if (!intersects) {
-          throw new Error("Failed to get line intersections for getNextPoint");
-        }
+        if (!intersects) return new PathfindingError({ message: NO_NEXT_POINT });
         result[1] = intersects[1] - offsetY;
       }
     }
@@ -519,7 +521,7 @@ function computeNextStartEndpoint(
   endBound: Bound | null,
   startOffset: number[] | null,
   endOffset: number[] | null,
-) {
+): [IVec, IVec] | PathfindingError {
   const nextStartPoint =
     startBound && startOffset
       ? getNextPoint(
@@ -536,6 +538,8 @@ function computeNextStartEndpoint(
     endBound && endOffset
       ? getNextPoint(endBound, endPoint, endTangent, endOffset[0], endOffset[1], endOffset[2], endOffset[3])
       : endPoint;
+  if (nextStartPoint instanceof PathfindingError) return nextStartPoint;
+  if (lastEndPoint instanceof PathfindingError) return lastEndPoint;
   return [nextStartPoint, lastEndPoint];
 }
 
@@ -626,6 +630,16 @@ export class PathGenerator {
     startTangent?: IVec,
     endTangent?: IVec,
   ): IVec[] {
+    const path = this.tryGenerateOrthogonalConnectorPath(input, startTangent, endTangent);
+    return runSyncFacade(path instanceof PathfindingError ? Effect.fail(path) : Effect.succeed(path));
+  }
+
+  /** `generateOrthogonalConnectorPath` with its one geometry failure returned as a value. */
+  tryGenerateOrthogonalConnectorPath(
+    input: OrthogonalConnectorInput,
+    startTangent?: IVec,
+    endTangent?: IVec,
+  ): IVec[] | PathfindingError {
     const startBound = toBound(input.startBound);
     const endBound = toBound(input.endBound);
     const startPoint = input.startPoint;
@@ -653,7 +667,7 @@ export class PathGenerator {
     clampOffsetsToObstacles(startBound, startOffset, obstacleBounds);
     clampOffsetsToObstacles(endBound, endOffset, obstacleBounds);
 
-    const [nextStartPoint, lastEndPoint] = computeNextStartEndpoint(
+    const nextPoints = computeNextStartEndpoint(
       startPoint,
       endPoint,
       resolvedStartTangent,
@@ -663,6 +677,8 @@ export class PathGenerator {
       startOffset,
       endOffset,
     );
+    if (nextPoints instanceof PathfindingError) return nextPoints;
+    const [nextStartPoint, lastEndPoint] = nextPoints;
     const expandStartBound = startBound
       ? startBound.expand(startOffset[0]!, startOffset[1]!, startOffset[2]!, startOffset[3]!)
       : null;

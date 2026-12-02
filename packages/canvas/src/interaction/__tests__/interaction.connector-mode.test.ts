@@ -130,6 +130,7 @@ describe("interaction: connector mode", () => {
     expect(result.state.kind).toBe("idle");
     expect(result.dispatch).toHaveLength(1);
     const action = result.dispatch[0];
+    if (action === undefined) throw new Error("expected one dispatched action");
     expect(action).toMatchObject({
       type: "canvas.addConnection",
       fromObjectId: "a",
@@ -199,6 +200,7 @@ describe("interaction: connector mode", () => {
     expect(result.state.kind).toBe("idle");
     expect(result.dispatch).toHaveLength(1);
     const action = result.dispatch[0];
+    if (action === undefined) throw new Error("expected one dispatched action");
     expect(action).toMatchObject({
       type: "canvas.quickConnect",
       fromObjectId: "a",

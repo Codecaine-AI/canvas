@@ -17,6 +17,7 @@ import { CANVAS_COLORS } from "../../state/schema/colors";
 import type { CanvasColor } from "../../state/schema/colors";
 
 import preferences from "./object-preferences.json";
+import { invariant } from "../../lib/invariant";
 
 export interface ObjectPreference {
   /** The stored glyph or shape id itself — the one canonical name. */
@@ -44,12 +45,8 @@ export const OBJECT_PREFERENCES: readonly ObjectPreference[] = (
     color: string;
   }>
 ).map((entry) => {
-  if (!KNOWN_COLORS.has(entry.color)) {
-    throw new Error(
-      `object-preferences.json: "${entry.name}" names unknown color "${entry.color}" — `
-        + `pick from [${CANVAS_COLORS.join(", ")}].`,
-    );
-  }
+  invariant(KNOWN_COLORS.has(entry.color), `object-preferences.json: "${entry.name}" names unknown color "${entry.color}" — `
+        + `pick from [${CANVAS_COLORS.join(", ")}].`);
   return { ...entry, color: entry.color as CanvasColor };
 });
 
@@ -57,9 +54,7 @@ const BY_NAME = new Map<string, ObjectPreference>(
   OBJECT_PREFERENCES.map((entry) => [entry.name, entry]),
 );
 
-if (BY_NAME.size !== OBJECT_PREFERENCES.length) {
-  throw new Error("object-preferences.json holds duplicate names — every name is one entry.");
-}
+invariant(BY_NAME.size === OBJECT_PREFERENCES.length, "object-preferences.json holds duplicate names — every name is one entry.");
 
 /** The registry entry for a placeable name, or undefined for a name outside it. */
 export function objectPreferenceFor(name: string): ObjectPreference | undefined {

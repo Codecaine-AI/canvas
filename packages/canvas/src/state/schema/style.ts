@@ -25,13 +25,14 @@ export type CanvasObjectStyle = {
     | "ellipse"
     | "triangle"
     | "octagon"
-    | "icon";
+    | "icon"
+    | undefined;
   /**
    * Stroke width in logical px. Overrides the workspace canvas style's
    * shape/section border width (CanvasStyle.shapeBorderWidthPx /
    * sectionBorderWidthPx) for this object.
    */
-  strokeWidth?: number;
+  strokeWidth?: number | undefined;
   /** Section border style. Sections default to solid when omitted. */
-  strokeStyle?: CanvasSectionStrokeStyle;
+  strokeStyle?: CanvasSectionStrokeStyle | undefined;
 };

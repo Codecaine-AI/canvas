@@ -105,5 +105,9 @@ function main(): number {
 }
 
 await useHarfBuzz();
-if (!activeBackend().exact) throw new Error(`zz-dom-capture: text-measure is on the ${activeBackend().name} backend, not HarfBuzz`);
+if (!activeBackend().exact) {
+  // A capture on an inexact backend would record wrong widths: refuse, exit 1 as a crash would.
+  console.error(`zz-dom-capture: text-measure is on the ${activeBackend().name} backend, not HarfBuzz`);
+  process.exit(1);
+}
 process.exit(main());

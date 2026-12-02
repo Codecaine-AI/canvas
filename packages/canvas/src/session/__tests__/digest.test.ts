@@ -63,7 +63,7 @@ describe("real document helpers", () => {
     const a = { ...box("a", 32, 96), parentId: "section" };
     const b = { ...box("b", 240, 96), parentId: "section" };
     const sticky = { ...box("note", 448, 96, 160, 160, "sticky"), parentId: "section" };
-    const outside = { ...box("outside", 900, 0), parentId: undefined };
+    const outside = box("outside", 900, 0);
     const document = makeDocument([section, a, b, sticky, outside]);
 
     expect(childrenOf(document, "section").map((object) => object.id)).toEqual([

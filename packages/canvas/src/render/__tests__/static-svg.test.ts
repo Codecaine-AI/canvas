@@ -5,7 +5,7 @@ import {
   ICON_GLYPHS,
   iconGlyphStrokeWidthForSize,
 } from "../../objects/shapes/icon/icon-glyphs";
-import type { InteractiveCanvasDocument } from "../../state/schema";
+import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
 /** Occurrences of a literal substring. */
 function count(haystack: string, needle: string): number {
@@ -24,6 +24,11 @@ function count(haystack: string, needle: string): number {
  * process outside the section (connected across the section boundary — the
  * cross-boundary connection must drop out of a section crop).
  */
+function omitParent(object: InteractiveCanvasObject): InteractiveCanvasObject {
+  const { parentId: _parentId, ...rest } = object;
+  return rest;
+}
+
 function fixtureDocument(): InteractiveCanvasDocument {
   return {
     schemaVersion: 1,
@@ -214,7 +219,7 @@ describe("renderDocumentToSvg", () => {
   it("fit: 'content' on an empty section falls back to the frame crop", () => {
     const document = fixtureDocument();
     document.objects = document.objects.map((object) =>
-      object.parentId === "sec-1" ? { ...object, parentId: undefined } : object,
+      object.parentId === "sec-1" ? omitParent(object) : object,
     );
     const frame = renderDocumentToSvg(document, { sectionId: "sec-1" });
     const content = renderDocumentToSvg(document, { sectionId: "sec-1", fit: "content" });
@@ -337,7 +342,7 @@ describe("renderDocumentToSvg", () => {
         {
           id: "i1",
           type: "icon",
-          icon: "not-a-real-glyph" as InteractiveCanvasDocument["objects"][number]["icon"],
+          icon: "not-a-real-glyph" as NonNullable<InteractiveCanvasDocument["objects"][number]["icon"]>,
           text: "",
           geometry: { x: 0, y: 0, width: 120, height: 120 },
           style: { shape: "icon" },

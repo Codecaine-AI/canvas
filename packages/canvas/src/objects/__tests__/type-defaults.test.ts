@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import type { CanvasGeometry, InteractiveCanvasObjectType } from "../../state/schema";
+import type { CanvasGeometry, CanvasObjectStyle, InteractiveCanvasObjectType } from "../../state/schema";
 import {
   colorKindForType,
   defaultGeometryFor,
@@ -46,7 +46,7 @@ import { OBJECT_DEFS, objectDefForType } from "../object-def";
  */
 const EXPECTED: Record<
   InteractiveCanvasObjectType,
-  { geometry: CanvasGeometry; label: string; shape: string }
+  { geometry: CanvasGeometry; label: string; shape: CanvasObjectStyle["shape"] }
 > = {
   rectangle: { geometry: { x: 80, y: 80, width: 360, height: 240 }, label: "Rectangle", shape: "rounded-rect" },
   process: { geometry: { x: 160, y: 160, width: 184, height: 96 }, label: "Process", shape: "rounded-rect" },

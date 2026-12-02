@@ -9,6 +9,14 @@ import {
   stickyMarkdownDomPositionToSourceOffset,
 } from "../markdown-editing";
 
+type StickyDoc = ReturnType<typeof parseStickyMarkdown>;
+
+function lineAt(document: StickyDoc, index: number): StickyDoc["lines"][number] {
+  const line = document.lines[index];
+  if (line === undefined) throw new Error(`expected line ${index}`);
+  return line;
+}
+
 function roundTripEveryOffset(source: string): void {
   const document = parseStickyMarkdown(source);
   for (let offset = 0; offset <= source.length; offset += 1) {
@@ -25,13 +33,13 @@ describe("sticky markdown editing model", () => {
     const document = parseStickyMarkdown("# Heading\n- item with **bold** and `code`");
 
     expect(document.lines).toHaveLength(2);
-    expect(document.lines[0].kind).toBe("heading");
-    expect(document.lines[0].headingLevel).toBe(1);
-    expect(document.lines[0].depth).toBe(0);
-    expect(document.lines[0].prefix?.text).toBe("# ");
-    expect(document.lines[0].inline.map((token) => token.kind)).toEqual(["text"]);
+    expect(lineAt(document, 0).kind).toBe("heading");
+    expect(lineAt(document, 0).headingLevel).toBe(1);
+    expect(lineAt(document, 0).depth).toBe(0);
+    expect(lineAt(document, 0).prefix?.text).toBe("# ");
+    expect(lineAt(document, 0).inline.map((token) => token.kind)).toEqual(["text"]);
 
-    const bullet = document.lines[1];
+    const bullet = lineAt(document, 1);
     expect(bullet.kind).toBe("bullet");
     expect(bullet.depth).toBe(0);
     expect(bullet.prefix?.text).toBe("- ");
@@ -55,19 +63,19 @@ describe("sticky markdown editing model", () => {
   });
 
   it("parses paired-space structural depth for every line kind", () => {
-    const heading = parseStickyMarkdown("  # h").lines[0];
+    const heading = lineAt(parseStickyMarkdown("  # h"), 0);
     expect(heading.kind).toBe("heading");
     expect(heading.depth).toBe(1);
     expect(heading.prefix?.text).toBe("  # ");
     expect(heading.contentStart).toBe(4);
 
-    const oneDeep = parseStickyMarkdown("  - a").lines[0];
+    const oneDeep = lineAt(parseStickyMarkdown("  - a"), 0);
     expect(oneDeep.kind).toBe("bullet");
     expect(oneDeep.depth).toBe(1);
     expect(oneDeep.prefix?.text).toBe("  - ");
     expect(oneDeep.contentStart).toBe(4);
 
-    const twoDeep = parseStickyMarkdown("    - a").lines[0];
+    const twoDeep = lineAt(parseStickyMarkdown("    - a"), 0);
     expect(twoDeep.kind).toBe("bullet");
     expect(twoDeep.depth).toBe(2);
     expect(twoDeep.prefix?.text).toBe("    - ");
@@ -75,7 +83,7 @@ describe("sticky markdown editing model", () => {
 
     // The odd third space is hidden with the pair — visible ink always starts
     // exactly on a depth column, never a stray half-step right of it.
-    const paragraph = parseStickyMarkdown("   x").lines[0];
+    const paragraph = lineAt(parseStickyMarkdown("   x"), 0);
     expect(paragraph.kind).toBe("text");
     expect(paragraph.depth).toBe(1);
     expect(paragraph.prefix?.markerKind).toBe("indent-prefix");
@@ -83,7 +91,7 @@ describe("sticky markdown editing model", () => {
     expect(paragraph.contentStart).toBe(3);
     expect(paragraph.inline[0]?.kind === "text" ? paragraph.inline[0].leaf.text : "").toBe("x");
 
-    const emptyIndented = parseStickyMarkdown("  ").lines[0];
+    const emptyIndented = lineAt(parseStickyMarkdown("  "), 0);
     expect(emptyIndented.kind).toBe("text");
     expect(emptyIndented.depth).toBe(1);
     expect(emptyIndented.prefix?.text).toBe("  ");
@@ -91,13 +99,13 @@ describe("sticky markdown editing model", () => {
 
     // Markers parse after ANY leading spaces (the odd space hides with the
     // marker prefix) — " - a" is a depth-0 bullet, not literal text.
-    const oddLeadingSpace = parseStickyMarkdown(" - a").lines[0];
+    const oddLeadingSpace = lineAt(parseStickyMarkdown(" - a"), 0);
     expect(oddLeadingSpace.kind).toBe("bullet");
     expect(oddLeadingSpace.depth).toBe(0);
     expect(oddLeadingSpace.prefix?.text).toBe(" - ");
     expect(oddLeadingSpace.contentStart).toBe(3);
 
-    const deepBullet = parseStickyMarkdown("            - deep").lines[0];
+    const deepBullet = lineAt(parseStickyMarkdown("            - deep"), 0);
     expect(deepBullet.kind).toBe("bullet");
     expect(deepBullet.depth).toBe(6);
     expect(deepBullet.prefix?.text).toBe("            - ");
@@ -127,17 +135,20 @@ describe("sticky markdown editing model", () => {
     const document = parseStickyMarkdown(source);
     const boldContent = document.leaves.find((leaf) => leaf.text === "bold");
     const codeContent = document.leaves.find((leaf) => leaf.text === "code");
-    const blankPlaceholder = document.lines[2].placeholder;
+    const blankPlaceholder = lineAt(document, 2).placeholder;
+    if (boldContent === undefined || codeContent === undefined || blankPlaceholder === undefined) {
+      throw new Error("expected bold, code and placeholder leaves");
+    }
 
     expect(sourceOffsetToStickyMarkdownDomPosition(document, 0).leafKey).toBe("0:block");
     expect(sourceOffsetToStickyMarkdownDomPosition(document, source.indexOf("bold")).leafKey).toBe(
-      boldContent?.key,
+      boldContent.key,
     );
     expect(sourceOffsetToStickyMarkdownDomPosition(document, source.indexOf("code")).leafKey).toBe(
-      codeContent?.key,
+      codeContent.key,
     );
-    expect(sourceOffsetToStickyMarkdownDomPosition(document, document.lines[2].contentStart).leafKey).toBe(
-      blankPlaceholder?.key,
+    expect(sourceOffsetToStickyMarkdownDomPosition(document, lineAt(document, 2).contentStart).leafKey).toBe(
+      blankPlaceholder.key,
     );
 
     // Bare blank lines stay addressable: an interior blank gets a NBSP placeholder, the terminal one sits at the end.
@@ -145,8 +156,8 @@ describe("sticky markdown editing model", () => {
     roundTripEveryOffset(blanks);
     const blankDocument = parseStickyMarkdown(blanks);
     expect(blankDocument.lines).toHaveLength(4);
-    expect(blankDocument.lines[1].placeholder?.text).toBe(" ");
-    expect(blankDocument.lines[3].placeholder?.sourceStart).toBe(blanks.length);
+    expect(lineAt(blankDocument, 1).placeholder?.text).toBe(" ");
+    expect(lineAt(blankDocument, 3).placeholder?.sourceStart).toBe(blanks.length);
   });
 
   it("maps active marker-visibility lines from collapsed and ranged source selections", () => {
@@ -208,11 +219,11 @@ describe("sticky markdown editing model", () => {
 
   it("normalizes collapsed carets away from hidden prefix leaves", () => {
     const document = parseStickyMarkdown("plain\n  text\n- item\n  # Heading\n    - child\n  ");
-    const textLine = document.lines[1];
-    const bulletLine = document.lines[2];
-    const headingLine = document.lines[3];
-    const childLine = document.lines[4];
-    const blankLine = document.lines[5];
+    const textLine = lineAt(document, 1);
+    const bulletLine = lineAt(document, 2);
+    const headingLine = lineAt(document, 3);
+    const childLine = lineAt(document, 4);
+    const blankLine = lineAt(document, 5);
 
     expect(normalizeStickyMarkdownCaret(document, textLine.sourceStart, 0)).toBe(
       textLine.contentStart,
@@ -221,7 +232,7 @@ describe("sticky markdown editing model", () => {
       textLine.contentStart,
     );
     expect(normalizeStickyMarkdownCaret(document, textLine.sourceStart + 1, -1)).toBe(
-      document.lines[0].sourceEnd,
+      lineAt(document, 0).sourceEnd,
     );
     expect(normalizeStickyMarkdownCaret(parseStickyMarkdown("- item"), 0, -1)).toBe(2);
     expect(normalizeStickyMarkdownCaret(document, bulletLine.sourceStart, 0)).toBe(
@@ -335,7 +346,7 @@ describe("sticky markdown editing model", () => {
       type: "insertText",
       text: "- ",
     });
-    const bulletLine = parseStickyMarkdown(bullet.source).lines[1];
+    const bulletLine = lineAt(parseStickyMarkdown(bullet.source), 1);
     expect(bulletLine.kind).toBe("bullet");
     expect(bullet.selection).toEqual({ start: bulletLine.contentStart, end: bulletLine.contentStart });
 
@@ -343,7 +354,7 @@ describe("sticky markdown editing model", () => {
       type: "insertText",
       text: "# ",
     });
-    const headingLine = parseStickyMarkdown(heading.source).lines[1];
+    const headingLine = lineAt(parseStickyMarkdown(heading.source), 1);
     expect(headingLine.kind).toBe("heading");
     expect(heading.selection).toEqual({ start: headingLine.contentStart, end: headingLine.contentStart });
 
@@ -351,7 +362,7 @@ describe("sticky markdown editing model", () => {
       type: "insertText",
       text: "- ",
     });
-    const indentedBulletLine = parseStickyMarkdown(indentedBullet.source).lines[0];
+    const indentedBulletLine = lineAt(parseStickyMarkdown(indentedBullet.source), 0);
     expect(indentedBulletLine.kind).toBe("bullet");
     expect(indentedBulletLine.depth).toBe(1);
     expect(indentedBullet.selection).toEqual({
@@ -363,7 +374,7 @@ describe("sticky markdown editing model", () => {
       type: "insertText",
       text: "# ",
     });
-    const indentedHeadingLine = parseStickyMarkdown(indentedHeading.source).lines[0];
+    const indentedHeadingLine = lineAt(parseStickyMarkdown(indentedHeading.source), 0);
     expect(indentedHeadingLine.kind).toBe("heading");
     expect(indentedHeadingLine.depth).toBe(1);
     expect(indentedHeading.selection).toEqual({

@@ -372,8 +372,8 @@ export type ClosestAxisDistance = {
 };
 
 export type ClosestDistances = {
-  horiz?: ClosestAxisDistance;
-  vert?: ClosestAxisDistance;
+  horiz?: ClosestAxisDistance | undefined;
+  vert?: ClosestAxisDistance | undefined;
 };
 
 /**

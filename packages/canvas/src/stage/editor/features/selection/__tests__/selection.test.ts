@@ -287,7 +287,7 @@ describe("interaction: drag-select selection", () => {
       makeObject({
         id: "person",
         type: "icon",
-        icon: "person",
+        icon: "agent",
         text: "Adapt Question Based on Interview History",
         geometry: { x: 100, y: 100, width: 120, height: 140 },
         style: { shape: "icon" },

@@ -12,7 +12,7 @@ export type CanvasAnnotationReply = {
   id: string;
   author: CanvasAnnotationAuthor;
   body: string;
-  createdAt?: string;
+  createdAt?: string | undefined;
 };
 
 export type CanvasAnnotationTarget =
@@ -31,11 +31,11 @@ export type InteractiveCanvasAnnotation = {
   body: string;
   status: CanvasAnnotationStatus;
   createdBy: CanvasAnnotationAuthor;
-  createdAt?: string;
+  createdAt?: string | undefined;
   replies: CanvasAnnotationReply[];
   /** The T3 Code thread the request was dispatched to. Binding a thread never changes `status`. */
-  thread?: CanvasAnnotationThread;
+  thread?: CanvasAnnotationThread | undefined;
 };
 
 /** The T3 Code thread bound to an annotation. */
-export type CanvasAnnotationThread = { id: string; title?: string };
+export type CanvasAnnotationThread = { id: string; title?: string | undefined };

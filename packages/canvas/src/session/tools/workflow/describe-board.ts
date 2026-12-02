@@ -28,8 +28,8 @@ import { defineWorkflowTool } from "./workflow-tool";
 
 /** What `describe_board` was sent. A null field counts as absent. */
 export interface DescribeBoardFields {
-  title?: string | null;
-  description?: string | null;
+  title?: string | null | undefined;
+  description?: string | null | undefined;
 }
 
 export function toolDescribeBoard(
@@ -106,7 +106,7 @@ export function toolDescribeBoard(
   };
 }
 
-// TODO(port:A-CALLBACK): invoke: it returns `runtime.describeBoard({ title: params.title, ...`, which may be a Promise
+// `invoke` is async only for the WorkflowTool contract; the runtime call is sync, so there is no I/O to port.
 export const describeBoard = defineWorkflowTool({
   name: "describe_board",
   label: "Describe board",

@@ -31,7 +31,7 @@ function shapeDocument(type: InteractiveCanvasObjectType): InteractiveCanvasDocu
         type,
         text: "",
         geometry: { x: 0, y: 0, width: 180, height: 120 },
-        style: { shape: type as CanvasObjectStyle["shape"] },
+        style: { shape: type as NonNullable<CanvasObjectStyle["shape"]> },
       },
     ],
     connections: [],

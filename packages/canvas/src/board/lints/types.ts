@@ -32,7 +32,7 @@ export interface Diagnostic {
  * section title chip's width includes its border). Absent means the defaults.
  */
 export interface LintContext {
-  canvasStyle?: CanvasStyle;
+  canvasStyle?: CanvasStyle | undefined;
 }
 
 export interface LayoutRule {

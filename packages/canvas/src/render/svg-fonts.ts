@@ -103,7 +103,7 @@ export function base64Of(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-// TODO(port:A-FN): embedSvgFonts: convertible: no await or throw in try, no runner in reach, no returned Promise
+// Awaits the caller's Promise loader (browser fetch, test stubs) and never rejects on its own; stays a Promise API until UI batch 4.2.
 /**
  * `svg` with an @font-face rule (woff2 data: URL) for every bundled face its
  * text paints with, in a <defs><style> right after the root element's open

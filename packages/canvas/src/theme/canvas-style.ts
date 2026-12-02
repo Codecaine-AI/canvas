@@ -36,6 +36,7 @@ import { flat, type ThemeName, type ThemeTokenPath } from "@codecaine-ai/design-
 
 import { CANVAS_COLORS, type CanvasColor } from "../state/schema/colors";
 import { normalizeColor, oklabLightness } from "./color-math";
+import { invariant } from "../lib/invariant";
 
 export const CANVAS_THEME_IDS = ["figjam", "schematic-light", "schematic-dark"] as const;
 
@@ -406,7 +407,7 @@ export const SCHEMATIC_LIGHT_PALETTE_TOKENS = {
 /** A design-system color resolved for one theme, in the canonical spelling the style tokens store. */
 function tokenColor(theme: ThemeName, path: ThemeTokenPath): string {
   const value = normalizeColor(flat[theme][path]);
-  if (!value) throw new Error(`canvas-style: ${path} (${theme}) is ${flat[theme][path]}, not #RRGGBB or rgba()`);
+  invariant(value, `canvas-style: ${path} (${theme}) is ${flat[theme][path]}, not #RRGGBB or rgba()`);
   return value;
 }
 

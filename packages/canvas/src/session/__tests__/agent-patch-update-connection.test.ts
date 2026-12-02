@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { createInteractiveCanvasState } from "../../state/actions";
 
 import { handleApplyAgentPatch } from "../../state/actions/agent-patch";
+import type { CanvasClearablePatch } from "../../state/actions/types";
+import type { InteractiveCanvasConnection } from "../../state/schema";
 import { box, connect, makeDocument } from "./synthetic";
 
 describe("handleApplyAgentPatch updateConnection", () => {
@@ -76,7 +78,8 @@ describe("handleApplyAgentPatch updateConnection", () => {
           // The reducer merges connection patches by spread, so an own
           // `waypoints: undefined` overwrites the stored steering — the
           // in-process spelling of the clear the differ emits as `null`.
-          patch: { waypoints: undefined },
+          // Typed spelling is `null`; this test pins the in-process own-`undefined` path.
+          patch: { waypoints: undefined } as CanvasClearablePatch<Omit<InteractiveCanvasConnection, "id">>,
         },
       ],
     });

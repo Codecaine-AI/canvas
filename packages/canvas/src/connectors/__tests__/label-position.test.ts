@@ -31,7 +31,7 @@ function connection(
     from: { objectId: "from", anchor: "right" },
     to: { objectId: "to", anchor: "left" },
     label: "chip",
-    labelPosition,
+    ...(labelPosition === undefined ? {} : { labelPosition }),
   };
 }
 

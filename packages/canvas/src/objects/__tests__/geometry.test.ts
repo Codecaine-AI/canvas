@@ -321,7 +321,8 @@ describe("getConnectionAnchors", () => {
     const anchors = getConnectionAnchors(object);
 
     // Default (schematic) tile style: the glyph box is the 56px tile centered in the 64px box.
-    expect(bounds).toEqual(connectionBoundsForObject({ ...object, detail: undefined }));
+    const { detail: _storedDetail, ...withoutDetail } = object;
+    expect(bounds).toEqual(connectionBoundsForObject(withoutDetail));
     expect(bounds.height).toBe(56);
     expect(bounds.x).toBe(4);
     expect(bounds.width).toBe(56);

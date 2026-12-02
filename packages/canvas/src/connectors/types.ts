@@ -54,7 +54,7 @@ export type ConnectorDragOverlay = {
   bendSegmentIndex?: number;
   points?: CanvasPoint[];
   point: CanvasPoint;
-  candidate?: ConnectorAnchorCandidate;
+  candidate?: ConnectorAnchorCandidate | undefined;
 };
 
 /** Dragging an existing connection's endpoint handle to reconnect it (3.2.2). */
@@ -65,7 +65,7 @@ export type ConnectorEndpointDragGesture = {
   /** The other (unmoved) endpoint's objectId - excluded from candidate hit-testing to prevent self-loops. */
   otherObjectId: string;
   point: CanvasPoint;
-  candidate?: ConnectorAnchorCandidate;
+  candidate?: ConnectorAnchorCandidate | undefined;
 };
 
 /** Dragging a brand-new connector from an object's edge port or body (3.3.2). */
@@ -76,7 +76,7 @@ export type ConnectorCreateGesture = {
   startWorld: CanvasPoint;
   point: CanvasPoint;
   hasDragged: boolean;
-  candidate?: ConnectorAnchorCandidate;
+  candidate?: ConnectorAnchorCandidate | undefined;
 };
 
 /** Dragging one selected connector segment perpendicular to its axis. */

@@ -34,12 +34,16 @@ import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
 import { validateToolArguments, type TSchema } from "@mariozechner/pi-ai";
+import { Cause, Data, Effect, Schema } from "effect";
+import { runPromiseFacade, runSyncFacade } from "../lib/facade";
+import { invariant } from "../lib/invariant";
 import {
   createInteractiveCanvasState,
   reduceInteractiveCanvasState,
   type CanvasAgentPatchOperation,
 } from "../state/actions";
 import {
+  CanvasDocumentInvalidError,
   validateInteractiveCanvasDocument,
   type InteractiveCanvasDocument,
 } from "../state/schema";
@@ -134,17 +138,76 @@ const workflowToolsByName = new Map(workflowTools.map((tool) => [tool.name, tool
 /**
  * Raised when the canvas file changed on disk since this session last read or
  * wrote it. The message is written for the calling agent: it names the fix.
+ * A tagged error, and still an `Error` named "CanvasFileConflictError", so
+ * Promise and sync callers can keep matching it with `instanceof`.
  */
-export class CanvasFileConflictError extends Error {
-  constructor(readonly canvasPath: string) {
-    super(
-      `The canvas file ${basename(canvasPath)} changed on disk since it was opened `
-      + "(another editor saved it). This edit was NOT saved. Call canvas_open again "
-      + "to reload the current board, then redo the edit against it.",
-    );
-    this.name = "CanvasFileConflictError";
+export class CanvasFileConflictError extends Data.TaggedError("CanvasFileConflictError")<{
+  readonly canvasPath: string;
+  readonly message: string;
+}> {
+  constructor(canvasPath: string) {
+    super({
+      canvasPath,
+      message: `The canvas file ${basename(canvasPath)} changed on disk since it was opened `
+        + "(another editor saved it). This edit was NOT saved. Call canvas_open again "
+        + "to reload the current board, then redo the edit against it.",
+    });
   }
 }
+
+/** A board that is not a valid canvas document: unparseable JSON, or a document the validator refuses. */
+export { CanvasDocumentInvalidError };
+
+/** A read or write of the canvas file failed. The message is the file system's own. */
+export class CanvasFileIoError extends Data.TaggedError("CanvasFileIoError")<{
+  readonly path: string;
+  readonly message: string;
+  readonly cause: unknown;
+}> {}
+
+/** A workflow tool's Promise rejected. The message is the rejection's own. */
+export class ToolkitToolError extends Data.TaggedError("ToolkitToolError")<{
+  readonly tool: string;
+  readonly message: string;
+  readonly cause: unknown;
+}> {}
+
+/** Every typed failure of the toolkit's file lifecycle. */
+export type CanvasFileError = CanvasFileConflictError | CanvasDocumentInvalidError | CanvasFileIoError;
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function fileIo<A>(path: string, run: () => A): Effect.Effect<A, CanvasFileIoError> {
+  return Effect.try({
+    try: run,
+    catch: (cause) => new CanvasFileIoError({ path, message: errorMessage(cause), cause }),
+  });
+}
+
+const decodeJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+/** Decode the file's text as JSON at the read boundary. The document itself is checked by the validator. */
+function decodeCanvasJson(canvasPath: string, raw: Buffer): Effect.Effect<unknown, CanvasDocumentInvalidError> {
+  return decodeJsonText(raw.toString("utf8")).pipe(
+    Effect.mapError((error) => new CanvasDocumentInvalidError({
+      message: `${basename(canvasPath)} is not valid JSON: ${error.message}`,
+    })),
+  );
+}
+
+/** The validator's verdict as an Effect: the normalized document, or the first five issues under `lead`. */
+function validated(
+  value: unknown,
+  lead: string,
+): Effect.Effect<InteractiveCanvasDocument, CanvasDocumentInvalidError> {
+  const validation = validateInteractiveCanvasDocument(value);
+  if (validation.ok) return Effect.succeed(validation.document);
+  const issues = validation.issues.slice(0, 5).map((issue) => `${issue.path}: ${issue.message}`);
+  return Effect.fail(new CanvasDocumentInvalidError({ message: `${lead}: ${issues.join("; ")}` }));
+}
+
 
 /**
  * A layout session whose authority is a file on disk.
@@ -200,17 +263,16 @@ function canvasIdOf(canvasPath: string): string {
  * it — that is how a style change made in Studio reaches an open session.
  * `options.canvasStyle` overrides the file.
  */
-export function openCanvasFile(
+export const openCanvasFileEffect = Effect.fn("canvas.toolkit.openCanvasFile")(function* (
   canvasPath: string,
-  options: { canvasStyle?: CanvasStyle } = {},
-): CanvasFileSession {
-  const raw = readFileSync(canvasPath);
-  const baseline = JSON.parse(raw.toString("utf8")) as InteractiveCanvasDocument;
-  const validation = validateInteractiveCanvasDocument(baseline);
-  if (!validation.ok) {
-    const issues = validation.issues.slice(0, 5).map((issue) => `${issue.path}: ${issue.message}`);
-    throw new Error(`${basename(canvasPath)} is not a valid canvas document: ${issues.join("; ")}`);
-  }
+  options: { canvasStyle?: CanvasStyle | undefined } = {},
+) {
+  const raw = yield* fileIo(canvasPath, () => readFileSync(canvasPath));
+  const parsed = yield* decodeCanvasJson(canvasPath, raw);
+  yield* validated(parsed, `${basename(canvasPath)} is not a valid canvas document`);
+  // The session keeps the file's own document, not the validator's normalized
+  // copy: the validator just accepted it, so it has the document's shape.
+  const baseline = parsed as InteractiveCanvasDocument;
   const baselineHash = sha256(raw);
   const frame = injectedPageFrame(baseline);
   const draft = draftWithPageFrame(baseline);
@@ -257,7 +319,7 @@ export function openCanvasFile(
     onRender: () => {},
   });
 
-  return {
+  const file: CanvasFileSession = {
     canvasId,
     canvasPath,
     session,
@@ -267,6 +329,15 @@ export function openCanvasFile(
     injectedFrameId: frame?.id ?? null,
     conflicted: false,
   };
+  return file;
+});
+
+/** Promise-free facade of `openCanvasFileEffect`: throws the typed error, as the pre-Effect function threw. */
+export function openCanvasFile(
+  canvasPath: string,
+  options: { canvasStyle?: CanvasStyle | undefined } = {},
+): CanvasFileSession {
+  return runSyncFacade(openCanvasFileEffect(canvasPath, options));
 }
 
 /**
@@ -274,8 +345,11 @@ export function openCanvasFile(
  * frame, titled like the board, as a board Studio creates does. The write
  * refuses a file that already exists, so a create never replaces a board.
  */
-export function createCanvasFile(canvasPath: string, title: string): CanvasFileSession {
-  const validation = validateInteractiveCanvasDocument(draftWithPageFrame({
+export const createCanvasFileEffect = Effect.fn("canvas.toolkit.createCanvasFile")(function* (
+  canvasPath: string,
+  title: string,
+) {
+  const document = yield* validated(draftWithPageFrame({
     schemaVersion: 1,
     id: canvasIdOf(canvasPath),
     title,
@@ -284,13 +358,14 @@ export function createCanvasFile(canvasPath: string, title: string): CanvasFileS
     objects: [],
     connections: [],
     annotations: [],
-  }));
-  if (!validation.ok) {
-    const issues = validation.issues.slice(0, 5).map((issue) => `${issue.path}: ${issue.message}`);
-    throw new Error(`The new board failed canvas validation: ${issues.join("; ")}`);
-  }
-  writeFileSync(canvasPath, `${JSON.stringify(validation.document, null, 2)}\n`, { flag: "wx" });
-  return openCanvasFile(canvasPath);
+  }), "The new board failed canvas validation");
+  yield* fileIo(canvasPath, () => writeFileSync(canvasPath, `${JSON.stringify(document, null, 2)}\n`, { flag: "wx" }));
+  return yield* openCanvasFileEffect(canvasPath);
+});
+
+/** Sync facade of `createCanvasFileEffect`. */
+export function createCanvasFile(canvasPath: string, title: string): CanvasFileSession {
+  return runSyncFacade(createCanvasFileEffect(canvasPath, title));
 }
 
 const SEVERITY_GROUPS: ReadonlyArray<[Diagnostic["severity"], string]> = [
@@ -319,11 +394,28 @@ function plural(count: number, one: string, many = `${one}s`): string {
  * last read or wrote it conflicts the session here too, so the check never
  * approves a board the file no longer holds.
  */
-export function checkCanvasFile(file: CanvasFileSession, label: string): LayoutToolRenderResult {
-  if (!file.conflicted && sha256(readFileSync(file.canvasPath)) !== file.diskHash) file.conflicted = true;
-  if (file.conflicted) {
-    return { isError: true, text: new CanvasFileConflictError(file.canvasPath).message };
+export const checkCanvasFileEffect = Effect.fn("canvas.toolkit.checkCanvasFile")(function* (
+  file: CanvasFileSession,
+  label: string,
+) {
+  if (!file.conflicted) {
+    const raw = yield* fileIo(file.canvasPath, () => readFileSync(file.canvasPath));
+    if (sha256(raw) !== file.diskHash) file.conflicted = true;
   }
+  if (file.conflicted) {
+    const refused: LayoutToolRenderResult = { isError: true, text: new CanvasFileConflictError(file.canvasPath).message };
+    return refused;
+  }
+  return checkedBoard(file, label);
+});
+
+/** Sync facade of `checkCanvasFileEffect`. */
+export function checkCanvasFile(file: CanvasFileSession, label: string): LayoutToolRenderResult {
+  return runSyncFacade(checkCanvasFileEffect(file, label));
+}
+
+/** The check's report for a session whose file still matches it. */
+function checkedBoard(file: CanvasFileSession, label: string): LayoutToolRenderResult {
   const diagnostics = sessionDiagnostics(file.session, FINISHING_RULES);
   const board = draftForDisk(file);
   const sections = board.objects.filter((object) => object.type === "section").length;
@@ -403,15 +495,15 @@ function draftForDisk(file: CanvasFileSession): InteractiveCanvasDocument {
 }
 
 /** Write through a sibling temp file and rename — atomic on one filesystem, as Studio saves. */
-function writeFileAtomic(filePath: string, contents: string): void {
+function writeFileAtomic(filePath: string, contents: string): Effect.Effect<void, CanvasFileIoError> {
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tempPath, contents);
-  try {
-    renameSync(tempPath, filePath);
-  } catch (error) {
-    try { unlinkSync(tempPath); } catch { /* the rename error is the one worth reporting */ }
-    throw error;
-  }
+  return fileIo(filePath, () => writeFileSync(tempPath, contents)).pipe(
+    Effect.andThen(fileIo(filePath, () => renameSync(tempPath, filePath)).pipe(
+      Effect.tapError(() => Effect.sync(() => {
+        try { unlinkSync(tempPath); } catch { /* the rename error is the one worth reporting */ }
+      })),
+    )),
+  );
 }
 
 export interface PersistResult {
@@ -443,40 +535,54 @@ export interface PersistResult {
  *    hash and persisted base. `session.baseline` stays the document as opened,
  *    so the cumulative diff `look` reports reads "since canvas_open".
  */
-export function persistCanvasFile(
+export const persistCanvasFileEffect = Effect.fn("canvas.toolkit.persistCanvasFile")(function* (
   file: CanvasFileSession,
-  summary = "Agent edit",
-): PersistResult {
-  const raw = readFileSync(file.canvasPath);
+  summary: string = "Agent edit",
+) {
+  const raw = yield* fileIo(file.canvasPath, () => readFileSync(file.canvasPath));
   if (sha256(raw) !== file.diskHash) {
     file.conflicted = true;
-    throw new CanvasFileConflictError(file.canvasPath);
+    return yield* new CanvasFileConflictError(file.canvasPath);
   }
   const target = draftForDisk(file);
   const operations = diffDocuments(file.persisted, target);
-  if (operations.length === 0) return { written: false, operations, residual: 0 };
+  if (operations.length === 0) {
+    const unchanged: PersistResult = { written: false, operations, residual: 0 };
+    return unchanged;
+  }
 
-  const onDisk = JSON.parse(raw.toString("utf8")) as InteractiveCanvasDocument;
+  // The bytes hash to what this session last read or wrote, and every such
+  // document passed the validator, so it has the document's shape.
+  const onDisk = (yield* decodeCanvasJson(file.canvasPath, raw)) as InteractiveCanvasDocument;
   const next = reduceInteractiveCanvasState(createInteractiveCanvasState(onDisk), {
     type: "canvas.applyAgentPatch",
     operations,
     summary,
   }).document;
-  const validation = validateInteractiveCanvasDocument(next);
-  if (!validation.ok) {
-    const issues = validation.issues.slice(0, 5).map((issue) => `${issue.path}: ${issue.message}`);
-    throw new Error(`The edited board failed canvas validation and was not saved: ${issues.join("; ")}`);
-  }
-  const contents = `${JSON.stringify(validation.document, null, 2)}\n`;
-  writeFileAtomic(file.canvasPath, contents);
+  const document = yield* validated(next, "The edited board failed canvas validation and was not saved");
+  const contents = `${JSON.stringify(document, null, 2)}\n`;
+  yield* writeFileAtomic(file.canvasPath, contents);
   file.diskHash = sha256(contents);
+  // A round trip of the document just serialized: the same plain JSON tree.
   file.persisted = JSON.parse(contents) as InteractiveCanvasDocument;
   file.session.baselineHash = file.diskHash;
-  return {
+  const written: PersistResult = {
     written: true,
     operations,
     residual: diffDocuments(file.persisted, target).length,
   };
+  return written;
+});
+
+/**
+ * Sync facade of `persistCanvasFileEffect`: throws `CanvasFileConflictError`,
+ * `CanvasDocumentInvalidError` or `CanvasFileIoError` as the pre-Effect function threw.
+ */
+export function persistCanvasFile(
+  file: CanvasFileSession,
+  summary = "Agent edit",
+): PersistResult {
+  return runSyncFacade(persistCanvasFileEffect(file, summary));
 }
 
 /**
@@ -598,7 +704,6 @@ export interface ToolkitCallResult extends LayoutToolRenderResult {
   persisted?: PersistResult;
 }
 
-// TODO(port:A-FN): callToolkitTool: it reads `arguments`
 /**
  * Run one toolkit tool against a file session, then save.
  *
@@ -609,58 +714,98 @@ export interface ToolkitCallResult extends LayoutToolRenderResult {
  * `look` leave the draft untouched and write nothing. A failed save comes back
  * as an error result — the edit is not on disk, whatever the tool text said.
  */
-export async function callToolkitTool(
-  file: CanvasFileSession,
-  name: string,
+/**
+ * The arguments checked against the tool's schema: the converted params, or
+ * the refusal text. pi-ai's `validateToolArguments` reports a miss by throwing.
+ */
+function checkedArguments(
+  tool: ToolkitTool,
   args: Record<string, unknown>,
-): Promise<ToolkitCallResult> {
-  const tool = toolkitToolsByName.get(name);
-  if (!tool) {
-    return { isError: true, text: `ERROR · ${name} — not a canvas toolkit tool.` };
-  }
-  if (file.conflicted) {
-    return { isError: true, text: new CanvasFileConflictError(file.canvasPath).message };
-  }
+): { readonly params: Record<string, unknown> } | { readonly refusal: string } {
   const malformed = malformedModes(tool.parameters, args);
   if (malformed.length > 0) {
     return {
-      isError: true,
-      text: malformed.length === 1
-        ? `ERROR · ${name} — ${malformed[0]}`
-        : [`ERROR · ${name}`, ...malformed.map((line) => `  - ${line}`)].join("\n"),
+      refusal: malformed.length === 1
+        ? `ERROR · ${tool.name} — ${malformed[0]}`
+        : [`ERROR · ${tool.name}`, ...malformed.map((line) => `  - ${line}`)].join("\n"),
     };
   }
-  let params: Record<string, unknown>;
   try {
-    params = validateToolArguments(
+    const params = validateToolArguments(
       { name: tool.name, description: tool.description, parameters: tool.parameters },
       { type: "toolCall", id: randomUUID(), name: tool.name, arguments: args },
     ) as Record<string, unknown>;
+    return { params };
   } catch (error) {
     const hints = enumMissHints(tool.parameters, args);
     return {
-      isError: true,
-      text: [
-        `ERROR · ${name} — ${error instanceof Error ? error.message : String(error)}`,
+      refusal: [
+        `ERROR · ${tool.name} — ${errorMessage(error)}`,
         ...hints.map((hint) => `  hint · ${hint}`),
       ].join("\n"),
     };
   }
+}
+
+/** Run the named tool against the session's runtime. Only a workflow tool's Promise can fail. */
+function runToolkitTool(
+  file: CanvasFileSession,
+  tool: ToolkitTool,
+  params: Record<string, unknown>,
+): Effect.Effect<LayoutToolRenderResult, ToolkitToolError> {
+  if (tool.kind === "operation") return Effect.sync(() => file.runtime.operation(tool.name, params));
+  const workflow = workflowToolsByName.get(tool.name);
+  invariant(workflow !== undefined, `toolkit tool ${tool.name} is not a workflow tool`);
+  return Effect.tryPromise({
+    try: () => workflow.invoke(file.runtime, params),
+    catch: (cause) => new ToolkitToolError({ tool: tool.name, message: errorMessage(cause), cause }),
+  });
+}
+
+export const callToolkitToolEffect = Effect.fn("canvas.toolkit.callToolkitTool")(function* (
+  file: CanvasFileSession,
+  name: string,
+  args: Record<string, unknown>,
+) {
+  const tool = toolkitToolsByName.get(name);
+  if (!tool) {
+    const unknown: ToolkitCallResult = { isError: true, text: `ERROR · ${name} — not a canvas toolkit tool.` };
+    return unknown;
+  }
+  if (file.conflicted) {
+    const refused: ToolkitCallResult = { isError: true, text: new CanvasFileConflictError(file.canvasPath).message };
+    return refused;
+  }
+  const checked = checkedArguments(tool, args);
+  if ("refusal" in checked) {
+    const refused: ToolkitCallResult = { isError: true, text: checked.refusal };
+    return refused;
+  }
 
   const before = file.session.draft;
-  const result: LayoutToolRenderResult = tool.kind === "operation"
-    ? file.runtime.operation(name, params)
-    : await workflowToolsByName.get(name)!.invoke(file.runtime, params);
-  if (result.isError || file.session.draft === before) return result;
+  const result = yield* runToolkitTool(file, tool, checked.params);
+  if (result.isError || file.session.draft === before) {
+    const unsaved: ToolkitCallResult = result;
+    return unsaved;
+  }
 
-  try {
-    const persisted = persistCanvasFile(file, `${name} (canvas toolkit)`);
-    return { ...result, persisted };
-  } catch (error) {
-    return {
+  // A failed save, typed or not, comes back as an error result: the edit is
+  // not on disk, whatever the tool text said.
+  return yield* persistCanvasFileEffect(file, `${name} (canvas toolkit)`).pipe(
+    Effect.map((persisted): ToolkitCallResult => ({ ...result, persisted })),
+    Effect.catchCause((cause) => Effect.succeed<ToolkitCallResult>({
       ...result,
       isError: true,
-      text: `${result.text}\n\nSAVE FAILED · ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
+      text: `${result.text}\n\nSAVE FAILED · ${errorMessage(Cause.squash(cause))}`,
+    })),
+  );
+});
+
+/** Promise facade of `callToolkitToolEffect`, for canvas-mcp. A workflow tool's rejection rejects it. */
+export function callToolkitTool(
+  file: CanvasFileSession,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<ToolkitCallResult> {
+  return runPromiseFacade(callToolkitToolEffect(file, name, args));
 }
