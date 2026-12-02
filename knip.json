@@ -49,10 +49,6 @@
         "src/**/*.ts",
         "src/**/*.tsx",
         "zz-dom-capture.ts"
-      ],
-      "ignoreDependencies": [
-        "react",
-        "react-dom"
       ]
     },
     "packages/studio": {

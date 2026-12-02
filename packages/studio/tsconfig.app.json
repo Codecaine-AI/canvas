@@ -4,8 +4,6 @@
   "compilerOptions": {
     "resolveJsonModule": true,
     "isolatedModules": true,
-    // The canvas package's React mount entry (src/react/*.tsx) is in the program through its index.
-    "jsx": "react-jsx",
     "types": ["vite/client", "node", "bun"],
     "paths": {
       "@/*": ["./src/*"]
