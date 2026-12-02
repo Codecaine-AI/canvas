@@ -9,6 +9,12 @@
   },
   "description": "Measures and wraps text the way the browser paints it (bundled Inter 3.19 and IBM Plex Mono 2.5), without rendering.",
   "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "./src/index.ts",
+    "./src/table-backend.ts",
+    "./src/pretext-binding.ts"
+  ],
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
