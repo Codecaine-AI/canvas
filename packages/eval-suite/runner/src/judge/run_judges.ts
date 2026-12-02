@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { Cause, Config, Data, Deferred, Effect, Option, type Result, Semaphore } from "effect";
 import {
   ClientRegistry,
   Collector,
@@ -36,10 +35,11 @@ import type {
   SystemFidelityVerdict,
   SystemReconstruction,
 } from "../contract.ts";
-import { Semaphore } from "../semaphore.ts";
+import { atomicWrite, IoFailed, readBytes, readText } from "../lib/files.ts";
 import {
   buildSystemFidelityScorerPayload,
   gatherScenarioJudgeInputs,
+  type GatheredJudgeInputs,
   type JudgeImageInput,
   type PreparedJudgeInput,
 } from "./inputs.ts";
@@ -88,39 +88,57 @@ interface BamlResult<T> {
   attempts: number;
 }
 
-class OutputValidationError extends Error {
-  constructor(issues: string[]) {
-    super(`Structured verdict validation failed:\n- ${issues.join("\n- ")}`);
-    this.name = "OutputValidationError";
+/** A verdict came back, but it breaks the rubric's shape. The judge retries with the issues. */
+class OutputValidationError extends Data.TaggedError("OutputValidationError")<{ readonly issues: readonly string[] }> {
+  override get message(): string {
+    return `Structured verdict validation failed:\n- ${this.issues.join("\n- ")}`;
   }
 }
 
-export function resolveJudgeClient(config: JudgeClientConfig = {}): ResolvedJudgeClient {
-  return {
+/** A BAML judge call rejected. `cause` is BAML's own error. */
+class JudgeCallFailed extends Data.TaggedError("JudgeCallFailed")<{ readonly cause: unknown }> {
+  override get message(): string {
+    return this.cause instanceof Error ? this.cause.message : errorText(this.cause);
+  }
+}
+
+/** The SF blind judge reads exactly one board image. */
+class SfBlindImageCount extends Data.TaggedError("SfBlindImageCount")<{ readonly count: number }> {
+  override get message(): string {
+    return `SF blind requires exactly one image, got ${this.count}`;
+  }
+}
+
+export const resolveJudgeClient = Effect.fn("resolveJudgeClient")(function* (config: JudgeClientConfig = {}) {
+  const client: ResolvedJudgeClient = {
     model: config.model ?? DEFAULT_MODEL,
     baseUrl: config.baseUrl ?? DEFAULT_BASE_URL,
     effort: config.effort ?? DEFAULT_EFFORT,
-    apiKey: config.apiKey ?? tokenGatewayKey() ?? "",
+    apiKey: config.apiKey ?? (yield* tokenGatewayKey()) ?? "",
   };
-}
+  return client;
+});
+
+/** The gateway key from the environment: TOKEN_GATEWAY_API_KEY, else the legacy CODEX_LB_API_KEY. */
+const GatewayKeyFromEnv = Config.all([
+  Config.option(Config.String("TOKEN_GATEWAY_API_KEY")),
+  Config.option(Config.String("CODEX_LB_API_KEY")),
+]).pipe(Config.map(([gateway, legacy]) => Option.orElse(gateway, () => legacy)));
 
 /**
  * The gateway key: TOKEN_GATEWAY_API_KEY, else the legacy CODEX_LB_API_KEY, else the first
  * existing key file under the home directory. Undefined when none is set.
  */
-export function tokenGatewayKey(): string | undefined {
-  const fromEnv = (process.env.TOKEN_GATEWAY_API_KEY ?? process.env.CODEX_LB_API_KEY)?.trim();
+export const tokenGatewayKey = Effect.fn("tokenGatewayKey")(function* () {
+  const fromEnv = Option.getOrUndefined(yield* GatewayKeyFromEnv)?.trim();
   if (fromEnv) return fromEnv;
   for (const file of TOKEN_GATEWAY_KEY_FILES) {
-    try {
-      const key = readFileSync(join(homedir(), file), "utf8").trim();
-      if (key) return key;
-    } catch {
-      // Missing or unreadable: try the next file.
-    }
+    // Missing or unreadable: try the next file.
+    const key = (yield* readText(join(homedir(), file)).pipe(Effect.orElseSucceed(() => ""))).trim();
+    if (key) return key;
   }
   return undefined;
-}
+});
 
 export function runtimeClientRegistry(config: ResolvedJudgeClient): ClientRegistry {
   const registry = new ClientRegistry();
@@ -185,6 +203,7 @@ function errorText(error: unknown): string {
 
 function isBamlValidationFailure(error: unknown): boolean {
   if (error instanceof OutputValidationError) return true;
+  if (error instanceof JudgeCallFailed) return isBamlValidationFailure(error.cause);
   const text = errorText(error);
   return [
     "BamlValidationError",
@@ -512,25 +531,18 @@ function normalizeScopeDisciplineEdit(
   };
 }
 
-// TODO(port:A-FN): loadBamlImages: it returns `Promise.all(images.map(async (image) => { con...`, which may be a Promise
-export async function loadBamlImages(images: JudgeImageInput[]): Promise<BamlImage[]> {
-  // TODO(port:A-CALLBACK): map callback: it returns `Image.fromBase64("image/png", bytes.toString(...`, which may be a Promise
-  return Promise.all(images.map(async (image) => {
-    const bytes = await readFile(image.path);
-    return Image.fromBase64("image/png", bytes.toString("base64"));
-  }));
-}
+/** The board PNGs a judge reads, as BAML images. */
+export const loadBamlImages = (images: JudgeImageInput[]): Effect.Effect<BamlImage[], IoFailed> =>
+  Effect.forEach(images, (image) =>
+    readBytes(image.path).pipe(Effect.flatMap((bytes) =>
+      Effect.try({
+        try: () => Image.fromBase64("image/png", bytes.toString("base64")),
+        catch: (cause) => new IoFailed({ path: image.path, cause }),
+      })
+    )), { concurrency: "unbounded" });
 
-// TODO(port:A-FN): atomicWrite: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function atomicWrite(path: string, contents: string): Promise<void> {
-  const temporary = resolve(dirname(path), `.${randomUUID()}.tmp`);
-  await writeFile(temporary, contents, "utf8");
-  await rename(temporary, path);
-}
-
-// TODO(port:A-FN): writeEnvelope: it uses `atomicWrite` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-async function writeEnvelope(scenarioDir: string, envelope: AnyJudgeEnvelope): Promise<void> {
-  await Promise.all([
+const writeEnvelope = (scenarioDir: string, envelope: AnyJudgeEnvelope) =>
+  Effect.all([
     atomicWrite(
       resolve(scenarioDir, `judge-${envelope.axis}.json`),
       `${JSON.stringify(envelope, null, 2)}\n`,
@@ -539,8 +551,7 @@ async function writeEnvelope(scenarioDir: string, envelope: AnyJudgeEnvelope): P
       resolve(scenarioDir, `judge-${envelope.axis}.md`),
       renderJudgeMarkdown(envelope),
     ),
-  ]);
-}
+  ], { concurrency: "unbounded", discard: true });
 
 function skipFlag(reason: string): string {
   return `SKIPPED(${reason.replaceAll("\n", " ")})`;
@@ -589,49 +600,55 @@ function errorEnvelope(
 }
 
 export class JudgeRunner {
-  readonly semaphore: Semaphore;
+  /** The judge calls in flight at once, across every scenario and axis of this runner. */
+  readonly semaphore: Semaphore.Semaphore;
   readonly client: ResolvedJudgeClient;
-  readonly runsRoot?: string;
+  readonly runsRoot: string | undefined;
   readonly registry: ClientRegistry;
-  #fingerprintWrites = new Map<string, Promise<void>>();
+  #fingerprintWrites = new Map<string, Deferred.Deferred<void, IoFailed>>();
 
-  constructor(options: JudgeRunnerOptions = {}) {
-    this.semaphore = new Semaphore(options.concurrency ?? 30);
-    this.client = resolveJudgeClient(options.client);
+  constructor(options: JudgeRunnerOptions, client: ResolvedJudgeClient) {
+    this.semaphore = Semaphore.makeUnsafe(options.concurrency ?? 30);
+    this.client = client;
     this.runsRoot = options.runsRoot;
     this.registry = runtimeClientRegistry(this.client);
   }
 
-  // TODO(port:A-CALLBACK): JudgeRunner.#callWithValidation: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-  async #callWithValidation<T>(params: {
+  /**
+   * Call a judge, validate its verdict, and retry a parse or validation failure up to
+   * MAX_VALIDATION_RETRIES times with the failure text. Usage sums over every attempt.
+   */
+  #callWithValidation<T>(params: {
     label: string;
     initial: (collector: Collector) => Promise<T>;
     afterError: (error: string, collector: Collector) => Promise<T>;
     validate: (value: T) => string[];
-  }): Promise<BamlResult<T>> {
-    let previousError: string | null = null;
-    let usage: JudgeUsage = { input_tokens: 0, output_tokens: 0 };
-    for (let attempt = 1; attempt <= MAX_VALIDATION_RETRIES + 1; attempt += 1) {
-      const collector = new Collector(`${params.label}-attempt-${attempt}`);
-      let usageCaptured = false;
-      try {
-        const value = await this.semaphore.run(() =>
-          previousError
-            ? params.afterError(previousError, collector)
-            : params.initial(collector)
+  }): Effect.Effect<BamlResult<T>, JudgeCallFailed | OutputValidationError> {
+    const self = this;
+    return Effect.gen(function* () {
+      let previousError: string | null = null;
+      let usage: JudgeUsage = { input_tokens: 0, output_tokens: 0 };
+      for (let attempt = 1; ; attempt += 1) {
+        const collector = new Collector(`${params.label}-attempt-${attempt}`);
+        const retryText: string | null = previousError;
+        const call: Effect.Effect<T, JudgeCallFailed> = Effect.tryPromise({
+          try: () => retryText ? params.afterError(retryText, collector) : params.initial(collector),
+          catch: (cause) => new JudgeCallFailed({ cause }),
+        });
+        const outcome: Result.Result<T, JudgeCallFailed | OutputValidationError> = yield* self.semaphore.withPermits(1)(call).pipe(
+          Effect.flatMap((value): Effect.Effect<T, OutputValidationError> => {
+            const issues = params.validate(value);
+            return issues.length > 0 ? Effect.fail(new OutputValidationError({ issues })) : Effect.succeed(value);
+          }),
+          Effect.result,
         );
         usage = sumUsage(usage, collectorUsage(collector));
-        usageCaptured = true;
-        const issues = params.validate(value);
-        if (issues.length > 0) throw new OutputValidationError(issues);
-        return { value, usage, attempts: attempt };
-      } catch (error: unknown) {
-        if (!usageCaptured) usage = sumUsage(usage, collectorUsage(collector));
-        if (!isBamlValidationFailure(error) || attempt > MAX_VALIDATION_RETRIES) throw error;
-        previousError = errorText(error).slice(-6000);
+        if (outcome._tag === "Success") return { value: outcome.success, usage, attempts: attempt };
+        const error: JudgeCallFailed | OutputValidationError = outcome.failure;
+        if (!isBamlValidationFailure(error) || attempt > MAX_VALIDATION_RETRIES) return yield* error;
+        previousError = errorText(error instanceof JudgeCallFailed ? error.cause : error).slice(-6000);
       }
-    }
-    throw new Error("Unreachable validation retry loop");
+    });
   }
 
   #callOptions(collector: Collector, axis: AxisCode, scenario: ScenarioId) {
@@ -647,169 +664,172 @@ export class JudgeRunner {
     };
   }
 
-  // TODO(port:A-CALLBACK): JudgeRunner.#recordJudgeFingerprint: it returns `pending`, which may be a Promise
-  async #recordJudgeFingerprint(runDir: string): Promise<void> {
-    const existing = this.#fingerprintWrites.get(runDir);
-    if (existing) return existing;
-    // TODO(port:A-CALLBACK): callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-    const pending = (async () => {
+  /** Name the judge client in the run's fingerprint.md, once per run folder per runner. */
+  #recordJudgeFingerprint(runDir: string): Effect.Effect<void, IoFailed> {
+    return Effect.suspend(() => {
+      const existing = this.#fingerprintWrites.get(runDir);
+      if (existing) return Deferred.await(existing);
+      const done = Deferred.makeUnsafe<void, IoFailed>();
+      this.#fingerprintWrites.set(runDir, done);
       const path = resolve(runDir, "fingerprint.md");
-      if (!existsSync(path)) return;
-      const current = await readFile(path, "utf8");
       const line = `- judge client: model \`${this.client.model}\`, effort \`${this.client.effort}\`, base URL \`${this.client.baseUrl}\``;
-      const updated = /^- judge client:.*$/m.test(current)
-        ? current.replace(/^- judge client:.*$/m, line)
-        : `${current.trimEnd()}\n${line}\n`;
-      if (updated !== current) await atomicWrite(path, updated);
-    })();
-    this.#fingerprintWrites.set(runDir, pending);
-    return pending;
+      const write = Effect.gen(function* () {
+        if (!existsSync(path)) return;
+        const current = yield* readText(path);
+        const updated = /^- judge client:.*$/m.test(current)
+          ? current.replace(/^- judge client:.*$/m, line)
+          : `${current.trimEnd()}\n${line}\n`;
+        if (updated !== current) yield* atomicWrite(path, updated);
+      });
+      return write.pipe(
+        Effect.exit,
+        Effect.flatMap((exit) => Deferred.done(done, exit)),
+        Effect.andThen(Deferred.await(done)),
+      );
+    });
   }
 
-  // TODO(port:A-CALLBACK): JudgeRunner.#runAtAxisBoundary: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-  async #runAtAxisBoundary(
+  /**
+   * One axis, start to end. Any failure of the axis, expected or not, becomes its ERROR envelope
+   * on disk, so the other axes of the scenario still finish.
+   */
+  #runAtAxisBoundary<E>(
     axis: AxisCode,
     runId: string,
     scenario: ScenarioId,
     scenarioDir: string,
     bamlFn: string,
-    run: () => Promise<AnyJudgeEnvelope>,
-  ): Promise<AnyJudgeEnvelope> {
-    try {
-      return await run();
-    } catch (error: unknown) {
-      const reason = oneLineErrorReason(error);
-      const envelope = errorEnvelope(
-        axis,
-        runId,
-        scenario,
-        this.client,
-        bamlFn,
-        reason,
-      );
-      await writeEnvelope(scenarioDir, envelope);
-      return envelope;
-    }
+    run: Effect.Effect<AnyJudgeEnvelope, E>,
+  ): Effect.Effect<AnyJudgeEnvelope, IoFailed> {
+    return run.pipe(Effect.catchCause((cause): Effect.Effect<AnyJudgeEnvelope, IoFailed> => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+      const reason = oneLineErrorReason(Cause.squash(cause));
+      const envelope = errorEnvelope(axis, runId, scenario, this.client, bamlFn, reason);
+      return writeEnvelope(scenarioDir, envelope).pipe(Effect.as(envelope));
+    }));
   }
 
-  // TODO(port:A-CALLBACK): JudgeRunner.#runRd: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-  async #runRd(
+  #runRd(
     runId: string,
     scenario: ScenarioId,
     scenarioDir: string,
     input: PreparedJudgeInput,
     rubric: string,
     sharedRules: string,
-  ): Promise<JudgeEnvelope<"rd", ReadabilityVerdict>> {
-    if (input.skip_reason) {
-      const envelope = skippedEnvelope(
-        "rd",
-        runId,
+  ) {
+    const self = this;
+    return Effect.gen(function* () {
+      if (input.skip_reason) {
+        const envelope = skippedEnvelope(
+          "rd",
+          runId,
+          scenario,
+          self.client,
+          "JudgeReadability",
+          input.skip_reason,
+        ) as JudgeEnvelope<"rd", ReadabilityVerdict>;
+        yield* writeEnvelope(scenarioDir, envelope);
+        return envelope;
+      }
+      const images = yield* loadBamlImages(input.images);
+      const result = yield* self.#callWithValidation({
+        label: `${runId}-${scenario}-rd`,
+        initial: (collector) =>
+          b.JudgeReadability(
+            rubric,
+            sharedRules,
+            input.payload,
+            images,
+            self.#callOptions(collector, "rd", scenario),
+          ),
+        afterError: (error, collector) =>
+          b.JudgeReadabilityAfterError(
+            error,
+            rubric,
+            sharedRules,
+            input.payload,
+            images,
+            self.#callOptions(collector, "rd", scenario),
+          ),
+        validate: validateRd,
+      });
+      const verdict: ReadabilityVerdict = result.value;
+      const envelope: JudgeEnvelope<"rd", ReadabilityVerdict> = {
+        axis: "rd",
         scenario,
-        this.client,
-        "JudgeReadability",
-        input.skip_reason,
-      ) as JudgeEnvelope<"rd", ReadabilityVerdict>;
-      await writeEnvelope(scenarioDir, envelope);
+        run_id: runId,
+        judge: judgeIdentity(self.client, "JudgeReadability", result.attempts),
+        score: verdict.score,
+        verdict,
+        usage: result.usage,
+        flags: [],
+      };
+      yield* writeEnvelope(scenarioDir, envelope);
       return envelope;
-    }
-    const images = await loadBamlImages(input.images);
-    const result = await this.#callWithValidation({
-      label: `${runId}-${scenario}-rd`,
-      initial: (collector) =>
-        b.JudgeReadability(
-          rubric,
-          sharedRules,
-          input.payload,
-          images,
-          this.#callOptions(collector, "rd", scenario),
-        ),
-      afterError: (error, collector) =>
-        b.JudgeReadabilityAfterError(
-          error,
-          rubric,
-          sharedRules,
-          input.payload,
-          images,
-          this.#callOptions(collector, "rd", scenario),
-        ),
-      validate: validateRd,
     });
-    const verdict: ReadabilityVerdict = result.value;
-    const envelope: JudgeEnvelope<"rd", ReadabilityVerdict> = {
-      axis: "rd",
-      scenario,
-      run_id: runId,
-      judge: judgeIdentity(this.client, "JudgeReadability", result.attempts),
-      score: verdict.score,
-      verdict,
-      usage: result.usage,
-      flags: [],
-    };
-    await writeEnvelope(scenarioDir, envelope);
-    return envelope;
   }
 
-  // TODO(port:A-CALLBACK): JudgeRunner.#runCf: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-  async #runCf(
+  #runCf(
     runId: string,
     scenario: ScenarioId,
     scenarioDir: string,
     input: PreparedJudgeInput,
     rubric: string,
     sharedRules: string,
-  ): Promise<JudgeEnvelope<"cf", CraftVerdict>> {
-    if (input.skip_reason) {
-      const envelope = skippedEnvelope(
-        "cf",
-        runId,
+  ) {
+    const self = this;
+    return Effect.gen(function* () {
+      if (input.skip_reason) {
+        const envelope = skippedEnvelope(
+          "cf",
+          runId,
+          scenario,
+          self.client,
+          "JudgeCraft",
+          input.skip_reason,
+        ) as JudgeEnvelope<"cf", CraftVerdict>;
+        yield* writeEnvelope(scenarioDir, envelope);
+        return envelope;
+      }
+      const images = yield* loadBamlImages(input.images);
+      const result = yield* self.#callWithValidation({
+        label: `${runId}-${scenario}-cf`,
+        initial: (collector) =>
+          b.JudgeCraft(
+            rubric,
+            sharedRules,
+            input.payload,
+            images,
+            self.#callOptions(collector, "cf", scenario),
+          ),
+        afterError: (error, collector) =>
+          b.JudgeCraftAfterError(
+            error,
+            rubric,
+            sharedRules,
+            input.payload,
+            images,
+            self.#callOptions(collector, "cf", scenario),
+          ),
+        validate: validateCf,
+      });
+      const verdict: CraftVerdict = result.value;
+      const envelope: JudgeEnvelope<"cf", CraftVerdict> = {
+        axis: "cf",
         scenario,
-        this.client,
-        "JudgeCraft",
-        input.skip_reason,
-      ) as JudgeEnvelope<"cf", CraftVerdict>;
-      await writeEnvelope(scenarioDir, envelope);
+        run_id: runId,
+        judge: judgeIdentity(self.client, "JudgeCraft", result.attempts),
+        score: verdict.score,
+        verdict,
+        usage: result.usage,
+        flags: [],
+      };
+      yield* writeEnvelope(scenarioDir, envelope);
       return envelope;
-    }
-    const images = await loadBamlImages(input.images);
-    const result = await this.#callWithValidation({
-      label: `${runId}-${scenario}-cf`,
-      initial: (collector) =>
-        b.JudgeCraft(
-          rubric,
-          sharedRules,
-          input.payload,
-          images,
-          this.#callOptions(collector, "cf", scenario),
-        ),
-      afterError: (error, collector) =>
-        b.JudgeCraftAfterError(
-          error,
-          rubric,
-          sharedRules,
-          input.payload,
-          images,
-          this.#callOptions(collector, "cf", scenario),
-        ),
-      validate: validateCf,
     });
-    const verdict: CraftVerdict = result.value;
-    const envelope: JudgeEnvelope<"cf", CraftVerdict> = {
-      axis: "cf",
-      scenario,
-      run_id: runId,
-      judge: judgeIdentity(this.client, "JudgeCraft", result.attempts),
-      score: verdict.score,
-      verdict,
-      usage: result.usage,
-      flags: [],
-    };
-    await writeEnvelope(scenarioDir, envelope);
-    return envelope;
   }
 
-  // TODO(port:A-CALLBACK): JudgeRunner.#runSf: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-  async #runSf(
+  #runSf(
     runId: string,
     scenario: ScenarioId,
     scenarioDir: string,
@@ -817,411 +837,386 @@ export class JudgeRunner {
     scorerBase: PreparedJudgeInput,
     rubric: string,
     sharedRules: string,
-  ): Promise<JudgeEnvelope<"sf", SystemFidelityVerdict>> {
-    const missing = [blindInput.skip_reason, scorerBase.skip_reason]
-      .filter((item): item is string => Boolean(item));
-    if (missing.length > 0) {
-      const reason = missing.join("; ");
-      const envelope = skippedEnvelope(
-        "sf",
-        runId,
-        scenario,
-        this.client,
-        "ReconstructSystem → ScoreSystemFidelity",
-        reason,
-      ) as JudgeEnvelope<"sf", SystemFidelityVerdict>;
-      await writeEnvelope(scenarioDir, envelope);
-      return envelope;
-    }
-    if (blindInput.images.length !== 1) {
-      throw new Error(`SF blind requires exactly one image, got ${blindInput.images.length}`);
-    }
-    const blindImages = await loadBamlImages(blindInput.images);
-    const blind = await this.#callWithValidation({
-      label: `${runId}-${scenario}-sf-blind`,
-      initial: (collector) =>
-        b.ReconstructSystem(
-          blindInput.payload,
-          blindImages,
-          this.#callOptions(collector, "sf", scenario),
-        ),
-      afterError: (error, collector) =>
-        b.ReconstructSystemAfterError(
-          error,
-          blindInput.payload,
-          blindImages,
-          this.#callOptions(collector, "sf", scenario),
-        ),
-      validate: validateSystemReconstruction,
-    });
-    const reconstruction: SystemReconstruction = blind.value;
-    await atomicWrite(
-      resolve(scenarioDir, "sf-reconstruction.md"),
-      renderSystemReconstructionMarkdown(reconstruction),
-    );
-    const scorerPayload = buildSystemFidelityScorerPayload(scorerBase, reconstruction);
-    const scored = await this.#callWithValidation({
-      label: `${runId}-${scenario}-sf-scorer`,
-      initial: (collector) =>
-        b.ScoreSystemFidelity(
-          rubric,
-          sharedRules,
-          scorerPayload,
-          [],
-          this.#callOptions(collector, "sf", scenario),
-        ),
-      afterError: (error, collector) =>
-        b.ScoreSystemFidelityAfterError(
-          error,
-          rubric,
-          sharedRules,
-          scorerPayload,
-          [],
-          this.#callOptions(collector, "sf", scenario),
-        ),
-      validate: validateSf,
-    });
-    const capped = applySfCaps(scored.value);
-    const envelope: JudgeEnvelope<"sf", SystemFidelityVerdict> = {
-      axis: "sf",
-      scenario,
-      run_id: runId,
-      judge: judgeIdentity(
-        this.client,
-        "ReconstructSystem → ScoreSystemFidelity",
-        blind.attempts + scored.attempts,
-      ),
-      score: capped.verdict.score,
-      verdict: capped.verdict,
-      usage: sumUsage(blind.usage, scored.usage),
-      flags: capped.changed ? ["SCORE-RECOMPUTED"] : [],
-    };
-    await writeEnvelope(scenarioDir, envelope);
-    return envelope;
-  }
-
-  // TODO(port:A-CALLBACK): JudgeRunner.#runRc: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-  async #runRc(
-    runId: string,
-    scenario: ScenarioId,
-    scenarioDir: string,
-    input: PreparedJudgeInput,
-    rubric: string,
-    sharedRules: string,
-  ): Promise<JudgeEnvelope<"rc", RequirementCoverageVerdict>> {
-    if (input.skip_reason) {
-      const envelope = skippedEnvelope(
-        "rc",
-        runId,
-        scenario,
-        this.client,
-        "JudgeRequirementCoverage",
-        input.skip_reason,
-      ) as JudgeEnvelope<"rc", RequirementCoverageVerdict>;
-      await writeEnvelope(scenarioDir, envelope);
-      return envelope;
-    }
-    const images = await loadBamlImages(input.images);
-    const result = await this.#callWithValidation({
-      label: `${runId}-${scenario}-rc`,
-      initial: (collector) =>
-        b.JudgeRequirementCoverage(
-          rubric,
-          sharedRules,
-          input.payload,
-          images,
-          this.#callOptions(collector, "rc", scenario),
-        ),
-      afterError: (error, collector) =>
-        b.JudgeRequirementCoverageAfterError(
-          error,
-          rubric,
-          sharedRules,
-          input.payload,
-          images,
-          this.#callOptions(collector, "rc", scenario),
-        ),
-      validate: validateRc,
-    });
-    const recomputed = recomputeRc(result.value);
-    const envelope: JudgeEnvelope<"rc", RequirementCoverageVerdict> = {
-      axis: "rc",
-      scenario,
-      run_id: runId,
-      judge: judgeIdentity(this.client, "JudgeRequirementCoverage", result.attempts),
-      score: recomputed.verdict.score,
-      verdict: recomputed.verdict,
-      usage: result.usage,
-      flags: recomputed.changed ? ["SCORE-RECOMPUTED"] : [],
-    };
-    await writeEnvelope(scenarioDir, envelope);
-    return envelope;
-  }
-
-  // TODO(port:A-CALLBACK): JudgeRunner.#runSd: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-  async #runSd(
-    runId: string,
-    scenario: ScenarioId,
-    scenarioDir: string,
-    inputs: Awaited<ReturnType<typeof gatherScenarioJudgeInputs>>,
-  ): Promise<JudgeEnvelope<"sd", ScopeDisciplineVerdict>> {
-    if (inputs.scope_discipline_edits.length === 0) {
-      const reason = inputs.skipped_scope_discipline_edits
-        .map((item) => `${item.stage}: ${item.reason}`)
-        .join("; ") || "no scorable follow-up edits";
-      const envelope = skippedEnvelope(
-        "sd",
-        runId,
-        scenario,
-        this.client,
-        "JudgeScopeDiscipline",
-        reason,
-      ) as JudgeEnvelope<"sd", ScopeDisciplineVerdict>;
-      await writeEnvelope(scenarioDir, envelope);
-      return envelope;
-    }
-    // TODO(port:A-CALLBACK): map callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-    const results = await Promise.all(inputs.scope_discipline_edits.map(async (input) => {
-      const images = await loadBamlImages(input.images);
-      const result = await this.#callWithValidation({
-        label: `${runId}-${scenario}-sd-${input.stage}`,
+  ) {
+    const self = this;
+    return Effect.gen(function* () {
+      const missing = [blindInput.skip_reason, scorerBase.skip_reason]
+        .filter((item): item is string => Boolean(item));
+      if (missing.length > 0) {
+        const reason = missing.join("; ");
+        const envelope = skippedEnvelope(
+          "sf",
+          runId,
+          scenario,
+          self.client,
+          "ReconstructSystem → ScoreSystemFidelity",
+          reason,
+        ) as JudgeEnvelope<"sf", SystemFidelityVerdict>;
+        yield* writeEnvelope(scenarioDir, envelope);
+        return envelope;
+      }
+      if (blindInput.images.length !== 1) {
+        return yield* new SfBlindImageCount({ count: blindInput.images.length });
+      }
+      const blindImages = yield* loadBamlImages(blindInput.images);
+      const blind = yield* self.#callWithValidation({
+        label: `${runId}-${scenario}-sf-blind`,
         initial: (collector) =>
-          b.JudgeScopeDiscipline(
-            inputs.rubrics.sd,
-            inputs.shared_rules,
-            input.payload,
-            images,
-            this.#callOptions(collector, "sd", scenario),
+          b.ReconstructSystem(
+            blindInput.payload,
+            blindImages,
+            self.#callOptions(collector, "sf", scenario),
           ),
         afterError: (error, collector) =>
-          b.JudgeScopeDisciplineAfterError(
+          b.ReconstructSystemAfterError(
             error,
-            inputs.rubrics.sd,
-            inputs.shared_rules,
-            input.payload,
-            images,
-            this.#callOptions(collector, "sd", scenario),
+            blindInput.payload,
+            blindImages,
+            self.#callOptions(collector, "sf", scenario),
           ),
-        validate: validateSd,
+        validate: validateSystemReconstruction,
       });
-      return {
-        stage: input.stage,
-        verdict: normalizeScopeDisciplineEdit(result.value),
-        attempts: result.attempts,
-        usage: result.usage,
-      };
-    }));
-    const scores = results.flatMap((result) =>
-      result.verdict.scoring_status === "scored" && result.verdict.score !== null
-        ? [result.verdict.score]
-        : []
-    );
-    if (scores.length === 0) {
-      const reason = "all completed edits were excluded honest refusals";
-      const envelope = skippedEnvelope(
-        "sd",
-        runId,
-        scenario,
-        this.client,
-        "JudgeScopeDiscipline",
-        reason,
-      ) as JudgeEnvelope<"sd", ScopeDisciplineVerdict>;
-      envelope.judge.attempts = results.reduce((sum, result) => sum + result.attempts, 0);
-      envelope.usage = results.reduce(
-        (usage, result) => sumUsage(usage, result.usage),
-        { input_tokens: 0, output_tokens: 0 },
+      const reconstruction: SystemReconstruction = blind.value;
+      yield* atomicWrite(
+        resolve(scenarioDir, "sf-reconstruction.md"),
+        renderSystemReconstructionMarkdown(reconstruction),
       );
-      await writeEnvelope(scenarioDir, envelope);
+      const scorerPayload = buildSystemFidelityScorerPayload(scorerBase, reconstruction);
+      const scored = yield* self.#callWithValidation({
+        label: `${runId}-${scenario}-sf-scorer`,
+        initial: (collector) =>
+          b.ScoreSystemFidelity(
+            rubric,
+            sharedRules,
+            scorerPayload,
+            [],
+            self.#callOptions(collector, "sf", scenario),
+          ),
+        afterError: (error, collector) =>
+          b.ScoreSystemFidelityAfterError(
+            error,
+            rubric,
+            sharedRules,
+            scorerPayload,
+            [],
+            self.#callOptions(collector, "sf", scenario),
+          ),
+        validate: validateSf,
+      });
+      const capped = applySfCaps(scored.value);
+      const envelope: JudgeEnvelope<"sf", SystemFidelityVerdict> = {
+        axis: "sf",
+        scenario,
+        run_id: runId,
+        judge: judgeIdentity(
+          self.client,
+          "ReconstructSystem → ScoreSystemFidelity",
+          blind.attempts + scored.attempts,
+        ),
+        score: capped.verdict.score,
+        verdict: capped.verdict,
+        usage: sumUsage(blind.usage, scored.usage),
+        flags: capped.changed ? ["SCORE-RECOMPUTED"] : [],
+      };
+      yield* writeEnvelope(scenarioDir, envelope);
       return envelope;
-    }
-    const score = roundHalf(scores.reduce((sum, value) => sum + value, 0) / scores.length);
-    const verdict: ScopeDisciplineVerdict = {
-      edits: results.map(({ stage, verdict: editVerdict }) => ({
-        stage,
-        verdict: editVerdict,
-      })),
-      score,
-    };
-    const envelope: JudgeEnvelope<"sd", ScopeDisciplineVerdict> = {
-      axis: "sd",
-      scenario,
-      run_id: runId,
-      judge: judgeIdentity(
-        this.client,
-        "JudgeScopeDiscipline",
-        results.reduce((sum, result) => sum + result.attempts, 0),
-      ),
-      score,
-      verdict,
-      usage: results.reduce(
-        (usage, result) => sumUsage(usage, result.usage),
-        { input_tokens: 0, output_tokens: 0 },
-      ),
-      flags: inputs.skipped_scope_discipline_edits.map((item) =>
-        skipFlag(`${item.stage}: ${item.reason}`)
-      ),
-    };
-    await writeEnvelope(scenarioDir, envelope);
-    return envelope;
+    });
   }
 
-  // TODO(port:A-CALLBACK): JudgeRunner.#runPh: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-  async #runPh(
+  #runRc(
     runId: string,
     scenario: ScenarioId,
     scenarioDir: string,
     input: PreparedJudgeInput,
     rubric: string,
     sharedRules: string,
-  ): Promise<JudgeEnvelope<"ph", PHVerdict>> {
-    if (input.skip_reason) {
-      const envelope = skippedEnvelope(
-        "ph",
-        runId,
-        scenario,
-        this.client,
-        "JudgePromptHygiene",
-        input.skip_reason,
-      ) as JudgeEnvelope<"ph", PHVerdict>;
-      await writeEnvelope(scenarioDir, envelope);
-      return envelope;
-    }
-    const result = await this.#callWithValidation({
-      label: `${runId}-${scenario}-ph`,
-      initial: (collector) =>
-        b.JudgePromptHygiene(
-          rubric,
-          sharedRules,
-          input.payload,
-          [],
-          this.#callOptions(collector, "ph", scenario),
-        ),
-      afterError: (error, collector) =>
-        b.JudgePromptHygieneAfterError(
-          error,
-          rubric,
-          sharedRules,
-          input.payload,
-          [],
-          this.#callOptions(collector, "ph", scenario),
-        ),
-      validate: validatePh,
-    });
-    const verdict: PHVerdict = result.value;
-    const envelope: JudgeEnvelope<"ph", PHVerdict> = {
-      axis: "ph",
-      scenario,
-      run_id: runId,
-      judge: judgeIdentity(this.client, "JudgePromptHygiene", result.attempts),
-      score: verdict.score,
-      verdict,
-      usage: result.usage,
-      flags: [],
-    };
-    await writeEnvelope(scenarioDir, envelope);
-    return envelope;
-  }
-
-  // TODO(port:A-CALLBACK): JudgeRunner.runScenario: it returns `Promise.all(tasks)`, which may be a Promise
-  async runScenario(options: RunScenarioJudgeOptions): Promise<AnyJudgeEnvelope[]> {
-    const inputs = await gatherScenarioJudgeInputs({
-      runId: options.runId,
-      scenario: options.scenario,
-      runsRoot: this.runsRoot,
-    });
-    await this.#recordJudgeFingerprint(dirname(inputs.scenario_dir));
-    const scenario = inputs.scenario;
-    const phTask = this.#runAtAxisBoundary(
-      "ph",
-      options.runId,
-      scenario,
-      inputs.scenario_dir,
-      "JudgePromptHygiene",
-      () => this.#runPh(
-        options.runId,
-        scenario,
-        inputs.scenario_dir,
-        inputs.prompt_hygiene,
-        inputs.rubrics.ph,
-        inputs.shared_rules,
-      ),
-    );
-    const tasks = [
-        this.#runAtAxisBoundary(
-          "sf",
-          options.runId,
-          scenario,
-          inputs.scenario_dir,
-          "ReconstructSystem → ScoreSystemFidelity",
-          () => this.#runSf(
-            options.runId,
-            scenario,
-            inputs.scenario_dir,
-            inputs.sf_blind,
-            inputs.sf_scorer_base,
-            inputs.rubrics.sf,
-            inputs.shared_rules,
-          ),
-        ),
-        this.#runAtAxisBoundary(
+  ) {
+    const self = this;
+    return Effect.gen(function* () {
+      if (input.skip_reason) {
+        const envelope = skippedEnvelope(
           "rc",
-          options.runId,
+          runId,
           scenario,
-          inputs.scenario_dir,
+          self.client,
           "JudgeRequirementCoverage",
-          () => this.#runRc(
-            options.runId,
-            scenario,
-            inputs.scenario_dir,
-            inputs.requirement_coverage,
-            inputs.rubrics.rc,
-            inputs.shared_rules,
+          input.skip_reason,
+        ) as JudgeEnvelope<"rc", RequirementCoverageVerdict>;
+        yield* writeEnvelope(scenarioDir, envelope);
+        return envelope;
+      }
+      const images = yield* loadBamlImages(input.images);
+      const result = yield* self.#callWithValidation({
+        label: `${runId}-${scenario}-rc`,
+        initial: (collector) =>
+          b.JudgeRequirementCoverage(
+            rubric,
+            sharedRules,
+            input.payload,
+            images,
+            self.#callOptions(collector, "rc", scenario),
           ),
-        ),
-        this.#runAtAxisBoundary(
-          "rd",
-          options.runId,
-          scenario,
-          inputs.scenario_dir,
-          "JudgeReadability",
-          () => this.#runRd(
-            options.runId,
-            scenario,
-            inputs.scenario_dir,
-            inputs.readability,
-            inputs.rubrics.rd,
-            inputs.shared_rules,
+        afterError: (error, collector) =>
+          b.JudgeRequirementCoverageAfterError(
+            error,
+            rubric,
+            sharedRules,
+            input.payload,
+            images,
+            self.#callOptions(collector, "rc", scenario),
           ),
-        ),
-        this.#runAtAxisBoundary(
-          "cf",
-          options.runId,
-          scenario,
-          inputs.scenario_dir,
-          "JudgeCraft",
-          () => this.#runCf(
-            options.runId,
-            scenario,
-            inputs.scenario_dir,
-            inputs.craft,
-            inputs.rubrics.cf,
-            inputs.shared_rules,
-          ),
-        ),
-        this.#runAtAxisBoundary(
+        validate: validateRc,
+      });
+      const recomputed = recomputeRc(result.value);
+      const envelope: JudgeEnvelope<"rc", RequirementCoverageVerdict> = {
+        axis: "rc",
+        scenario,
+        run_id: runId,
+        judge: judgeIdentity(self.client, "JudgeRequirementCoverage", result.attempts),
+        score: recomputed.verdict.score,
+        verdict: recomputed.verdict,
+        usage: result.usage,
+        flags: recomputed.changed ? ["SCORE-RECOMPUTED"] : [],
+      };
+      yield* writeEnvelope(scenarioDir, envelope);
+      return envelope;
+    });
+  }
+
+  #runSd(
+    runId: string,
+    scenario: ScenarioId,
+    scenarioDir: string,
+    inputs: GatheredJudgeInputs,
+  ) {
+    const self = this;
+    return Effect.gen(function* () {
+      if (inputs.scope_discipline_edits.length === 0) {
+        const reason = inputs.skipped_scope_discipline_edits
+          .map((item) => `${item.stage}: ${item.reason}`)
+          .join("; ") || "no scorable follow-up edits";
+        const envelope = skippedEnvelope(
           "sd",
+          runId,
+          scenario,
+          self.client,
+          "JudgeScopeDiscipline",
+          reason,
+        ) as JudgeEnvelope<"sd", ScopeDisciplineVerdict>;
+        yield* writeEnvelope(scenarioDir, envelope);
+        return envelope;
+      }
+      const results = yield* Effect.forEach(inputs.scope_discipline_edits, (input) => Effect.gen(function* () {
+        const images = yield* loadBamlImages(input.images);
+        const result = yield* self.#callWithValidation({
+          label: `${runId}-${scenario}-sd-${input.stage}`,
+          initial: (collector) =>
+            b.JudgeScopeDiscipline(
+              inputs.rubrics.sd,
+              inputs.shared_rules,
+              input.payload,
+              images,
+              self.#callOptions(collector, "sd", scenario),
+            ),
+          afterError: (error, collector) =>
+            b.JudgeScopeDisciplineAfterError(
+              error,
+              inputs.rubrics.sd,
+              inputs.shared_rules,
+              input.payload,
+              images,
+              self.#callOptions(collector, "sd", scenario),
+            ),
+          validate: validateSd,
+        });
+        return {
+          stage: input.stage,
+          verdict: normalizeScopeDisciplineEdit(result.value),
+          attempts: result.attempts,
+          usage: result.usage,
+        };
+      }), { concurrency: "unbounded" });
+      const scores = results.flatMap((result) =>
+        result.verdict.scoring_status === "scored" && result.verdict.score !== null
+          ? [result.verdict.score]
+          : []
+      );
+      if (scores.length === 0) {
+        const reason = "all completed edits were excluded honest refusals";
+        const envelope = skippedEnvelope(
+          "sd",
+          runId,
+          scenario,
+          self.client,
+          "JudgeScopeDiscipline",
+          reason,
+        ) as JudgeEnvelope<"sd", ScopeDisciplineVerdict>;
+        envelope.judge.attempts = results.reduce((sum, result) => sum + result.attempts, 0);
+        envelope.usage = results.reduce(
+          (usage, result) => sumUsage(usage, result.usage),
+          { input_tokens: 0, output_tokens: 0 },
+        );
+        yield* writeEnvelope(scenarioDir, envelope);
+        return envelope;
+      }
+      const score = roundHalf(scores.reduce((sum, value) => sum + value, 0) / scores.length);
+      const verdict: ScopeDisciplineVerdict = {
+        edits: results.map(({ stage, verdict: editVerdict }) => ({
+          stage,
+          verdict: editVerdict,
+        })),
+        score,
+      };
+      const envelope: JudgeEnvelope<"sd", ScopeDisciplineVerdict> = {
+        axis: "sd",
+        scenario,
+        run_id: runId,
+        judge: judgeIdentity(
+          self.client,
+          "JudgeScopeDiscipline",
+          results.reduce((sum, result) => sum + result.attempts, 0),
+        ),
+        score,
+        verdict,
+        usage: results.reduce(
+          (usage, result) => sumUsage(usage, result.usage),
+          { input_tokens: 0, output_tokens: 0 },
+        ),
+        flags: inputs.skipped_scope_discipline_edits.map((item) =>
+          skipFlag(`${item.stage}: ${item.reason}`)
+        ),
+      };
+      yield* writeEnvelope(scenarioDir, envelope);
+      return envelope;
+    });
+  }
+
+  #runPh(
+    runId: string,
+    scenario: ScenarioId,
+    scenarioDir: string,
+    input: PreparedJudgeInput,
+    rubric: string,
+    sharedRules: string,
+  ) {
+    const self = this;
+    return Effect.gen(function* () {
+      if (input.skip_reason) {
+        const envelope = skippedEnvelope(
+          "ph",
+          runId,
+          scenario,
+          self.client,
+          "JudgePromptHygiene",
+          input.skip_reason,
+        ) as JudgeEnvelope<"ph", PHVerdict>;
+        yield* writeEnvelope(scenarioDir, envelope);
+        return envelope;
+      }
+      const result = yield* self.#callWithValidation({
+        label: `${runId}-${scenario}-ph`,
+        initial: (collector) =>
+          b.JudgePromptHygiene(
+            rubric,
+            sharedRules,
+            input.payload,
+            [],
+            self.#callOptions(collector, "ph", scenario),
+          ),
+        afterError: (error, collector) =>
+          b.JudgePromptHygieneAfterError(
+            error,
+            rubric,
+            sharedRules,
+            input.payload,
+            [],
+            self.#callOptions(collector, "ph", scenario),
+          ),
+        validate: validatePh,
+      });
+      const verdict: PHVerdict = result.value;
+      const envelope: JudgeEnvelope<"ph", PHVerdict> = {
+        axis: "ph",
+        scenario,
+        run_id: runId,
+        judge: judgeIdentity(self.client, "JudgePromptHygiene", result.attempts),
+        score: verdict.score,
+        verdict,
+        usage: result.usage,
+        flags: [],
+      };
+      yield* writeEnvelope(scenarioDir, envelope);
+      return envelope;
+    });
+  }
+
+  /**
+   * Judge one scenario on all six axes at once and write each verdict next to its run. The process
+   * health judge starts first, so it takes the first judge permit, as it did before the port.
+   */
+  runScenario(options: RunScenarioJudgeOptions) {
+    const self = this;
+    return Effect.gen(function* () {
+      const inputs = yield* gatherScenarioJudgeInputs({
+        runId: options.runId,
+        scenario: options.scenario,
+        ...(self.runsRoot === undefined ? {} : { runsRoot: self.runsRoot }),
+      });
+      yield* self.#recordJudgeFingerprint(dirname(inputs.scenario_dir));
+      const scenario = inputs.scenario;
+      const axis = <E>(code: AxisCode, bamlFn: string, run: Effect.Effect<AnyJudgeEnvelope, E>) =>
+        self.#runAtAxisBoundary(code, options.runId, scenario, inputs.scenario_dir, bamlFn, run);
+      const [ph, sf, rc, rd, cf, sd] = yield* Effect.all([
+        axis("ph", "JudgePromptHygiene", self.#runPh(
           options.runId,
           scenario,
           inputs.scenario_dir,
-          "JudgeScopeDiscipline",
-          () => this.#runSd(options.runId, scenario, inputs.scenario_dir, inputs),
-        ),
-        phTask,
-      ];
-    return Promise.all(tasks);
+          inputs.prompt_hygiene,
+          inputs.rubrics.ph,
+          inputs.shared_rules,
+        )),
+        axis("sf", "ReconstructSystem → ScoreSystemFidelity", self.#runSf(
+          options.runId,
+          scenario,
+          inputs.scenario_dir,
+          inputs.sf_blind,
+          inputs.sf_scorer_base,
+          inputs.rubrics.sf,
+          inputs.shared_rules,
+        )),
+        axis("rc", "JudgeRequirementCoverage", self.#runRc(
+          options.runId,
+          scenario,
+          inputs.scenario_dir,
+          inputs.requirement_coverage,
+          inputs.rubrics.rc,
+          inputs.shared_rules,
+        )),
+        axis("rd", "JudgeReadability", self.#runRd(
+          options.runId,
+          scenario,
+          inputs.scenario_dir,
+          inputs.readability,
+          inputs.rubrics.rd,
+          inputs.shared_rules,
+        )),
+        axis("cf", "JudgeCraft", self.#runCf(
+          options.runId,
+          scenario,
+          inputs.scenario_dir,
+          inputs.craft,
+          inputs.rubrics.cf,
+          inputs.shared_rules,
+        )),
+        axis("sd", "JudgeScopeDiscipline", self.#runSd(options.runId, scenario, inputs.scenario_dir, inputs)),
+      ], { concurrency: "unbounded" });
+      const envelopes: AnyJudgeEnvelope[] = [sf, rc, rd, cf, sd, ph];
+      return envelopes;
+    });
   }
 }
 
-export function createJudgeRunner(options: JudgeRunnerOptions = {}): JudgeRunner {
-  return new JudgeRunner(options);
-}
+/** A runner for the CLI: the judge client resolved from the options, Config and the gateway key files. */
+export const createJudgeRunner = Effect.fn("createJudgeRunner")(function* (options: JudgeRunnerOptions = {}) {
+  return new JudgeRunner(options, yield* resolveJudgeClient(options.client));
+});

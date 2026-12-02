@@ -16,10 +16,12 @@
  * weaker lint cannot hide a fault. The canvas modules load by path at run
  * time, so this runner's type check never compiles the canvas package.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { Console, Data, Effect } from "effect";
 
 import { JUDGE_PNG_MAX_EDGE, renderAtJudgeSize, type PngSize } from "../../../../canvas/src/render/judge-size.ts";
+import { CommandFailed, InvalidInput, MissingPath, messageOf, parseJsonRaw, readText, writeBytes, writeText } from "../lib/files.ts";
 import type { DrawRecord } from "./draw.ts";
 import { CANVAS_REPO_ROOT, DEFAULT_CLIMB_ROOT, parseFlags, roundDir, roundNumber } from "./paths.ts";
 
@@ -43,20 +45,31 @@ interface Views { BOARD_VIEW_WIDTH: number }
 
 interface CanvasModules { toolkit: Toolkit; lints: Lints; render: Render; rasterize: Rasterize; views: Views }
 
-// TODO(port:A-FN): loadCanvas: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function loadCanvas(root: string): Promise<CanvasModules> {
-  const packages = resolve(root, "packages");
-  const headless = (await import(resolve(packages, "text-measure/src/headless.ts"))) as Headless;
-  // Lints and renders measure text; measure it exactly, as the canvas MCP does.
-  await headless.useHarfBuzz();
-  return {
-    toolkit: (await import(resolve(packages, "canvas/src/toolkit/index.ts"))) as Toolkit,
-    lints: (await import(resolve(packages, "canvas/src/lints.ts"))) as Lints,
-    render: (await import(resolve(packages, "canvas/src/render/index.ts"))) as Render,
-    rasterize: (await import(resolve(packages, "canvas/src/render/rasterize.ts"))) as Rasterize,
-    views: (await import(resolve(packages, "canvas/src/session/perception/views.ts"))) as Views,
-  };
+/** A canvas module did not load, or text-measure did not start. */
+export class CanvasLoadFailed extends Data.TaggedError("CanvasLoadFailed")<{ readonly cause: unknown }> {
+  override get message(): string {
+    return messageOf(this.cause);
+  }
 }
+
+/** A canvas checkout's modules, loaded by path at run time. */
+const loadCanvas = (root: string): Effect.Effect<CanvasModules, CanvasLoadFailed> =>
+  Effect.tryPromise({
+    try: async () => {
+      const packages = resolve(root, "packages");
+      const headless = (await import(resolve(packages, "text-measure/src/headless.ts"))) as Headless;
+      // Lints and renders measure text; measure it exactly, as the canvas MCP does.
+      await headless.useHarfBuzz();
+      return {
+        toolkit: (await import(resolve(packages, "canvas/src/toolkit/index.ts"))) as Toolkit,
+        lints: (await import(resolve(packages, "canvas/src/lints.ts"))) as Lints,
+        render: (await import(resolve(packages, "canvas/src/render/index.ts"))) as Render,
+        rasterize: (await import(resolve(packages, "canvas/src/render/rasterize.ts"))) as Rasterize,
+        views: (await import(resolve(packages, "canvas/src/session/perception/views.ts"))) as Views,
+      };
+    },
+    catch: (cause) => new CanvasLoadFailed({ cause }),
+  });
 
 /**
  * The whole board as saved, rendered at `viewWidth` px, or at the judged size
@@ -151,57 +164,63 @@ function countBy<T>(items: T[], key: (item: T) => string): Record<string, number
   return counts;
 }
 
-// TODO(port:A-FN): runRender: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-export async function runRender(argv: string[]): Promise<void> {
-  const flags = parseFlags(argv, ["--round", "--lint-root", "--climb-root", "--view-width"]);
+/** A board that did not render: canvas_check refused it, or the render threw. */
+class RenderFailed extends Data.TaggedError("RenderFailed")<{ readonly message: string }> {}
+
+export const runRender = Effect.fn("runRender")(function* (argv: string[]) {
+  const flags = yield* parseFlags(argv, ["--round", "--lint-root", "--climb-root", "--view-width"]);
   const viewWidthFlag = flags.get("--view-width");
   const viewWidth = viewWidthFlag === undefined ? undefined : Number(viewWidthFlag);
   if (viewWidth !== undefined && (!Number.isInteger(viewWidth) || viewWidth <= 0)) {
-    throw new Error("--view-width must be a width in px (1600, ...)");
+    return yield* new InvalidInput({ message: "--view-width must be a width in px (1600, ...)" });
   }
-  const round = roundNumber(flags.get("--round"));
+  const round = yield* roundNumber(flags.get("--round"));
   const dir = roundDir(resolve(flags.get("--climb-root") ?? DEFAULT_CLIMB_ROOT), round);
-  if (!existsSync(dir)) throw new Error(`No round folder: ${dir}`);
+  if (!existsSync(dir)) return yield* new MissingPath({ message: `No round folder: ${dir}` });
   const lintRoot = resolve(flags.get("--lint-root") ?? CANVAS_REPO_ROOT);
   if (!existsSync(resolve(lintRoot, "packages/canvas/src/lints.ts"))) {
-    throw new Error(`--lint-root ${lintRoot} is not a canvas checkout (no packages/canvas/src/lints.ts)`);
+    return yield* new InvalidInput({ message: `--lint-root ${lintRoot} is not a canvas checkout (no packages/canvas/src/lints.ts)` });
   }
 
-  const look = await loadCanvas(CANVAS_REPO_ROOT);
-  const judge = lintRoot === CANVAS_REPO_ROOT ? look : await loadCanvas(lintRoot);
+  const look = yield* loadCanvas(CANVAS_REPO_ROOT);
+  const judge = lintRoot === CANVAS_REPO_ROOT ? look : yield* loadCanvas(lintRoot);
   const briefs = readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(resolve(dir, entry.name, "draw.json")))
     .map((entry) => entry.name)
     .sort();
-  if (briefs.length === 0) throw new Error(`No drawn briefs in ${dir}`);
+  if (briefs.length === 0) return yield* new MissingPath({ message: `No drawn briefs in ${dir}` });
 
   let failures = 0;
   for (const brief of briefs) {
     const briefDir = resolve(dir, brief);
-    const draw = JSON.parse(readFileSync(resolve(briefDir, "draw.json"), "utf8")) as DrawRecord;
+    const draw = (yield* parseJsonRaw(yield* readText(resolve(briefDir, "draw.json")))) as DrawRecord;
     if (!draw.board) {
-      process.stdout.write(`${brief}: no board, skipped\n`);
+      yield* Console.log(`${brief}: no board, skipped`);
       failures += 1;
       continue;
     }
     const boardPath = resolve(briefDir, draw.board);
     const file = look.toolkit.openCanvasFile(boardPath);
     const check = look.toolkit.checkCanvasFile(file, brief);
-    let board: { png: Buffer; size: PngSize; board: BoardExtent };
-    try {
-      if (check.isError) throw new Error(check.text);
-      board = renderBoardPng(look, file, viewWidth);
-    } catch (error) {
-      process.stdout.write(`${brief}: render failed\n${error instanceof Error ? error.message : String(error)}\n`);
+    const rendered = yield* Effect.try({
+      try: () => check.isError ? null : renderBoardPng(look, file, viewWidth),
+      catch: (cause) => new RenderFailed({ message: messageOf(cause) }),
+    }).pipe(
+      Effect.flatMap((board) => board === null ? Effect.fail(new RenderFailed({ message: check.text })) : Effect.succeed(board)),
+      Effect.result,
+    );
+    if (rendered._tag === "Failure") {
+      yield* Console.log(`${brief}: render failed\n${rendered.failure.message}`);
       failures += 1;
       continue;
     }
-    writeFileSync(resolve(briefDir, "board.png"), board.png);
+    const board = rendered.success;
+    yield* writeBytes(resolve(briefDir, "board.png"), board.png);
 
     const diagnostics = judge.lints.sessionDiagnostics(judge.toolkit.openCanvasFile(boardPath).session, judge.lints.FINISHING_RULES);
     const bySeverity = (severity: string) => countBy(diagnostics.filter((d) => d.severity === severity), (d) => d.rule);
     const transcriptPath = resolve(briefDir, "transcript.jsonl");
-    const transcript = transcriptMetrics(existsSync(transcriptPath) ? readFileSync(transcriptPath, "utf8") : "");
+    const transcript = transcriptMetrics(existsSync(transcriptPath) ? yield* readText(transcriptPath) : "");
     const metrics = {
       brief,
       round,
@@ -222,13 +241,13 @@ export async function runRender(argv: string[]): Promise<void> {
       model: draw.model,
       effort: draw.effort,
     };
-    writeFileSync(resolve(briefDir, "metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`);
-    process.stdout.write(
+    yield* writeText(resolve(briefDir, "metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`);
+    yield* Console.log(
       `${brief}: board.png ${board.size.width}×${board.size.height} at ${board.size.scale.toFixed(3)}`
       + ` · long edge ${board.board.longEdge}px${board.board.overJudgeCap ? ` (over ${JUDGE_PNG_MAX_EDGE})` : ""}`
       + ` · ${metrics.lints.errors} errors · ${metrics.lints.warnings} warnings`
-      + ` · ${transcript.toolCalls.total} tool calls · ${transcript.tokens.input} in / ${transcript.tokens.output} out tokens\n`,
+      + ` · ${transcript.toolCalls.total} tool calls · ${transcript.tokens.input} in / ${transcript.tokens.output} out tokens`,
     );
   }
-  if (failures > 0) process.exitCode = 1;
-}
+  if (failures > 0) return yield* new CommandFailed({ reason: `${failures} boards did not render` });
+});

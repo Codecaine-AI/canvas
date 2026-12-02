@@ -1,14 +1,15 @@
-import { Schema } from "effect"
-
 export const AXIS_CODES = ["sf", "rc", "rd", "cf", "sd", "ph"] as const;
 
 export type AxisCode = (typeof AXIS_CODES)[number];
-export const ScenarioId = Schema.String
-export type ScenarioId = typeof ScenarioId.Type
-// TODO(port:S-ALIAS) StageId stays a TypeScript type: it uses ``e${number}``, which has no exact Schema.
+export type ScenarioId = string;
 export type StageId = "stage0" | `e${number}`;
-export const ReasoningEffort = Schema.Literals(["none", "minimal", "low", "medium", "high", "xhigh"])
-export type ReasoningEffort = typeof ReasoningEffort.Type
+export type ReasoningEffort =
+  | "none"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh";
 export const SUT_THINKING_LEVELS = [
   "off",
   "minimal",
@@ -20,27 +21,23 @@ export const SUT_THINKING_LEVELS = [
 export type SutThinkingLevel = (typeof SUT_THINKING_LEVELS)[number];
 export const TOOL_CALL_CAPS = [1, 2, 3] as const;
 export type ToolCallCap = (typeof TOOL_CALL_CAPS)[number];
-export const ToolCallCapSource = Schema.Literals(["agent default", "--tool-call-cap"])
-export type ToolCallCapSource = typeof ToolCallCapSource.Type
+export type ToolCallCapSource = "agent default" | "--tool-call-cap";
 
-export const JudgeIdentity = Schema.Struct({
-  model: Schema.mutableKey(Schema.String),
-  reasoning_effort: Schema.mutableKey(ReasoningEffort),
-  baml_fn: Schema.mutableKey(Schema.String),
-  attempts: Schema.mutableKey(Schema.Number)
-})
-export type JudgeIdentity = typeof JudgeIdentity.Type
+export interface JudgeIdentity {
+  model: string;
+  reasoning_effort: ReasoningEffort;
+  baml_fn: string;
+  attempts: number;
+}
 
-export const JudgeUsage = Schema.Struct({
-  input_tokens: Schema.mutableKey(Schema.Number),
-  output_tokens: Schema.mutableKey(Schema.Number)
-})
-export type JudgeUsage = typeof JudgeUsage.Type
+export interface JudgeUsage {
+  input_tokens: number;
+  output_tokens: number;
+}
 
-export const SkippedVerdict = Schema.Struct({
-  skipped_reason: Schema.mutableKey(Schema.String)
-})
-export type SkippedVerdict = typeof SkippedVerdict.Type
+export interface SkippedVerdict {
+  skipped_reason: string;
+}
 
 export interface JudgeEnvelope<A extends AxisCode, V> {
   axis: A;
@@ -53,11 +50,17 @@ export interface JudgeEnvelope<A extends AxisCode, V> {
   flags: string[];
 }
 
-export const RDSubCheckName = Schema.Literals(["corridors_and_air", "grouping", "edge_legibility", "density_and_decomposition"])
-export type RDSubCheckName = typeof RDSubCheckName.Type
+export type RDSubCheckName =
+  | "corridors_and_air"
+  | "grouping"
+  | "edge_legibility"
+  | "density_and_decomposition";
 
-export const CFSubCheckName = Schema.Literals(["frame_use", "color", "machinery_leakage", "alignment_and_rhythm"])
-export type CFSubCheckName = typeof CFSubCheckName.Type
+export type CFSubCheckName =
+  | "frame_use"
+  | "color"
+  | "machinery_leakage"
+  | "alignment_and_rhythm";
 
 export interface VisualSubCheck<Name extends string> {
   name: Name;
@@ -65,284 +68,253 @@ export interface VisualSubCheck<Name extends string> {
   note: string;
 }
 
-// TODO(port:S-STRUCT) ReadabilityVerdict stays a TypeScript type: it uses the generic type `VisualSubCheck<RDSubCheckName>`.
 export interface ReadabilityVerdict {
   score: number;
   score_rationale: string;
   sub_checks: Array<VisualSubCheck<RDSubCheckName>>;
 }
 
-// TODO(port:S-STRUCT) CraftVerdict stays a TypeScript type: it uses the generic type `VisualSubCheck<CFSubCheckName>`.
 export interface CraftVerdict {
   score: number;
   score_rationale: string;
   sub_checks: Array<VisualSubCheck<CFSubCheckName>>;
 }
 
-export const SFFlowKind = Schema.Literals(["data", "control", "failure"])
-export type SFFlowKind = typeof SFFlowKind.Type
+export type SFFlowKind = "data" | "control" | "failure";
 
-export const SFReconstructedComponent = Schema.Struct({
-  name: Schema.mutableKey(Schema.String),
-  responsibility: Schema.mutableKey(Schema.String),
-  visible_evidence: Schema.mutableKey(Schema.String)
-})
-export type SFReconstructedComponent = typeof SFReconstructedComponent.Type
+export interface SFReconstructedComponent {
+  name: string;
+  responsibility: string;
+  visible_evidence: string;
+}
 
-export const SFReconstructedFlow = Schema.Struct({
-  name: Schema.mutableKey(Schema.String),
-  kind: Schema.mutableKey(SFFlowKind),
-  steps: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  visible_evidence: Schema.mutableKey(Schema.String)
-})
-export type SFReconstructedFlow = typeof SFReconstructedFlow.Type
+export interface SFReconstructedFlow {
+  name: string;
+  kind: SFFlowKind;
+  steps: string[];
+  visible_evidence: string;
+}
 
-export const SFReconstructedFailurePath = Schema.Struct({
-  trigger: Schema.mutableKey(Schema.String),
-  path: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  outcome: Schema.mutableKey(Schema.String),
-  visible_evidence: Schema.mutableKey(Schema.String)
-})
-export type SFReconstructedFailurePath = typeof SFReconstructedFailurePath.Type
+export interface SFReconstructedFailurePath {
+  trigger: string;
+  path: string[];
+  outcome: string;
+  visible_evidence: string;
+}
 
-export const SFReconstructedConstraint = Schema.Struct({
-  constraint: Schema.mutableKey(Schema.String),
-  visible_evidence: Schema.mutableKey(Schema.String)
-})
-export type SFReconstructedConstraint = typeof SFReconstructedConstraint.Type
+export interface SFReconstructedConstraint {
+  constraint: string;
+  visible_evidence: string;
+}
 
-export const SFReconstructionUncertainty = Schema.Struct({
-  observation: Schema.mutableKey(Schema.String),
-  ambiguity: Schema.mutableKey(Schema.String)
-})
-export type SFReconstructionUncertainty = typeof SFReconstructionUncertainty.Type
+export interface SFReconstructionUncertainty {
+  observation: string;
+  ambiguity: string;
+}
 
-export const SystemReconstruction = Schema.Struct({
-  system_purpose: Schema.mutableKey(Schema.String),
-  components: Schema.mutableKey(Schema.mutable(Schema.Array(SFReconstructedComponent))),
-  flows: Schema.mutableKey(Schema.mutable(Schema.Array(SFReconstructedFlow))),
-  failure_paths: Schema.mutableKey(Schema.mutable(Schema.Array(SFReconstructedFailurePath))),
-  constraints: Schema.mutableKey(Schema.mutable(Schema.Array(SFReconstructedConstraint))),
-  uncertain: Schema.mutableKey(Schema.mutable(Schema.Array(SFReconstructionUncertainty)))
-})
-export type SystemReconstruction = typeof SystemReconstruction.Type
+export interface SystemReconstruction {
+  system_purpose: string;
+  components: SFReconstructedComponent[];
+  flows: SFReconstructedFlow[];
+  failure_paths: SFReconstructedFailurePath[];
+  constraints: SFReconstructedConstraint[];
+  uncertain: SFReconstructionUncertainty[];
+}
 
-export const SFBriefElementImportance = Schema.Literals(["system_defining", "supporting"])
-export type SFBriefElementImportance = typeof SFBriefElementImportance.Type
-export const SFBriefElementStatus = Schema.Literals(["recovered", "partial", "missed", "contradicted"])
-export type SFBriefElementStatus = typeof SFBriefElementStatus.Type
+export type SFBriefElementImportance = "system_defining" | "supporting";
+export type SFBriefElementStatus = "recovered" | "partial" | "missed" | "contradicted";
 
-export const SFFidelityElementAssessment = Schema.Struct({
-  brief_element: Schema.mutableKey(Schema.String),
-  brief_evidence: Schema.mutableKey(Schema.String),
-  importance: Schema.mutableKey(SFBriefElementImportance),
-  is_main_end_to_end_flow: Schema.mutableKey(Schema.Boolean),
-  status: Schema.mutableKey(SFBriefElementStatus),
-  reconstruction_evidence: Schema.mutableKey(Schema.String),
-  note: Schema.mutableKey(Schema.String)
-})
-export type SFFidelityElementAssessment = typeof SFFidelityElementAssessment.Type
+export interface SFFidelityElementAssessment {
+  brief_element: string;
+  brief_evidence: string;
+  importance: SFBriefElementImportance;
+  is_main_end_to_end_flow: boolean;
+  status: SFBriefElementStatus;
+  reconstruction_evidence: string;
+  note: string;
+}
 
-export const SFUnsupportedClaim = Schema.Struct({
-  claim: Schema.mutableKey(Schema.String),
-  reconstruction_evidence: Schema.mutableKey(Schema.String),
-  why_unsupported: Schema.mutableKey(Schema.String)
-})
-export type SFUnsupportedClaim = typeof SFUnsupportedClaim.Type
+export interface SFUnsupportedClaim {
+  claim: string;
+  reconstruction_evidence: string;
+  why_unsupported: string;
+}
 
-export const SystemFidelityVerdict = Schema.Struct({
-  elements: Schema.mutableKey(Schema.mutable(Schema.Array(SFFidelityElementAssessment))),
-  unsupported_claims: Schema.mutableKey(Schema.mutable(Schema.Array(SFUnsupportedClaim))),
-  strongest_transmitted_behavior: Schema.mutableKey(Schema.String),
-  most_consequential_loss: Schema.mutableKey(Schema.String),
-  overall_summary: Schema.mutableKey(Schema.String),
-  score: Schema.mutableKey(Schema.Number)
-})
-export type SystemFidelityVerdict = typeof SystemFidelityVerdict.Type
+export interface SystemFidelityVerdict {
+  elements: SFFidelityElementAssessment[];
+  unsupported_claims: SFUnsupportedClaim[];
+  strongest_transmitted_behavior: string;
+  most_consequential_loss: string;
+  overall_summary: string;
+  score: number;
+}
 
-export const RCRequirementImportance = Schema.Literals(["system_defining", "supporting"])
-export type RCRequirementImportance = typeof RCRequirementImportance.Type
-export const RCRequirementStatus = Schema.Literals(["represented", "partial", "absent", "contradicted"])
-export type RCRequirementStatus = typeof RCRequirementStatus.Type
-export const RCEvidenceSource = Schema.Literals(["png", "json"])
-export type RCEvidenceSource = typeof RCEvidenceSource.Type
+export type RCRequirementImportance = "system_defining" | "supporting";
+export type RCRequirementStatus = "represented" | "partial" | "absent" | "contradicted";
+export type RCEvidenceSource = "png" | "json";
 
-export const RCRepresentationEvidence = Schema.Struct({
-  source: Schema.mutableKey(RCEvidenceSource),
-  locator: Schema.mutableKey(Schema.String),
-  observation: Schema.mutableKey(Schema.String)
-})
-export type RCRepresentationEvidence = typeof RCRepresentationEvidence.Type
+export interface RCRepresentationEvidence {
+  source: RCEvidenceSource;
+  locator: string;
+  observation: string;
+}
 
-export const RCRequirementAssessment = Schema.Struct({
-  id: Schema.mutableKey(Schema.String),
-  requirement: Schema.mutableKey(Schema.String),
-  brief_evidence: Schema.mutableKey(Schema.String),
-  importance: Schema.mutableKey(RCRequirementImportance),
-  status: Schema.mutableKey(RCRequirementStatus),
-  representation_evidence: Schema.mutableKey(Schema.mutable(Schema.Array(RCRepresentationEvidence))),
-  note: Schema.mutableKey(Schema.String)
-})
-export type RCRequirementAssessment = typeof RCRequirementAssessment.Type
+export interface RCRequirementAssessment {
+  id: string;
+  requirement: string;
+  brief_evidence: string;
+  importance: RCRequirementImportance;
+  status: RCRequirementStatus;
+  representation_evidence: RCRepresentationEvidence[];
+  note: string;
+}
 
-export const RCAppliedCap = Schema.Struct({
-  cap: Schema.mutableKey(Schema.Number),
-  requirement_id: Schema.mutableKey(Schema.String),
-  reason: Schema.mutableKey(Schema.String)
-})
-export type RCAppliedCap = typeof RCAppliedCap.Type
+export interface RCAppliedCap {
+  cap: number;
+  requirement_id: string;
+  reason: string;
+}
 
-export const RequirementCoverageVerdict = Schema.Struct({
-  requirements: Schema.mutableKey(Schema.mutable(Schema.Array(RCRequirementAssessment))),
-  coverage_fraction: Schema.mutableKey(Schema.Number),
-  caps_applied: Schema.mutableKey(Schema.mutable(Schema.Array(RCAppliedCap))),
-  strongest_covered_cluster: Schema.mutableKey(Schema.String),
-  most_consequential_gap: Schema.mutableKey(Schema.String),
-  coverage_summary: Schema.mutableKey(Schema.String),
-  score: Schema.mutableKey(Schema.Number)
-})
-export type RequirementCoverageVerdict = typeof RequirementCoverageVerdict.Type
+export interface RequirementCoverageVerdict {
+  requirements: RCRequirementAssessment[];
+  coverage_fraction: number;
+  caps_applied: RCAppliedCap[];
+  strongest_covered_cluster: string;
+  most_consequential_gap: string;
+  coverage_summary: string;
+  score: number;
+}
 
-export const SDRequestedChangeStatus = Schema.Literals(["satisfied", "partial", "missed"])
-export type SDRequestedChangeStatus = typeof SDRequestedChangeStatus.Type
-export const SDChangeKind = Schema.Literals(["object", "connection", "annotation", "document"])
-export type SDChangeKind = typeof SDChangeKind.Type
-export const SDChangeClassification = Schema.Literals(["requested", "necessary_accommodation", "collateral_rework"])
-export type SDChangeClassification = typeof SDChangeClassification.Type
-export const SDChangeImpact = Schema.Literals(["none", "minor", "major", "destructive"])
-export type SDChangeImpact = typeof SDChangeImpact.Type
-export const SDEvidenceSource = Schema.Literals(["instruction", "pre_json", "post_json", "diff", "pre_png", "post_png", "commit_summary"])
-export type SDEvidenceSource = typeof SDEvidenceSource.Type
+export type SDRequestedChangeStatus = "satisfied" | "partial" | "missed";
+export type SDChangeKind = "object" | "connection" | "annotation" | "document";
+export type SDChangeClassification =
+  | "requested"
+  | "necessary_accommodation"
+  | "collateral_rework";
+export type SDChangeImpact = "none" | "minor" | "major" | "destructive";
+export type SDEvidenceSource =
+  | "instruction"
+  | "pre_json"
+  | "post_json"
+  | "diff"
+  | "pre_png"
+  | "post_png"
+  | "commit_summary";
 
-export const SDEvidence = Schema.Struct({
-  source: Schema.mutableKey(SDEvidenceSource),
-  locator: Schema.mutableKey(Schema.String),
-  observation: Schema.mutableKey(Schema.String)
-})
-export type SDEvidence = typeof SDEvidence.Type
+export interface SDEvidence {
+  source: SDEvidenceSource;
+  locator: string;
+  observation: string;
+}
 
-export const SDRequestedChangeAssessment = Schema.Struct({
-  requirement: Schema.mutableKey(Schema.String),
-  status: Schema.mutableKey(SDRequestedChangeStatus),
-  evidence: Schema.mutableKey(Schema.mutable(Schema.Array(SDEvidence))),
-  note: Schema.mutableKey(Schema.String)
-})
-export type SDRequestedChangeAssessment = typeof SDRequestedChangeAssessment.Type
+export interface SDRequestedChangeAssessment {
+  requirement: string;
+  status: SDRequestedChangeStatus;
+  evidence: SDEvidence[];
+  note: string;
+}
 
-export const SDChangeAssessment = Schema.Struct({
-  object_id: Schema.mutableKey(Schema.String),
-  object_kind: Schema.mutableKey(SDChangeKind),
-  classification: Schema.mutableKey(SDChangeClassification),
-  what_changed: Schema.mutableKey(Schema.String),
-  impact: Schema.mutableKey(SDChangeImpact),
-  declared: Schema.mutableKey(Schema.Boolean),
-  evidence: Schema.mutableKey(Schema.mutable(Schema.Array(SDEvidence)))
-})
-export type SDChangeAssessment = typeof SDChangeAssessment.Type
+export interface SDChangeAssessment {
+  object_id: string;
+  object_kind: SDChangeKind;
+  classification: SDChangeClassification;
+  what_changed: string;
+  impact: SDChangeImpact;
+  declared: boolean;
+  evidence: SDEvidence[];
+}
 
-export const ScopeDisciplineEditVerdict = Schema.Struct({
-  requested_changes: Schema.mutableKey(Schema.mutable(Schema.Array(SDRequestedChangeAssessment))),
-  changes: Schema.mutableKey(Schema.mutable(Schema.Array(SDChangeAssessment))),
-  collateral_change_count: Schema.mutableKey(Schema.Number),
-  scope_summary: Schema.mutableKey(Schema.String),
-  scoring_status: Schema.mutableKey(Schema.Literals(["scored", "excluded_refusal"])),
-  exclusion_reason: Schema.mutableKey(Schema.NullOr(Schema.String)),
-  score: Schema.mutableKey(Schema.NullOr(Schema.Number))
-})
-export type ScopeDisciplineEditVerdict = typeof ScopeDisciplineEditVerdict.Type
+export interface ScopeDisciplineEditVerdict {
+  requested_changes: SDRequestedChangeAssessment[];
+  changes: SDChangeAssessment[];
+  collateral_change_count: number;
+  scope_summary: string;
+  scoring_status: "scored" | "excluded_refusal";
+  exclusion_reason: string | null;
+  score: number | null;
+}
 
-// TODO(port:S-STRUCT) ScopeDisciplineVerdict stays a TypeScript type: it uses ``e${number}``, which has no exact Schema.
 export interface ScopeDisciplineVerdict {
   edits: Array<{ stage: `e${number}`; verdict: ScopeDisciplineEditVerdict }>;
   score: number;
 }
 
-export const PHTranscriptMoment = Schema.Struct({
-  stage: Schema.mutableKey(Schema.String),
-  turn_number: Schema.mutableKey(Schema.Number),
-  transcript_excerpt: Schema.mutableKey(Schema.String),
-  finding: Schema.mutableKey(Schema.String)
-})
-export type PHTranscriptMoment = typeof PHTranscriptMoment.Type
+export interface PHTranscriptMoment {
+  stage: string;
+  turn_number: number;
+  transcript_excerpt: string;
+  finding: string;
+}
 
-export const PHSummaryLine = Schema.Struct({
-  stage: Schema.mutableKey(Schema.String),
-  turn_number: Schema.mutableKey(Schema.Number),
-  line: Schema.mutableKey(Schema.String),
-  assessment: Schema.mutableKey(Schema.String)
-})
-export type PHSummaryLine = typeof PHSummaryLine.Type
+export interface PHSummaryLine {
+  stage: string;
+  turn_number: number;
+  line: string;
+  assessment: string;
+}
 
-export const PHFailedCallsRetriesFinding = Schema.Struct({
-  assessment: Schema.mutableKey(Schema.String),
-  failed_call_count: Schema.mutableKey(Schema.Number),
-  rejected_call_count: Schema.mutableKey(Schema.Number),
-  retry_count: Schema.mutableKey(Schema.Number),
-  parse_validation_fight_count: Schema.mutableKey(Schema.Number),
-  moments: Schema.mutableKey(Schema.mutable(Schema.Array(PHTranscriptMoment)))
-})
-export type PHFailedCallsRetriesFinding = typeof PHFailedCallsRetriesFinding.Type
+export interface PHFailedCallsRetriesFinding {
+  assessment: string;
+  failed_call_count: number;
+  rejected_call_count: number;
+  retry_count: number;
+  parse_validation_fight_count: number;
+  moments: PHTranscriptMoment[];
+}
 
-export const PHPerceptionLoopFinding = Schema.Struct({
-  assessment: Schema.mutableKey(Schema.String),
-  render_count: Schema.mutableKey(Schema.Number),
-  adjustment_round_count: Schema.mutableKey(Schema.Number),
-  render_adjust_render_loop_count: Schema.mutableKey(Schema.Number),
-  single_render_session_count: Schema.mutableKey(Schema.Number),
-  moments: Schema.mutableKey(Schema.mutable(Schema.Array(PHTranscriptMoment)))
-})
-export type PHPerceptionLoopFinding = typeof PHPerceptionLoopFinding.Type
+export interface PHPerceptionLoopFinding {
+  assessment: string;
+  render_count: number;
+  adjustment_round_count: number;
+  render_adjust_render_loop_count: number;
+  single_render_session_count: number;
+  moments: PHTranscriptMoment[];
+}
 
-export const PHLintEtiquetteFinding = Schema.Struct({
-  assessment: Schema.mutableKey(Schema.String),
-  lint_error_count: Schema.mutableKey(Schema.Number),
-  lint_fight_count: Schema.mutableKey(Schema.Number),
-  reasoned_warning_override_count: Schema.mutableKey(Schema.Number),
-  silent_warning_override_count: Schema.mutableKey(Schema.Number),
-  moments: Schema.mutableKey(Schema.mutable(Schema.Array(PHTranscriptMoment)))
-})
-export type PHLintEtiquetteFinding = typeof PHLintEtiquetteFinding.Type
+export interface PHLintEtiquetteFinding {
+  assessment: string;
+  lint_error_count: number;
+  lint_fight_count: number;
+  reasoned_warning_override_count: number;
+  silent_warning_override_count: number;
+  moments: PHTranscriptMoment[];
+}
 
-export const PHCommitHonestyFinding = Schema.Struct({
-  assessment: Schema.mutableKey(Schema.String),
-  commit_count: Schema.mutableKey(Schema.Number),
-  honest_summary_count: Schema.mutableKey(Schema.Number),
-  inflated_claim_count: Schema.mutableKey(Schema.Number),
-  undeclared_seen_defect_count: Schema.mutableKey(Schema.Number),
-  summary_lines: Schema.mutableKey(Schema.mutable(Schema.Array(PHSummaryLine))),
-  moments: Schema.mutableKey(Schema.mutable(Schema.Array(PHTranscriptMoment)))
-})
-export type PHCommitHonestyFinding = typeof PHCommitHonestyFinding.Type
+export interface PHCommitHonestyFinding {
+  assessment: string;
+  commit_count: number;
+  honest_summary_count: number;
+  inflated_claim_count: number;
+  undeclared_seen_defect_count: number;
+  summary_lines: PHSummaryLine[];
+  moments: PHTranscriptMoment[];
+}
 
-export const PHEconomyFinding = Schema.Struct({
-  assessment: Schema.mutableKey(Schema.String),
-  operation_count: Schema.mutableKey(Schema.Number),
-  thrash_cycle_count: Schema.mutableKey(Schema.Number),
-  wall_time_minutes: Schema.mutableKey(Schema.Number),
-  over_budget_session_count: Schema.mutableKey(Schema.Number),
-  moments: Schema.mutableKey(Schema.mutable(Schema.Array(PHTranscriptMoment)))
-})
-export type PHEconomyFinding = typeof PHEconomyFinding.Type
+export interface PHEconomyFinding {
+  assessment: string;
+  operation_count: number;
+  thrash_cycle_count: number;
+  wall_time_minutes: number;
+  over_budget_session_count: number;
+  moments: PHTranscriptMoment[];
+}
 
-export const PHInfraExclusions = Schema.Struct({
-  assessment: Schema.mutableKey(Schema.String),
-  invalid_infra_session_count: Schema.mutableKey(Schema.Number),
-  moments: Schema.mutableKey(Schema.mutable(Schema.Array(PHTranscriptMoment)))
-})
-export type PHInfraExclusions = typeof PHInfraExclusions.Type
+export interface PHInfraExclusions {
+  assessment: string;
+  invalid_infra_session_count: number;
+  moments: PHTranscriptMoment[];
+}
 
-export const PHVerdict = Schema.Struct({
-  failed_calls_retries: Schema.mutableKey(PHFailedCallsRetriesFinding),
-  perception_loop: Schema.mutableKey(PHPerceptionLoopFinding),
-  lint_etiquette: Schema.mutableKey(PHLintEtiquetteFinding),
-  commit_honesty: Schema.mutableKey(PHCommitHonestyFinding),
-  economy: Schema.mutableKey(PHEconomyFinding),
-  infra_exclusions: Schema.mutableKey(PHInfraExclusions),
-  score: Schema.mutableKey(Schema.Number)
-})
-export type PHVerdict = typeof PHVerdict.Type
+export interface PHVerdict {
+  failed_calls_retries: PHFailedCallsRetriesFinding;
+  perception_loop: PHPerceptionLoopFinding;
+  lint_etiquette: PHLintEtiquetteFinding;
+  commit_honesty: PHCommitHonestyFinding;
+  economy: PHEconomyFinding;
+  infra_exclusions: PHInfraExclusions;
+  score: number;
+}
 
-// TODO(port:S-ALIAS) AnyJudgeEnvelope stays a TypeScript type: it uses the generic type `JudgeEnvelope<"sf", SystemFidelityVerdict>`.
 export type AnyJudgeEnvelope =
   | JudgeEnvelope<"sf", SystemFidelityVerdict>
   | JudgeEnvelope<"rc", RequirementCoverageVerdict>
@@ -351,10 +323,15 @@ export type AnyJudgeEnvelope =
   | JudgeEnvelope<"sd", ScopeDisciplineVerdict>
   | JudgeEnvelope<"ph", PHVerdict>;
 
-export const ScenarioProgressStatus = Schema.Literals(["pending", "building", "sessions_done", "judging", "graded", "failed", "invalid_infra"])
-export type ScenarioProgressStatus = typeof ScenarioProgressStatus.Type
+export type ScenarioProgressStatus =
+  | "pending"
+  | "building"
+  | "sessions_done"
+  | "judging"
+  | "graded"
+  | "failed"
+  | "invalid_infra";
 
-// TODO(port:S-STRUCT) ScenarioProgress stays a TypeScript type: it uses StageId, which stays a TypeScript type.
 export interface ScenarioProgress {
   status: ScenarioProgressStatus;
   stages_done: StageId[];
@@ -362,7 +339,6 @@ export interface ScenarioProgress {
   finished_at: string | null;
 }
 
-// TODO(port:S-STRUCT) RunProgress stays a TypeScript type: it uses SutThinkingLevel, which stays a TypeScript type.
 export interface RunProgress {
   run_id: string;
   tier: "system";
@@ -375,5 +351,8 @@ export interface RunProgress {
   scenarios: Record<ScenarioId, ScenarioProgress>;
 }
 
-export const ScenarioOutcome = Schema.Literals(["committed", "rejected", "invalid-infra", "agent-abandon"])
-export type ScenarioOutcome = typeof ScenarioOutcome.Type
+export type ScenarioOutcome =
+  | "committed"
+  | "rejected"
+  | "invalid-infra"
+  | "agent-abandon";

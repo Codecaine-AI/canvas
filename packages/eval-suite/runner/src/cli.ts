@@ -1,13 +1,17 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { Cause, Console, Effect } from "effect";
 import type { ReasoningEffort } from "./contract.ts";
+import { climbCommand } from "./climb/command.ts";
 import { reconcileJudgeProgress } from "./judge/progress.ts";
 import {
   createJudgeRunner,
   type JudgeClientConfig,
 } from "./judge/run_judges.ts";
+import { CommandFailed, InvalidInput, MissingPath, parseJsonRaw, readText } from "./lib/files.ts";
+import { runScorecardSubcommand } from "./scorecard/command.ts";
 
 const RUNNER_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RUNS_ROOT = resolve(RUNNER_ROOT, "..", "runs");
@@ -22,7 +26,7 @@ const EFFORTS = new Set<ReasoningEffort>([
 
 interface JudgeArgs {
   runId: string;
-  scenario?: string;
+  scenario: string | undefined;
   concurrency: number;
   client: JudgeClientConfig;
 }
@@ -38,106 +42,107 @@ function usage(): string {
   ].join("\n");
 }
 
-function valueAfter(argv: string[], index: number, flag: string): string {
+function valueAfter(argv: string[], index: number, flag: string): Effect.Effect<string, InvalidInput> {
   const value = argv[index + 1];
-  if (!value || value.startsWith("--")) throw new Error(`${flag} requires a value`);
-  return value;
+  if (!value || value.startsWith("--")) return Effect.fail(new InvalidInput({ message: `${flag} requires a value` }));
+  return Effect.succeed(value);
 }
 
-function positiveInteger(value: string, flag: string): number {
+function positiveInteger(value: string, flag: string): Effect.Effect<number, InvalidInput> {
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1) throw new Error(`${flag} must be a positive integer`);
-  return parsed;
+  if (!Number.isInteger(parsed) || parsed < 1) return Effect.fail(new InvalidInput({ message: `${flag} must be a positive integer` }));
+  return Effect.succeed(parsed);
 }
 
-function parseJudgeArgs(argv: string[]): JudgeArgs {
+const parseJudgeArgs = Effect.fn("parseJudgeArgs")(function* (argv: string[]) {
   let runId: string | undefined;
   let scenario: string | undefined;
   let concurrency = 30;
   const client: JudgeClientConfig = {};
   for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index];
+    const flag = argv[index] ?? "";
     if (flag === "--run-id") {
-      runId = valueAfter(argv, index, flag);
+      runId = yield* valueAfter(argv, index, flag);
       index += 1;
     } else if (flag === "--scenario") {
-      scenario = valueAfter(argv, index, flag);
+      scenario = yield* valueAfter(argv, index, flag);
       index += 1;
     } else if (flag === "--judge-concurrency") {
-      concurrency = positiveInteger(valueAfter(argv, index, flag), flag);
+      concurrency = yield* positiveInteger(yield* valueAfter(argv, index, flag), flag);
       index += 1;
     } else if (flag === "--judge-model") {
-      client.model = valueAfter(argv, index, flag);
+      client.model = yield* valueAfter(argv, index, flag);
       index += 1;
     } else if (flag === "--judge-base-url") {
-      client.baseUrl = valueAfter(argv, index, flag);
+      client.baseUrl = yield* valueAfter(argv, index, flag);
       index += 1;
     } else if (flag === "--judge-effort") {
-      const effort = valueAfter(argv, index, flag) as ReasoningEffort;
-      if (!EFFORTS.has(effort)) throw new Error(`Unsupported judge effort: ${effort}`);
+      const effort = (yield* valueAfter(argv, index, flag)) as ReasoningEffort;
+      if (!EFFORTS.has(effort)) return yield* new InvalidInput({ message: `Unsupported judge effort: ${effort}` });
       client.effort = effort;
       index += 1;
     } else {
-      throw new Error(`Unknown judge argument: ${flag}`);
+      return yield* new InvalidInput({ message: `Unknown judge argument: ${flag}` });
     }
   }
-  if (!runId) throw new Error(`Missing --run-id\n\n${usage()}`);
+  if (!runId) return yield* new InvalidInput({ message: `Missing --run-id\n\n${usage()}` });
   if (!/^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9._-]*$/.test(runId)) {
-    throw new Error(`Invalid run id: ${runId}`);
+    return yield* new InvalidInput({ message: `Invalid run id: ${runId}` });
   }
-  return { runId, scenario, concurrency, client };
-}
+  const args: JudgeArgs = { runId, scenario, concurrency, client };
+  return args;
+});
 
-// TODO(port:A-FN): scenariosForRun: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function scenariosForRun(runId: string, requested?: string): Promise<string[]> {
+const scenariosForRun = Effect.fn("scenariosForRun")(function* (runId: string, requested?: string) {
   const runDir = resolve(RUNS_ROOT, runId);
-  if (!existsSync(runDir)) throw new Error(`Run directory does not exist: ${runDir}`);
+  if (!existsSync(runDir)) return yield* new MissingPath({ message: `Run directory does not exist: ${runDir}` });
   const progressPath = resolve(runDir, "run_progress.json");
-  const progress = JSON.parse(await readFile(progressPath, "utf8")) as {
+  const progress = (yield* parseJsonRaw(yield* readText(progressPath))) as {
     run_id?: unknown;
     scenarios?: unknown;
   };
   if (progress.run_id !== runId) {
-    throw new Error(
-      `${progressPath} has run_id ${JSON.stringify(progress.run_id)}, expected ${runId}`,
-    );
+    return yield* new InvalidInput({
+      message: `${progressPath} has run_id ${JSON.stringify(progress.run_id)}, expected ${runId}`,
+    });
   }
   if (
     progress.scenarios === null ||
     typeof progress.scenarios !== "object" ||
     Array.isArray(progress.scenarios)
   ) {
-    throw new Error(`${progressPath} has no scenario records`);
+    return yield* new InvalidInput({ message: `${progressPath} has no scenario records` });
   }
   const recordedScenarios = Object.keys(progress.scenarios);
   if (requested) {
     if (!recordedScenarios.includes(requested)) {
-      throw new Error(`Scenario ${requested} is not recorded in ${progressPath}`);
+      return yield* new InvalidInput({ message: `Scenario ${requested} is not recorded in ${progressPath}` });
     }
     recordedScenarios.splice(0, recordedScenarios.length, requested);
   }
   for (const scenario of recordedScenarios) {
     const scenarioDir = resolve(runDir, scenario);
     if (dirname(scenarioDir) !== runDir || !existsSync(scenarioDir)) {
-      throw new Error(`Scenario directory does not exist: ${scenarioDir}`);
+      return yield* new MissingPath({ message: `Scenario directory does not exist: ${scenarioDir}` });
     }
   }
   return recordedScenarios;
-}
+});
 
-// TODO(port:A-FN): runJudgeCommand: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function runJudgeCommand(argv: string[]): Promise<void> {
-  const args = parseJudgeArgs(argv);
-  const scenarios = await scenariosForRun(args.runId, args.scenario);
-  if (scenarios.length === 0) throw new Error(`No scenario directories found for ${args.runId}`);
-  const runner = createJudgeRunner({
+const runJudgeCommand = Effect.fn("runJudgeCommand")(function* (argv: string[]) {
+  const args = yield* parseJudgeArgs(argv);
+  const scenarios = yield* scenariosForRun(args.runId, args.scenario);
+  if (scenarios.length === 0) return yield* new MissingPath({ message: `No scenario directories found for ${args.runId}` });
+  const runner = yield* createJudgeRunner({
     concurrency: args.concurrency,
     client: args.client,
   });
-  const results = await Promise.all(
-    scenarios.map((scenario) => runner.runScenario({ runId: args.runId, scenario })),
+  const results = yield* Effect.forEach(
+    scenarios,
+    (scenario) => runner.runScenario({ runId: args.runId, scenario }),
+    { concurrency: "unbounded" },
   );
-  await reconcileJudgeProgress({
+  yield* reconcileJudgeProgress({
     runDir: resolve(RUNS_ROOT, args.runId),
     runId: args.runId,
     scenarios,
@@ -146,29 +151,32 @@ async function runJudgeCommand(argv: string[]): Promise<void> {
     const summary = envelopes
       .map((envelope) => `${envelope.axis.toUpperCase()}=${envelope.score ?? "SKIPPED"}`)
       .join(" ");
-    process.stdout.write(`${envelopes[0]?.scenario ?? "unknown"} ${summary}\n`);
+    yield* Console.log(`${envelopes[0]?.scenario ?? "unknown"} ${summary}`);
   }
-}
+});
 
-// TODO(port:A-FN): runScorecardStub: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function runScorecardStub(argv: string[]): Promise<void> {
-  const module = await import("./scorecard/command.ts");
-  await module.runScorecardSubcommand(argv);
-}
-
-// TODO(port:A-FN): main: it awaits inside the operand of another await
-export async function main(argv = process.argv.slice(2)): Promise<void> {
+/** The runner's commands: `judge`, `scorecard`, `climb` and `--help`. */
+export const main = Effect.fn("main")(function* (argv: string[]) {
   const [subcommand, ...rest] = argv;
-  if (subcommand === "judge") await runJudgeCommand(rest);
-  else if (subcommand === "scorecard") await runScorecardStub(rest);
-  else if (subcommand === "climb") await (await import("./climb/command.ts")).runClimb(rest);
-  else if (subcommand === "--help" || subcommand === "-h") process.stdout.write(`${usage()}\n`);
-  else throw new Error(usage());
-}
+  if (subcommand === "judge") return yield* runJudgeCommand(rest);
+  if (subcommand === "scorecard") return yield* Effect.asVoid(runScorecardSubcommand(rest));
+  if (subcommand === "climb") return yield* climbCommand(rest);
+  if (subcommand === "--help" || subcommand === "-h") return yield* Console.log(usage());
+  return yield* new InvalidInput({ message: usage() });
+});
+
+/** The one place that turns a failure into what a person sees: its message on stderr, then exit 1. */
+const report = (cause: Cause.Cause<unknown>) => {
+  if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+  const error = Cause.squash(cause);
+  if (error instanceof CommandFailed) return Effect.void;
+  return Console.error(error instanceof Error ? error.message : String(error));
+};
 
 if (import.meta.main) {
-  main().catch((error: unknown) => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 1;
-  });
+  main(process.argv.slice(2)).pipe(
+    Effect.tapCause(report),
+    Effect.provide(BunServices.layer),
+    BunRuntime.runMain({ disableErrorReporting: true }),
+  );
 }
