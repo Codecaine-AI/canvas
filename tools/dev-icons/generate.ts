@@ -694,7 +694,7 @@ export class DevIconErrors extends Data.TaggedError("DevIconErrors")<{ readonly 
  * Render both generated modules from the manifest + vendored SVGs. Pure apart
  * from reading files: fails with one DevIconErrors listing every validation problem.
  */
-export function renderDevIconModules(): Effect.Effect<DevIconModules, DevIconErrors> {
+export function devIconModules(): Effect.Effect<DevIconModules, DevIconErrors> {
   const errors: string[] = [];
   const manifest = loadManifest(errors);
   if (!manifest) return Effect.fail(new DevIconErrors({ errors }));
@@ -746,6 +746,14 @@ export function renderDevIconModules(): Effect.Effect<DevIconModules, DevIconErr
       brandBlocks,
     ) + emitBrandColors(manifest.brands),
   });
+}
+
+/**
+ * Sync facade of `devIconModules` for the glyph registry test: it throws the
+ * DevIconErrors, as it threw one Error listing every problem before the port.
+ */
+export function renderDevIconModules(): DevIconModules {
+  return Effect.runSync(devIconModules());
 }
 
 // ---------------------------------------------------------------------------
@@ -913,7 +921,7 @@ const main = Effect.gen(function* () {
     yield* Console.log(`dev icons: vendored pinned sources → ${VENDOR_DIR}`);
   }
 
-  const modules = yield* renderDevIconModules();
+  const modules = yield* devIconModules();
   for (const [path, text] of [[TABLER_OUT_PATH, modules.tabler], [BRANDS_OUT_PATH, modules.brands]] as const) {
     const changed = writeIfChanged(path, text);
     yield* Console.log(`dev icons: ${changed ? "wrote" : "unchanged"} ${path}`);
