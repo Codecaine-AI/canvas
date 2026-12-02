@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { MessageLog, UiSchema } from "@effect/ui";
 import { BrowserHost, Html } from "@effect/ui/html";
 import { fireEvent } from "@testing-library/dom";
 import { Effect, Exit, Schema, Scope } from "effect";
@@ -180,6 +180,8 @@ export async function pointerClick(target: Element, init: PointerEventInit = {})
 export async function mountEditor(
   editor: CanvasEditorProps,
   host: Omit<EditorHostProps, "editor"> = {},
+  /** A MessageLog the tree records to, as the DevTools layer gives a dev build one. */
+  log?: MessageLog.MessageLog,
 ): Promise<MountedEditor> {
   const node = document.createElement("div");
   document.body.append(node);
@@ -189,7 +191,10 @@ export async function mountEditor(
     BrowserHost.mountEffect(EditorHost, { editor, ...host }, node, {
       head: false,
       onEmit: (event) => void events.push(event),
-    }).pipe(Scope.provide(scope)),
+    }).pipe(
+      (mount) => (log === undefined ? mount : Effect.provideService(mount, MessageLog.MessageLog, log)),
+      Scope.provide(scope),
+    ),
   );
   mounted.push({ node, scope });
   await settle();

@@ -1168,6 +1168,20 @@ const CanvasEditorDef = Html.component({
 
 const NO_IDS: ReadonlyArray<string> = [];
 
+/**
+ * The message's point: only the fields StagePointSchema declares. The stage
+ * input result also carries its tag, phase, world point, buttons and ctrl.
+ * Passed whole, they would reach the Model (the gesture's last sample) but not
+ * the logged message, and a self-replay of the log would reach another Model.
+ */
+const stagePointOf = (result: StagePoint): StagePoint => ({
+  client: { x: result.client.x, y: result.client.y },
+  screen: { x: result.screen.x, y: result.screen.y },
+  button: result.button,
+  modifiers: { shift: result.modifiers.shift, alt: result.modifiers.alt, meta: result.modifiers.meta },
+  hit: result.hit,
+});
+
 /** Maps a stage input result to the editor's message. */
 const stageInputMessage = (result: StageInputResult): Message | Component.Noop => {
   switch (result._tag) {
@@ -1182,9 +1196,9 @@ const stageInputMessage = (result: StageInputResult): Message | Component.Noop =
     case "Pointer":
       return stagePointerMessage(result);
     case "DoubleClicked":
-      return Message.DoubleClickedStage({ point: result, sectionObjectId: result.sectionObjectId });
+      return Message.DoubleClickedStage({ point: stagePointOf(result), sectionObjectId: result.sectionObjectId });
     case "ContextMenu":
-      return Message.OpenedStageContextMenu({ point: result });
+      return Message.OpenedStageContextMenu({ point: stagePointOf(result) });
     case "Clicked":
       return Component.noop;
   }
@@ -1193,15 +1207,15 @@ const stageInputMessage = (result: StageInputResult): Message | Component.Noop =
 const stagePointerMessage = (result: Extract<StageInputResult, { readonly _tag: "Pointer" }>): Message => {
   switch (result.phase) {
     case "down":
-      return Message.PressedStage({ pointerId: result.pointerId, point: result });
+      return Message.PressedStage({ pointerId: result.pointerId, point: stagePointOf(result) });
     case "move":
-      return Message.DraggedStage({ pointerId: result.pointerId, point: result });
+      return Message.DraggedStage({ pointerId: result.pointerId, point: stagePointOf(result) });
     case "up":
-      return Message.ReleasedStage({ pointerId: result.pointerId, point: result });
+      return Message.ReleasedStage({ pointerId: result.pointerId, point: stagePointOf(result) });
     case "cancel":
-      return Message.CancelledStagePointer({ pointerId: result.pointerId, point: result });
+      return Message.CancelledStagePointer({ pointerId: result.pointerId, point: stagePointOf(result) });
     case "hover":
-      return Message.HoveredStage({ point: result });
+      return Message.HoveredStage({ point: stagePointOf(result) });
     case "leave":
       return Message.LeftStage();
   }
