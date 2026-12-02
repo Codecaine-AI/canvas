@@ -103,6 +103,7 @@ export function toolResolveRequest(
   };
 }
 
+// TODO(port:A-CALLBACK): invoke: it returns `runtime.resolveRequest( params.id, params.sta...`, which may be a Promise
 export const resolveRequest = defineWorkflowTool({
   name: "resolve_request",
   label: "Resolve user request",

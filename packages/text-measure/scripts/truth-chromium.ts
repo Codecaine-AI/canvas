@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { BUNDLED_FACES } from "../src/faces.ts";
 import { encodeRow, type TruthFile, type TruthGrid } from "../test/accuracy/truth-format.ts";
+import { Schema } from "effect"
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CORPUS_FILE = "test/accuracy/corpus.json";
@@ -34,15 +35,16 @@ const OUT_FILE = "test/accuracy/chromium-truth.json";
 const ORIGIN = "http://text-measure.test";
 const DELTAS = [-1, -0.5, -0.25, -0.1, 0.1, 0.25, 0.5, 1];
 
-interface GridSpec {
-  name: string;
-  family: string;
-  familyCss: string;
-  sizes: number[];
-  weights: number[];
-  letterSpacings: number[];
-  widths: number[];
-}
+const GridSpec = Schema.Struct({
+  name: Schema.mutableKey(Schema.String),
+  family: Schema.mutableKey(Schema.String),
+  familyCss: Schema.mutableKey(Schema.String),
+  sizes: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
+  weights: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
+  letterSpacings: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
+  widths: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number)))
+})
+type GridSpec = typeof GridSpec.Type
 
 const GRIDS: GridSpec[] = [
   { name: "inter", family: "Inter", familyCss: "Inter", sizes: [12, 13.5, 14, 16, 17.5, 24], weights: [400, 500, 600, 700], letterSpacings: [0], widths: [120, 200, 320] },
@@ -65,6 +67,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 const browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
 try {
   const page = await (await browser.newContext({ deviceScaleFactor: 1, locale: "en-US" })).newPage();
+  // TODO(port:A-CALLBACK): route callback: it returns `route.fulfill({ status: 200, contentType: "te...`, which may be a Promise
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fonts.css") return route.fulfill({ status: 200, contentType: "text/css", body: readFileSync(`${ROOT}fonts.css`) });
@@ -77,6 +80,7 @@ try {
   await page.addScriptTag({ content: readFileSync(`${ROOT}scripts/page-measure.js`, "utf8") });
 
   const faces = BUNDLED_FACES.map((face) => ({ family: face.family, weight: face.weight, file: face.file }));
+  // TODO(port:A-CALLBACK): evaluate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   const fontCheck = await page.evaluate(async (faces) => {
     const css = (family: string) => (/\s/.test(family) ? `"${family}"` : family);
     const loaded: string[] = [];

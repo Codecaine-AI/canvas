@@ -36,7 +36,9 @@ import { applyRunsWidths, type ShapingGroup } from "./pretext-runs.ts";
 import { alignBreakOpportunities } from "./pretext-segments.ts";
 import { countSpacingGraphemes, graphemes } from "./text.ts";
 import type { RunFragment, RunsLine, RunsWrapResult, TextRun, WrapOptions } from "./types.ts";
+import { Schema } from "effect"
 
+// TODO(port:S-STRUCT) Run stays a TypeScript type: it uses the imported type ResolvedFont.
 interface Run {
   readonly text: string;
   readonly font: ResolvedFont;
@@ -48,19 +50,21 @@ interface Run {
 }
 
 /** The laid-out (whitespace-normalized) text and, for every UTF-16 unit, its run and source range in that run's text. */
-interface Laid {
-  readonly text: string;
-  readonly runOf: number[];
-  readonly src: number[];
-  readonly srcEnd: number[];
-}
+const Laid = Schema.Struct({
+  text: Schema.String,
+  runOf: Schema.mutable(Schema.Array(Schema.Number)),
+  src: Schema.mutable(Schema.Array(Schema.Number)),
+  srcEnd: Schema.mutable(Schema.Array(Schema.Number))
+})
+type Laid = typeof Laid.Type
 
-interface Draft {
-  run: number;
-  text: string;
+const Draft = Schema.Struct({
+  run: Schema.mutableKey(Schema.Number),
+  text: Schema.mutableKey(Schema.String),
   /** Length of `text` before the line's trailing spaces. */
-  visible: number;
-}
+  visible: Schema.mutableKey(Schema.Number)
+})
+type Draft = typeof Draft.Type
 
 function toRun(input: TextRun, index: number): Run {
   if (input === null || typeof input !== "object") throw new TypeError(`text-measure: runs[${index}] must be a TextRun object`);

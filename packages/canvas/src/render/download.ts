@@ -65,6 +65,7 @@ interface NodeReadFile {
   readFile(path: URL): Promise<Uint8Array>;
 }
 
+// TODO(port:A-FN): readFileUrl: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * A file: URL's bytes from disk, for DOMs whose fetch cannot read file: URLs
  * (happy-dom under Bun or Node, where the package's font URLs are file:).
@@ -83,6 +84,7 @@ async function readFileUrl(url: string): Promise<Uint8Array | null> {
   }
 }
 
+// TODO(port:A-FN): fetchFontFace: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** A bundled face's woff2 bytes, fetched from where the page loads it; null when unavailable. */
 async function fetchFontFace(face: BundledFace): Promise<Uint8Array | null> {
   const url = fontUrlFor(face);
@@ -96,6 +98,7 @@ async function fetchFontFace(face: BundledFace): Promise<Uint8Array | null> {
   return readFileUrl(url);
 }
 
+// TODO(port:A-FN): withEmbeddedFonts: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** `svg` with its bundled faces embedded; the plain SVG when they cannot be loaded. */
 async function withEmbeddedFonts(svg: string): Promise<string> {
   try {
@@ -173,6 +176,7 @@ export interface ExportSvgOptions {
   canvasStyle?: Partial<CanvasStyle>;
 }
 
+// TODO(port:A-FN): exportDocumentAsSvg: convertible: no await or throw in try, no runner in reach, no returned Promise
 /**
  * Download the document as a standalone .svg file, rendered at natural size
  * (zoom 1) with the board background. Rejects when rendering fails.
@@ -191,6 +195,7 @@ export interface ExportPngOptions extends ExportSvgOptions {
   scale?: number;
 }
 
+// TODO(port:A-FN): exportDocumentAsPng: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Download the document as a .png: renders the same natural-size board SVG,
  * loads it through a same-origin Blob object URL (which does not taint the

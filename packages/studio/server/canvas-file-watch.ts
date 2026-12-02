@@ -3,23 +3,26 @@ import { basename, dirname, resolve } from "node:path";
 import { canvasContentHash } from "./canvas-file-api";
 // Relative import for the same Vite/Electron bundling reason as canvas-file-api.ts.
 import { CANVAS_STYLE_FILENAME } from "../../canvas/src/theme/canvas-style.ts";
+import { Schema } from "effect"
 
 /** Vite HMR custom event Studio listens for (see App.tsx). */
 export const CANVAS_FILE_CHANGED_EVENT = "canvas:file-changed";
 
-export type CanvasFileChangedPayload = {
-  id: string;
+export const CanvasFileChangedPayload = Schema.Struct({
+  id: Schema.mutableKey(Schema.String),
   /** sha256 of the new file bytes — the revision the client should reload. */
-  hash: string;
-};
+  hash: Schema.mutableKey(Schema.String)
+})
+export type CanvasFileChangedPayload = typeof CanvasFileChangedPayload.Type
 
 /** Vite HMR custom event for canvas-style.json (the workspace style settings). */
 export const CANVAS_STYLE_CHANGED_EVENT = "canvas:style-changed";
 
-export type CanvasStyleChangedPayload = {
+export const CanvasStyleChangedPayload = Schema.Struct({
   /** sha256 of the new file bytes, or null when the file was deleted. */
-  hash: string | null;
-};
+  hash: Schema.mutableKey(Schema.NullOr(Schema.String))
+})
+export type CanvasStyleChangedPayload = typeof CanvasStyleChangedPayload.Type
 
 // Types `import.meta.hot.on("canvas:file-changed", ...)` in the client.
 declare module "vite/types/customEvent.d.ts" {
@@ -58,6 +61,7 @@ export function createCanvasChangeNotifier(options: {
   /** undefined = unknown; null = known absent. */
   let knownStyleHash: string | null | undefined;
 
+  // TODO(port:A-CALLBACK): handleStyleEvent: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async function handleStyleEvent(absolute: string): Promise<void> {
     let hash: string | null;
     try {
@@ -70,6 +74,7 @@ export function createCanvasChangeNotifier(options: {
     options.sendStyleChanged?.({ hash });
   }
 
+  // TODO(port:A-CALLBACK): handleFileEvent: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   return {
     recordWrite(id: string, hash: string) {
       knownHashes.set(id, hash);

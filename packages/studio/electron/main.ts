@@ -77,6 +77,7 @@ function sendPlainText(
   res.end(`${message}\n`);
 }
 
+// TODO(port:A-FN): serveStaticFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function serveStaticFile(
   req: IncomingMessage,
   res: ServerResponse,
@@ -140,6 +141,7 @@ async function serveStaticFile(
   }
 }
 
+// TODO(port:A-FN): startStudioServer: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function startStudioServer(canvasesDir: string): Promise<string> {
   const distDir = resolve(__dirname, "../dist");
   const canvasFileApiHandler = createCanvasFileApiHandler({ canvasesDir });
@@ -272,6 +274,7 @@ app.on("before-quit", () => {
   studioServer = null;
 });
 
+// TODO(port:A-CALLBACK): then callback: convertible: no await or throw in try, no runner in reach, no returned Promise
 void app.whenReady().then(async () => {
   const canvasesDir = resolveCanvasesDir();
   await mkdir(canvasesDir, { recursive: true });

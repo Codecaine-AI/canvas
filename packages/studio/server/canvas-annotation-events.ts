@@ -15,6 +15,7 @@ const CANVAS_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const CANVAS_SUFFIX = ".canvas.json";
 const KEEPALIVE_MS = 30_000;
 
+// TODO(port:S-STRUCT) CanvasAnnotationChange stays a TypeScript type: it uses the imported type CanvasAnnotationIntent.
 /** Which annotation a change touched, the same shape as docs-server's DocsAnnotationChange. */
 export type CanvasAnnotationChange = {
   id: string;
@@ -22,6 +23,7 @@ export type CanvasAnnotationChange = {
   change: "created" | "replied" | "resolved" | "thread";
 };
 
+// TODO(port:S-STRUCT) CanvasAnnotationEvent stays a TypeScript type: it uses CanvasAnnotationChange, which stays a TypeScript type.
 export type CanvasAnnotationEvent = {
   /** Absolute path of the board file. */
   path: string;
@@ -80,6 +82,7 @@ export function createCanvasAnnotationEvents(options: { canvasesDir: string }) {
   const listeners = new Set<(event: CanvasAnnotationEvent) => void>();
 
   // Every publish waits for the scan and for the publish before it.
+  // TODO(port:A-CALLBACK): callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   let queue: Promise<unknown> = (async () => {
     const entries = await fs.readdir(canvasesDir).catch(() => [] as string[]);
     for (const name of entries) {
@@ -134,4 +137,5 @@ export function createCanvasAnnotationEvents(options: { canvasesDir: string }) {
   return { publish, subscribe, handleStream };
 }
 
+// TODO(port:S-ALIAS) CanvasAnnotationEvents stays a TypeScript type: it uses the generic type `ReturnType<typeof createCanvasAnnotationEvents>`.
 export type CanvasAnnotationEvents = ReturnType<typeof createCanvasAnnotationEvents>;

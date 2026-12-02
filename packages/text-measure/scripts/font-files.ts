@@ -7,6 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
+import { Schema } from "effect"
 
 const KNOWN_TAGS = [
   "cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep", "CFF ", "VORG", "EBDT",
@@ -15,6 +16,7 @@ const KNOWN_TAGS = [
   "gvar", "hsty", "just", "lcar", "mort", "morx", "opbd", "prop", "trak", "Zapf", "Silf", "Glat", "Gloc", "Feat", "Sill",
 ];
 
+// TODO(port:S-STRUCT) FontTables stays a TypeScript type: it uses the generic type `Map<string, Uint8Array>`.
 export interface FontTables {
   tables: Map<string, Uint8Array>;
   /** Tables stored transformed in a WOFF2 (glyf, loca, sometimes hmtx): not byte-comparable. */
@@ -91,19 +93,20 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
 /** Tables that decide advances, kerning, shaping and coverage. */
 export const LAYOUT_TABLES = ["cmap", "hhea", "hmtx", "OS/2", "GDEF", "GPOS", "GSUB", "kern", "vhea", "vmtx"];
 
-export interface BuildComparison {
-  file: string;
+export const BuildComparison = Schema.Struct({
+  file: Schema.mutableKey(Schema.String),
   /** Name ID 5 (version string) of the TTF and of the woff2. */
-  version: { ttf: string; woff2: string };
+  version: Schema.mutableKey(Schema.Struct({ ttf: Schema.mutableKey(Schema.String), woff2: Schema.mutableKey(Schema.String) })),
   /** Layout tables present in either file, with whether they are byte-identical. */
-  layout: Record<string, boolean>;
+  layout: Schema.mutableKey(Schema.Record(Schema.String, Schema.mutableKey(Schema.Boolean))),
   /** head.unitsPerEm, head.fontRevision and maxp.numGlyphs agree. */
-  headerFieldsMatch: boolean;
+  headerFieldsMatch: Schema.mutableKey(Schema.Boolean),
   /** Everything else that differs (hinting, timestamps, names): informational. */
-  otherDifferences: string[];
+  otherDifferences: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
   /** True when every layout table and header field matches. */
-  sameBuild: boolean;
-}
+  sameBuild: Schema.mutableKey(Schema.Boolean)
+})
+export type BuildComparison = typeof BuildComparison.Type
 
 function nameVersion(name: Uint8Array | undefined): string {
   if (!name) return "?";

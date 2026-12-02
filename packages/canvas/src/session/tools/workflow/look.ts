@@ -56,6 +56,7 @@ export function toolLook(
   return readSessionLook(session, request, onRender);
 }
 
+// TODO(port:A-CALLBACK): invoke: it returns `runtime.look({ view: params.view })`, which may be a Promise
 export const look = defineWorkflowTool({
   name: "look",
   label: "Look",

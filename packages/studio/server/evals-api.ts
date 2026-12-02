@@ -3,6 +3,7 @@ import { get as httpGet } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve, sep } from "node:path";
 import { sendJson } from "./send-json";
+import { Schema } from "effect"
 
 /**
  * Eval-runs read API for the dev-gated Evals page. Serves the historical run
@@ -40,37 +41,42 @@ const FILE_CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-type EvalRunSummary = {
-  run_id: string;
-  status: string;
-  started_at: string | null;
-  finished_at: string | null;
-  scenario_count: number;
-  has_scorecard: boolean;
-  mean_score: number | null;
-};
+const EvalRunSummary = Schema.Struct({
+  run_id: Schema.mutableKey(Schema.String),
+  status: Schema.mutableKey(Schema.String),
+  started_at: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  finished_at: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  scenario_count: Schema.mutableKey(Schema.Number),
+  has_scorecard: Schema.mutableKey(Schema.Boolean),
+  mean_score: Schema.mutableKey(Schema.NullOr(Schema.Number))
+})
+type EvalRunSummary = typeof EvalRunSummary.Type
 
-type EvalStage = {
-  name: string;
-  png: boolean;
-};
+const EvalStage = Schema.Struct({
+  name: Schema.mutableKey(Schema.String),
+  png: Schema.mutableKey(Schema.Boolean)
+})
+type EvalStage = typeof EvalStage.Type
 
-type EvalJudge = {
-  axis: string;
-  score: number | null;
-  flags: string[];
-};
+const EvalJudge = Schema.Struct({
+  axis: Schema.mutableKey(Schema.String),
+  score: Schema.mutableKey(Schema.NullOr(Schema.Number)),
+  flags: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String)))
+})
+type EvalJudge = typeof EvalJudge.Type
 
-type EvalScenarioManifest = {
-  scenario: string;
-  stages: EvalStage[];
-  judges: EvalJudge[];
-};
+const EvalScenarioManifest = Schema.Struct({
+  scenario: Schema.mutableKey(Schema.String),
+  stages: Schema.mutableKey(Schema.mutable(Schema.Array(EvalStage))),
+  judges: Schema.mutableKey(Schema.mutable(Schema.Array(EvalJudge)))
+})
+type EvalScenarioManifest = typeof EvalScenarioManifest.Type
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+// TODO(port:A-FN): readJsonFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readJsonFile(filePath: string): Promise<unknown> {
   try {
     return JSON.parse(await fs.readFile(filePath, "utf8")) as unknown;
@@ -79,6 +85,7 @@ async function readJsonFile(filePath: string): Promise<unknown> {
   }
 }
 
+// TODO(port:A-FN): readTextFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readTextFile(filePath: string): Promise<string | null> {
   try {
     return await fs.readFile(filePath, "utf8");
@@ -87,6 +94,7 @@ async function readTextFile(filePath: string): Promise<string | null> {
   }
 }
 
+// TODO(port:A-FN): fileExists: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function fileExists(filePath: string): Promise<boolean> {
   try {
     return (await fs.stat(filePath)).isFile();
@@ -115,6 +123,7 @@ function stageSortKey(name: string): number {
   return name === "stage0" ? -1 : Number.parseInt(name.slice(1), 10);
 }
 
+// TODO(port:A-FN): listScenarioDirs: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function listScenarioDirs(runDir: string): Promise<string[]> {
   let entries;
   try {
@@ -138,6 +147,7 @@ async function listScenarioDirs(runDir: string): Promise<string[]> {
   return names.sort((a, b) => a.localeCompare(b));
 }
 
+// TODO(port:A-FN): scenarioManifest: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function scenarioManifest(
   runDir: string,
   scenario: string,
@@ -180,6 +190,7 @@ async function scenarioManifest(
   return { scenario, stages, judges };
 }
 
+// TODO(port:A-FN): summarizeRun: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function summarizeRun(runsDir: string, runId: string): Promise<EvalRunSummary> {
   const runDir = resolve(runsDir, runId);
   const progress = await readJsonFile(resolve(runDir, "run_progress.json"));
@@ -201,6 +212,7 @@ async function summarizeRun(runsDir: string, runId: string): Promise<EvalRunSumm
   };
 }
 
+// TODO(port:A-FN): recordedLiveEvalApiOrigin: convertible: no await or throw in try, no runner in reach, no returned Promise
 /** The run's own eval file API origin, when it recorded one. */
 async function recordedLiveEvalApiOrigin(runDir: string): Promise<string | null> {
   const identity = await readJsonFile(
@@ -233,6 +245,7 @@ function probeLiveEvalApi(origin: string): Promise<boolean> {
   });
 }
 
+// TODO(port:A-FN): handleListRuns: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function handleListRuns(runsDir: string, res: ServerResponse) {
   let entries;
   try {
@@ -260,6 +273,7 @@ async function handleListRuns(runsDir: string, res: ServerResponse) {
   });
 }
 
+// TODO(port:A-FN): handleRunDetail: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function handleRunDetail(runsDir: string, runId: string, res: ServerResponse) {
   const runDir = resolve(runsDir, runId);
   try {
@@ -298,6 +312,7 @@ async function handleRunDetail(runsDir: string, runId: string, res: ServerRespon
   });
 }
 
+// TODO(port:A-FN): handleRunFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function handleRunFile(
   runsDir: string,
   runId: string,
@@ -367,6 +382,7 @@ export function createEvalsApiHandler(options: {
       return;
     }
 
+    // TODO(port:A-CALLBACK): callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     void (async () => {
       try {
         const url = new URL(req.url!, "http://studio.local");

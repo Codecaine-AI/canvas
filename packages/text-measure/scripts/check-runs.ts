@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { useHarfBuzz } from "../src/headless.ts";
 import { uncoveredChars, wrapRuns, type RunsWrapResult, type TextRun } from "../src/index.ts";
+import { Schema } from "effect"
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const ORIGIN = "http://text-measure.test";
@@ -107,11 +108,13 @@ const KNOWN: Record<string, string> = {
   "a\tb **c**\td and `e`\tf": "Chromium skips a tab stop closer than half a space; Pretext's tab stops do not",
 };
 
-type Kind = "text" | "strong" | "code";
-interface Piece {
-  kind: Kind;
-  text: string;
-}
+const Kind = Schema.Literals(["text", "strong", "code"])
+type Kind = typeof Kind.Type
+const Piece = Schema.Struct({
+  kind: Schema.mutableKey(Kind),
+  text: Schema.mutableKey(Schema.String)
+})
+type Piece = typeof Piece.Type
 
 function parse(md: string): Piece[] {
   const out: Piece[] = [];
@@ -138,12 +141,13 @@ function parse(md: string): Piece[] {
   return out;
 }
 
-interface Config {
-  name: string;
-  size: number;
-  weight: number;
-  lineHeight: number;
-}
+const Config = Schema.Struct({
+  name: Schema.mutableKey(Schema.String),
+  size: Schema.mutableKey(Schema.Number),
+  weight: Schema.mutableKey(Schema.Number),
+  lineHeight: Schema.mutableKey(Schema.Number)
+})
+type Config = typeof Config.Type
 
 const CONFIGS: Config[] = [
   { name: "body 24/400", size: 24, weight: 400, lineHeight: 36 },
@@ -177,6 +181,7 @@ strong { font-weight: 700; }
 code { font-family: 'IBM Plex Mono'; font-weight: 400; font-size: .85em; padding: 0 .15em; margin: 0; border: 0; }
 </style></head><body><div id="host"></div></body></html>`;
 
+// TODO(port:S-STRUCT) DomLine stays a TypeScript type: it uses a record key `number`.
 interface DomLine {
   /** [run, offset in run text] of the line's first grapheme (first non-space in normal mode). */
   start: [number, number];
@@ -196,6 +201,7 @@ const browser = await chromium.launch({ headless: true });
 let exitCode = 0;
 try {
   const page = await (await browser.newContext({ deviceScaleFactor: 1, locale: "en-US" })).newPage();
+  // TODO(port:A-CALLBACK): route callback: it returns `route.fulfill({ status: 200, contentType: "te...`, which may be a Promise
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fonts.css") return route.fulfill({ status: 200, contentType: "text/css", body: readFileSync(`${ROOT}fonts.css`) });
@@ -203,6 +209,7 @@ try {
     return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html });
   });
   await page.goto(`${ORIGIN}/index.html`);
+  // TODO(port:A-CALLBACK): evaluate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   const loaded = await page.evaluate(async () => {
     const ok: string[] = [];
     for (const face of ["400 16px Inter", "700 16px Inter", "400 16px 'IBM Plex Mono'"]) {

@@ -140,6 +140,7 @@ for (let cp = 0x20; cp <= 0x7e; cp++) ASCII.push(String.fromCharCode(cp));
 const ASCII_PUNCT = ASCII.filter((ch) => /[^A-Za-z0-9 ]/.test(ch));
 const LETTERS = ASCII.filter((ch) => /[A-Za-z]/.test(ch));
 
+// TODO(port:S-STRUCT) FaceOut stays a TypeScript type: it uses the imported type BundledFace.
 interface FaceOut {
   face: BundledFace;
   sha256: string;

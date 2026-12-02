@@ -11,36 +11,43 @@ import { fileURLToPath } from "node:url";
 import { requestBackend, type MeasureBackend } from "./backend.ts";
 import { BUNDLED_FACES, type BundledFace, type FaceId } from "./faces.ts";
 import { FACE_TABLES } from "./generated/tables.ts";
+import { Schema } from "effect"
 
 export * from "./index.ts";
 
 type HarfBuzz = typeof import("harfbuzzjs");
+// TODO(port:S-ALIAS) HbFont stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Font"]>`.
 type HbFont = InstanceType<HarfBuzz["Font"]>;
+// TODO(port:S-ALIAS) HbFace stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Face"]>`.
 type HbFace = InstanceType<HarfBuzz["Face"]>;
+// TODO(port:S-ALIAS) HbBlob stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Blob"]>`.
 type HbBlob = InstanceType<HarfBuzz["Blob"]>;
+// TODO(port:S-ALIAS) HbFeature stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Feature"]>`.
 type HbFeature = InstanceType<HarfBuzz["Feature"]>;
 
-export interface UseHarfBuzzOptions {
+export const UseHarfBuzzOptions = Schema.Struct({
   /** Shaped widths kept in the LRU cache (default 20,000; one entry per face x ligature mode x run). */
-  cacheEntries?: number;
-}
+  cacheEntries: Schema.mutableKey(Schema.optionalKey(Schema.Number))
+})
+export type UseHarfBuzzOptions = typeof UseHarfBuzzOptions.Type
 
-export interface HarfBuzzStats {
+export const HarfBuzzStats = Schema.Struct({
   /** True once the WASM module and every face are loaded. */
-  loaded: boolean;
+  loaded: Schema.mutableKey(Schema.Boolean),
   /** Completed loads; stays 1 however many times useHarfBuzz() is called. */
-  loads: number;
+  loads: Schema.mutableKey(Schema.Number),
   /** hb.shape calls (cache misses; a run longer than 16,384 UTF-16 units takes one per chunk). */
-  shapes: number;
-  cacheEntries: number;
-  cacheLimit: number;
+  shapes: Schema.mutableKey(Schema.Number),
+  cacheEntries: Schema.mutableKey(Schema.Number),
+  cacheLimit: Schema.mutableKey(Schema.Number),
   /** UTF-16 units of the cached keys (runs of at most 4,096 units are cached). */
-  cacheUnits: number;
+  cacheUnits: Schema.mutableKey(Schema.Number),
   /** Bound on cacheUnits. */
-  cacheUnitLimit: number;
+  cacheUnitLimit: Schema.mutableKey(Schema.Number),
   /** Longest text handed to one hb.shape call since the load, in UTF-16 units (at most 16,384). */
-  largestShapedUnits: number;
-}
+  largestShapedUnits: Schema.mutableKey(Schema.Number)
+})
+export type HarfBuzzStats = typeof HarfBuzzStats.Type
 
 /** Longest text shaped in one hb.shape call: HarfBuzz's buffers (WASM memory) grow to the longest run and never shrink. */
 const MAX_SHAPE_UNITS = 16_384;
@@ -166,6 +173,7 @@ function chunkEnd(text: string, start: number, max: number): number {
   return unit >= 0xd800 && unit <= 0xdbff ? limit - 1 : limit;
 }
 
+// TODO(port:S-STRUCT) ShapingFace stays a TypeScript type: it uses HbFont, which stays a TypeScript type.
 interface ShapingFace {
   readonly font: HbFont;
   readonly unitsPerEm: number;
@@ -177,6 +185,7 @@ function ttfPath(face: BundledFace): string {
   return fileURLToPath(new URL(`../fonts/${face.file}.ttf`, import.meta.url));
 }
 
+// TODO(port:A-FN): loadBackend: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function loadBackend(): Promise<MeasureBackend> {
   const hb: HarfBuzz = await import("harfbuzzjs");
   const files = await Promise.all(BUNDLED_FACES.map((face) => readFile(ttfPath(face))));
@@ -246,6 +255,7 @@ async function loadBackend(): Promise<MeasureBackend> {
   };
 }
 
+// TODO(port:A-FN): useHarfBuzz: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Loads harfbuzzjs and the bundled TTFs, then makes HarfBuzz the active
  * backend. Idempotent: concurrent and repeated calls share one load. The last

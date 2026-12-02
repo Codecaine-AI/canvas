@@ -6,6 +6,7 @@
 import { BUNDLED_FAMILIES, matchFace, paintsAsIs, type BundledFace, type BundledFamily } from "./faces.ts";
 import type { FontSpec } from "./types.ts";
 
+// TODO(port:S-STRUCT) ResolvedFont stays a TypeScript type: it uses the imported type BundledFace.
 export interface ResolvedFont {
   readonly face: BundledFace;
   readonly size: number;
@@ -113,6 +114,7 @@ export function fontToCss(spec: FontSpec): string {
   return `${weight} ${size}px ${family}`;
 }
 
+// TODO(port:S-STRUCT) ParsedFontKey stays a TypeScript type: it uses the imported type BundledFace.
 export interface ParsedFontKey {
   readonly face: BundledFace;
   readonly size: number;

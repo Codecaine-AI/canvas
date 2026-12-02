@@ -32,6 +32,7 @@ const time = (fn: () => void) => {
   return performance.now() - t0;
 };
 
+// TODO(port:A-FN): run: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function run(name: string, flush: () => Promise<void> | void) {
   const P = pretext();
   const cold: number[] = [];
@@ -77,6 +78,7 @@ useTableBackend();
 await run("table", () => useTableBackend());
 await useHarfBuzz();
 // Flushing = switching away and back (clears Pretext's caches; the HarfBuzz LRU stays warm).
+// TODO(port:A-CALLBACK): run callback: convertible: no await or throw in try, no runner in reach, no returned Promise
 await run("harfbuzz", async () => {
   useTableBackend();
   await useHarfBuzz();

@@ -22,6 +22,7 @@ import { measureRunPx, onBackendSwitchInternal } from "./backend.ts";
 import { parseFontKey } from "./font.ts";
 
 type Measurer = (text: string, font: string) => number;
+// TODO(port:S-STRUCT) Slot stays a TypeScript type: it uses Measurer, which stays a TypeScript type.
 interface Slot {
   measure: Measurer;
 }
