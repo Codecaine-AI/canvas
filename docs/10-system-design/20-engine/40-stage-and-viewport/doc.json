@@ -606,13 +606,13 @@
       "props": {},
       "text": [
         {
-          "insert": "InteractiveCanvasViewer",
+          "insert": "CanvasViewer",
           "attributes": {
             "code": true,
             "reference": {
               "kind": "source",
-              "path": "packages/canvas/src/stage/viewer/InteractiveCanvasViewer.tsx",
-              "symbol": "InteractiveCanvasViewer"
+              "path": "packages/canvas/src/stage/viewer/CanvasViewer.ts",
+              "symbol": "CanvasViewer"
             }
           }
         },
@@ -626,7 +626,7 @@
           }
         },
         {
-          "insert": ": it has no tool prop, no mutation callback, and no interaction machine, so read-only behavior is structural rather than a mode flag on the editor. Setting "
+          "insert": ": it has no tool prop and no editing machine, and it emits only selection and context-menu events. Read-only behavior is structural rather than a mode flag on the editor. Setting "
         },
         {
           "insert": "interactive",
@@ -635,7 +635,16 @@
           }
         },
         {
-          "insert": " enables navigation only: wheel zoom, pointer pan, and Fit/+/− controls."
+          "insert": " enables navigation only: wheel or pinch zoom, drag panning, and the Fit, −, zoom level, and + controls. A plain mouse wheel pans unless "
+        },
+        {
+          "insert": "wheelZoom",
+          "attributes": {
+            "code": true
+          }
+        },
+        {
+          "insert": " is also set."
         }
       ],
       "children": []
