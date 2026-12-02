@@ -114,12 +114,12 @@ export const Color = StringEnum([...CANVAS_COLORS], {
 
 /** Shape types: the object roster minus the kinds that have their own
  * operations. */
-export const ShapeType = StringEnum([...SHAPE_OBJECT_TYPES], {
+const ShapeType = StringEnum([...SHAPE_OBJECT_TYPES], {
   description: "The shape's type.",
 });
 
 /** Glyph ids for `type: "icon"`. */
-export const Glyph = StringEnum([...CANVAS_ICON_GLYPHS], {
+const Glyph = StringEnum([...CANVAS_ICON_GLYPHS], {
   description: "The glyph an icon object draws.",
 });
 
@@ -142,7 +142,7 @@ export const NAME_RULE =
  * string reaches the operation's validator, which answers a near miss with the
  * names it was reaching for (./glyph-names.ts).
  */
-export const SectionIcon = Type.String({
+const SectionIcon = Type.String({
   description:
     "Optional header glyph — any glyph name place_shape accepts: a generic pictogram for the region's role"
     + ` ("database", "cloud") or a brand logo for a concrete technology it holds ("${BRAND_GLYPH_PREFIX}postgres").`
@@ -150,26 +150,26 @@ export const SectionIcon = Type.String({
 });
 
 /** Facing for the shapes that have one; each type accepts its own subset. */
-export const Direction = StringEnum(["left", "right", "up", "down"], {
+const Direction = StringEnum(["left", "right", "up", "down"], {
   description: "Which way the shape points.",
 });
 
 /** The side of an object an edge meets. */
-export const Anchor = StringEnum(["top", "right", "bottom", "left", "center"], {
+const Anchor = StringEnum(["top", "right", "bottom", "left", "center"], {
   description: "The side an edge meets. Omit it and the router chooses.",
 });
 
 /** Connector line style: how the stroke itself is drawn. */
-export const LineStyle = StringEnum(["solid", "dashed"], {
+const LineStyle = StringEnum(["solid", "dashed"], {
   description: "How the connector's line is drawn.",
 });
 
 /** Which ends of a connector carry an arrowhead. */
-export const Arrow = StringEnum(["none", "forward", "back", "both"]);
+const Arrow = StringEnum(["none", "forward", "back", "both"]);
 
 /** Geometry always travels whole: a partial box has no meaning, and a patch
  * that carried one would leave the other side of the rectangle undefined. */
-export const Geometry = Type.Object(
+const Geometry = Type.Object(
   {
     x: Type.Number(),
     y: Type.Number(),
@@ -178,7 +178,7 @@ export const Geometry = Type.Object(
   },
   { ...Seal, description: "The full box. All four numbers travel together." },
 );
-export type Geometry = Static<typeof Geometry>;
+type Geometry = Static<typeof Geometry>;
 
 /** A waypoint, as an [x, y] pair. */
 export const Point = Type.Tuple([Type.Number(), Type.Number()]);
@@ -190,14 +190,14 @@ export type Point = Static<typeof Point>;
  * is not changing at all (`resize`). Both numbers travel together for the same
  * reason `Geometry` does: half a box is not a size.
  */
-export const Size = Type.Object(
+const Size = Type.Object(
   {
     width: Type.Number(),
     height: Type.Number(),
   },
   { ...Seal, description: "A box's size. Both numbers travel together." },
 );
-export type Size = Static<typeof Size>;
+type Size = Static<typeof Size>;
 
 /**
  * A world-space rectangle — a region rather than an object's box. `look at:`
@@ -205,7 +205,7 @@ export type Size = Static<typeof Size>;
  * to `Geometry`, kept separate because they name different things: `Geometry`
  * IS an object's box, a `Rect` is an area of the board.
  */
-export const Rect = Type.Object(
+const Rect = Type.Object(
   {
     x: Type.Number(),
     y: Type.Number(),
@@ -214,7 +214,7 @@ export const Rect = Type.Object(
   },
   { ...Seal, description: "A world-space rectangle: top-left plus size." },
 );
-export type Rect = Static<typeof Rect>;
+type Rect = Static<typeof Rect>;
 
 /** One end of a connector. The steering fields are optional; omitting both
  * hands the choice to the router. */
@@ -235,7 +235,7 @@ export type Endpoint = Static<typeof Endpoint>;
  * perpendicular, positive = left of travel (from → to). Neither is snapped to
  * the board grid: they are fractions and fine placement, not geometry.
  */
-export const LabelPosition = Type.Object(
+const LabelPosition = Type.Object(
   {
     along: Type.Number({
       minimum: 0,
@@ -248,9 +248,9 @@ export const LabelPosition = Type.Object(
   },
   { ...Seal, description: "Where the label chip sits on the edge. Omit it to let the renderer place the chip clear along its wire." },
 );
-export type LabelPosition = Static<typeof LabelPosition>;
+type LabelPosition = Static<typeof LabelPosition>;
 
-export const SectionPayload = Type.Object(
+const SectionPayload = Type.Object(
   {
     id: Id,
     text: Type.String(),
@@ -260,9 +260,9 @@ export const SectionPayload = Type.Object(
   },
   Seal,
 );
-export type SectionPayload = Static<typeof SectionPayload>;
+type SectionPayload = Static<typeof SectionPayload>;
 
-export const SectionPatch = Type.Object(
+const SectionPatch = Type.Object(
   {
     text: Type.Optional(Type.String()),
     color: Type.Optional(Color),
@@ -271,9 +271,9 @@ export const SectionPatch = Type.Object(
   },
   Patch,
 );
-export type SectionPatch = Static<typeof SectionPatch>;
+type SectionPatch = Static<typeof SectionPatch>;
 
-export const StickyPayload = Type.Object(
+const StickyPayload = Type.Object(
   {
     id: Id,
     text: Type.String(),
@@ -282,9 +282,9 @@ export const StickyPayload = Type.Object(
   },
   Seal,
 );
-export type StickyPayload = Static<typeof StickyPayload>;
+type StickyPayload = Static<typeof StickyPayload>;
 
-export const StickyPatch = Type.Object(
+const StickyPatch = Type.Object(
   {
     text: Type.Optional(Type.String()),
     color: Type.Optional(Color),
@@ -292,9 +292,9 @@ export const StickyPatch = Type.Object(
   },
   Patch,
 );
-export type StickyPatch = Static<typeof StickyPatch>;
+type StickyPatch = Static<typeof StickyPatch>;
 
-export const ObjectPayload = Type.Object(
+const ObjectPayload = Type.Object(
   {
     id: Id,
     type: ShapeType,
@@ -306,7 +306,7 @@ export const ObjectPayload = Type.Object(
   },
   Seal,
 );
-export type ObjectPayload = Static<typeof ObjectPayload>;
+type ObjectPayload = Static<typeof ObjectPayload>;
 
 export const ObjectPatch = Type.Object(
   {
@@ -321,7 +321,7 @@ export const ObjectPatch = Type.Object(
 );
 export type ObjectPatch = Static<typeof ObjectPatch>;
 
-export const ConnectionPayload = Type.Object(
+const ConnectionPayload = Type.Object(
   {
     id: Id,
     from: Endpoint,
@@ -335,7 +335,7 @@ export const ConnectionPayload = Type.Object(
   },
   Seal,
 );
-export type ConnectionPayload = Static<typeof ConnectionPayload>;
+type ConnectionPayload = Static<typeof ConnectionPayload>;
 
 export const ConnectionPatch = Type.Object(
   {
@@ -518,7 +518,7 @@ export type ArrangeSectionParams = Static<typeof ArrangeSectionParams>;
  * deletes the lock. `"background"` pins the frame itself and leaves its
  * contents draggable; `"all"` freezes every descendant too.
  */
-export const LockMode = StringEnum(["all", "background", "none"], {
+const LockMode = StringEnum(["all", "background", "none"], {
   description:
     "How much the lock covers: the frame alone, the frame and everything in it, or nothing (\"none\" deletes the lock).",
 });

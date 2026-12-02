@@ -8,10 +8,10 @@ import { readFileSync } from "node:fs";
 import { fitText, measureWidth, uncoveredChars, wrapText, type FontSpec } from "../../src/index.ts";
 import { decodeRows, edgeWidths, type TruthFile } from "./truth-format.ts";
 
-export const truth: TruthFile = JSON.parse(readFileSync(new URL("./chromium-truth.json", import.meta.url), "utf8"));
+const truth: TruthFile = JSON.parse(readFileSync(new URL("./chromium-truth.json", import.meta.url), "utf8"));
 export const corpus: Array<{ id: string; tag: string; text: string }> = JSON.parse(readFileSync(new URL("./corpus.json", import.meta.url), "utf8"));
 
-export interface Mismatch {
+interface Mismatch {
   covered: boolean;
   grid: string;
   font: string;
@@ -22,7 +22,7 @@ export interface Mismatch {
   dom: number;
 }
 
-export interface EdgeMiss {
+interface EdgeMiss {
   grid: string;
   font: string;
   id: string;
@@ -34,7 +34,7 @@ export interface EdgeMiss {
   verdict: string;
 }
 
-export interface Bucket {
+interface Bucket {
   /** Line-count comparisons at the grid widths. */
   lines: number;
   lineMismatches: number;
@@ -152,7 +152,7 @@ export function absQuantile(values: readonly number[], q: number): number {
   return sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
 }
 
-export function signedQuantile(values: readonly number[], q: number): number {
+function signedQuantile(values: readonly number[], q: number): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
 }

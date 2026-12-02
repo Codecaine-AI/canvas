@@ -6,7 +6,7 @@ import type { InteractiveCanvasObject } from "../../state/schema";
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../../theme/canvas-style";
 import { titleChipLayout } from "./title-chip-layout";
 
-export function resolveSectionTitleChipSlot(
+function resolveSectionTitleChipSlot(
   section: InteractiveCanvasObject,
   zoom = 1,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,

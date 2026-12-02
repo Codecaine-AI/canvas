@@ -15,7 +15,7 @@ export function toRect(geometry: CanvasGeometry): Rect {
   };
 }
 
-export function unionRects(rects: Rect[]): Rect | null {
+export function unionRects(rects: ReadonlyArray<Rect>): Rect | null {
   if (rects.length === 0) return null;
   let minX = Infinity;
   let minY = Infinity;
@@ -39,7 +39,7 @@ export function rectsIntersect(a: Rect, b: Rect): boolean {
   );
 }
 
-export function selectedObjectIds(selection: CanvasSelection): string[] {
+export function selectedObjectIds(selection: CanvasSelection): ReadonlyArray<string> {
   return selection.kind === "objects" ? selection.objectIds : [];
 }
 

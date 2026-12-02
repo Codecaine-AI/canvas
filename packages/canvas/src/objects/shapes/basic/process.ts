@@ -1,0 +1,20 @@
+import { shapeObjectDef } from "../base";
+import type { ShapeDef } from "../shape-def";
+
+/**
+ * Process — the plain rounded-rect default shape. Its entire outline is the
+ * base `interactive-canvas-object` trim (2px border, 8px radius), so it
+ * declares no extra className, no silhouette, and no CSS of its own.
+ *
+ * Registered under the effective render shape "rounded-rect": any object
+ * without an explicit `style.shape` (except standalone text) rendered
+ * through this exact path before the registry, and keeps doing so.
+ */
+const processShapeDef: ShapeDef = {
+  type: "process",
+  shape: "rounded-rect",
+  silhouette: {},
+  catalog: { label: "Process", keywords: ["process", "step", "rectangle", "rounded"] },
+};
+
+export const processDef = shapeObjectDef(processShapeDef);

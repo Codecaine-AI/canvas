@@ -51,14 +51,14 @@ export type SnapBounds = {
   height: number;
 };
 
-export type SnapPoint = { x: number; y: number };
+type SnapPoint = { x: number; y: number };
 
 /** Screen-constant snap threshold (world px = this / zoom). Upstream `ALIGN_THRESHOLD`. */
 export const ALIGN_THRESHOLD = 8;
 /** World-px inset applied to each end of a distribution guide segment so it doesn't touch the boxes it spans. Upstream `DISTRIBUTION_LINE_OFFSET`. */
-export const DISTRIBUTION_LINE_OFFSET = 1;
+const DISTRIBUTION_LINE_OFFSET = 1;
 /** Guide stroke width, world px = this / zoom. Upstream `STROKE_WIDTH`. */
-export const STROKE_WIDTH = 2;
+const STROKE_WIDTH = 2;
 
 /**
  * Alignment-guide stroke color on a light board: color.violet.solid
@@ -112,7 +112,7 @@ function verticalDistance(a: SnapBounds, b: SnapBounds): number {
 
 export type DistributionGuideSegment = { x1: number; y1: number; x2: number; y2: number };
 
-export type DistributionResult = {
+type DistributionResult = {
   /** World-space delta to apply to the moving box's position so it lands in the equalized-spacing slot. */
   dx: number;
   dy: number;
@@ -364,7 +364,7 @@ export function alignDistributeVertically(
   return { dy, guides };
 }
 
-export type ClosestAxisDistance = {
+type ClosestAxisDistance = {
   /** Signed world-space delta along the axis (candidate position minus moving position). */
   distance: number;
   /** Indices (into the fixed 9-entry distance-pair list below) tied for closest, within `almostEqual`. */

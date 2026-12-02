@@ -20,15 +20,9 @@
 import { fitText, measureWidth, wrapText, type FontSpec } from "@codecaine-ai/text-measure";
 
 export type {
-  FitResult,
   FitVerdict,
   FontSpec,
-  RunFragment,
-  RunsLine,
-  RunsWrapResult,
-  TextLine,
   TextRun,
-  WrapResult,
 } from "@codecaine-ai/text-measure";
 export {
   activeBackend,
@@ -41,7 +35,7 @@ export {
 } from "@codecaine-ai/text-measure";
 
 /** The ellipsis CSS `text-overflow: ellipsis` and -webkit-line-clamp paint. */
-export const ELLIPSIS = "…";
+const ELLIPSIS = "…";
 
 /**
  * A box width in Chromium layout units (1/64 px, rounded down): the room a
@@ -54,7 +48,7 @@ export function layoutBoxWidth(widthPx: number): number {
 }
 
 /** Whether `text` paints on one line inside a box `widthPx` wide (CSS white-space: nowrap). */
-export function fitsOnOneLine(text: string, font: FontSpec, widthPx: number): boolean {
+function fitsOnOneLine(text: string, font: FontSpec, widthPx: number): boolean {
   return measureWidth(text, font) <= layoutBoxWidth(widthPx);
 }
 
@@ -129,6 +123,6 @@ export function ellipsizeToWidth(
  * is a bundled family at a bundled weight (fitText's `reliable`, minus the
  * text's own uncovered characters).
  */
-export function measuresExactly(font: FontSpec): boolean {
+function measuresExactly(font: FontSpec): boolean {
   return fitText("", font, { width: 0, lineHeight: 0 }).reliable;
 }

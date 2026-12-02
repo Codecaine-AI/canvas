@@ -68,29 +68,6 @@ export interface OperationTool {
   ): LayoutToolRenderResult;
 }
 
-export {
-  arrange,
-  arrangeSection,
-  changeColor,
-  changeConnection,
-  changeShape,
-  clone,
-  connect,
-  deleteEntity,
-  fitSection,
-  lock,
-  move,
-  moveLabel,
-  placeSection,
-  placeShape,
-  placeSticky,
-  resize,
-  route,
-  styleEdge,
-  tightenWiresTool,
-  updateText,
-};
-
 export const operationTools: readonly OperationTool[] = [
   // Place (./place.ts). Bare creation payloads, defaults for everything else,
   // and the two gestures that follow a placement: copy it, wire it.

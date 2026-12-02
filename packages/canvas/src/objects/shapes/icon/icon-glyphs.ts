@@ -53,10 +53,10 @@ export const ICON_GLYPH_IDS: typeof CANVAS_ICON_GLYPHS = CANVAS_ICON_GLYPHS;
 export type IconGlyphId = CanvasIconGlyph;
 
 /** A `brand-*` id: always the Simple Icons logo, fill paint. */
-export type BrandIconGlyphId = Extract<IconGlyphId, `brand-${string}`>;
+type BrandIconGlyphId = Extract<IconGlyphId, `brand-${string}`>;
 
 /** A generic (non-brand) id: the pack's outline glyph, stroke paint. */
-export type GenericIconGlyphId = Exclude<IconGlyphId, BrandIconGlyphId>;
+type GenericIconGlyphId = Exclude<IconGlyphId, BrandIconGlyphId>;
 
 /** The theme-selectable glyph corpora (`CanvasStyle.iconPack`). */
 export const ICON_PACK_IDS = ["nucleo", "tabler"] as const;
@@ -64,14 +64,14 @@ export const ICON_PACK_IDS = ["nucleo", "tabler"] as const;
 export type IconPackId = (typeof ICON_PACK_IDS)[number];
 
 /** Which corpus a resolved glyph's geometry came from. */
-export type IconGlyphSource = "nucleo" | "tabler" | "simple-icons";
+type IconGlyphSource = "nucleo" | "tabler" | "simple-icons";
 
 /**
  * How a glyph is painted. `stroke`: outline — fill="none", round caps/joins,
  * stroke width from the helpers below. `fill`: solid silhouette — filled with
  * the glyph color, no stroke.
  */
-export type IconGlyphPaint = "stroke" | "fill";
+type IconGlyphPaint = "stroke" | "fill";
 
 /** Picker / agent-guidance groups, in display order. */
 export const ICON_GLYPH_CATEGORIES = [
@@ -86,7 +86,7 @@ export const ICON_GLYPH_CATEGORIES = [
   { id: "brands", label: "Brands" },
 ] as const;
 
-export type IconGlyphCategory = (typeof ICON_GLYPH_CATEGORIES)[number]["id"];
+type IconGlyphCategory = (typeof ICON_GLYPH_CATEGORIES)[number]["id"];
 
 /**
  * Recommended default stroke width, in viewBox units, for a glyph drawn at its
@@ -96,7 +96,7 @@ export type IconGlyphCategory = (typeof ICON_GLYPH_CATEGORIES)[number]["id"];
  * default placed size, same as on-canvas); it remains the documented
  * reference weight the canvas stroke is tuned against.
  */
-export const ICON_GLYPH_STROKE_WIDTH = 1.0;
+const ICON_GLYPH_STROKE_WIDTH = 1.0;
 
 export const ICON_GLYPH_REFERENCE_SIZE_PX = 130;
 

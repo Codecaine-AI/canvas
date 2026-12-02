@@ -1,6 +1,5 @@
-"use client";
-
-import type { CSSProperties, ReactNode } from "react";
+import type { View } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
 import type {
   CanvasObjectStyle,
   InteractiveCanvasObject,
@@ -15,17 +14,17 @@ import type { TextSlot } from "../text-slots";
 /**
  * Tier 2 of the two-tier registry (RESTRUCTURE.md): variant DATA for the
  * uniform shape family. One file per shape, each tiny — a ShapeDef never
- * mentions toolbars, handles, or hit-testing; `base.tsx` adapts it into an
+ * mentions toolbars, handles, or hit-testing; `base.ts` adapts it into an
  * ObjectDef carrying the ONE shared shape behavior (8 handles, solid
  * hit-test, standard label editing, standard shape toolbar).
  */
 
 /** Everything a shape outline renderer may need, resolved once by the shared shape view. */
-export interface ShapeOutlineArgs {
+interface ShapeOutlineArgs {
   object: InteractiveCanvasObject;
   /**
    * The object's color pick resolved through the "shape" palette role under
-   * the canvas style (object-shell.tsx resolveObjectRoleColors): fill + ink
+   * the canvas style (object-shell.ts resolveObjectRoleColors): fill + ink
    * border + the style's name color (D8). D13: no silhouette carries fixed
    * colors anymore — this is the ONLY color input.
    */
@@ -48,12 +47,15 @@ export interface ShapeOutlineArgs {
  * How a shape's outer button paints under one canvas style, when that
  * differs from the def's static trim (`buttonBorder` + the className's CSS).
  */
-export interface ShapeTrim {
+interface ShapeTrim {
   /** Replaces the def's `buttonBorder` (e.g. "suppressed" when a silhouette paints the border). */
   buttonBorder?: ObjectButtonBorderPolicy;
   /** Inline trim merged over the object's resolved button style. */
-  style?: CSSProperties;
+  style?: Html.Style;
 }
+
+/** A silhouette view function: the layer it paints, or nothing. */
+type ShapeSilhouette = <M>(h: Html.H<M>, args: ShapeOutlineArgs) => View.Input<M>;
 
 /**
  * The VISUAL spec: how the shape paints (P3 rename from `OutlineSpec` — the
@@ -61,7 +63,7 @@ export interface ShapeTrim {
  * objects/geometry.ts; a silhouette and its outline should trace the same
  * curve, cross-checked by objects/__tests__/geometry-def-agreement.test.ts).
  */
-export interface SilhouetteSpec {
+interface SilhouetteSpec {
   /**
    * Per-shape CSS class appended after the base `interactive-canvas-object`
    * class (omit for the plain rounded-rect trim, which is fully styled by
@@ -73,7 +75,7 @@ export interface SilhouetteSpec {
    * polygon) painted behind the text content. Omit for shapes whose look
    * is pure CSS.
    */
-  silhouette?: (args: ShapeOutlineArgs) => ReactNode;
+  silhouette?: ShapeSilhouette;
   /**
    * Per-style trim: the button's paint under `canvasStyle` when it differs
    * from the static trim (undefined keeps the static trim). Lets a shape
@@ -91,7 +93,7 @@ export interface SilhouetteSpec {
  * per-shape `labelStyle` margin hacks (arrow declares a rect-function slot
  * instead).
  */
-export type ShapeTextSpec = TextSlot | "none";
+type ShapeTextSpec = TextSlot | "none";
 
 // (Catalog metadata is the shared ObjectCatalogMeta from ../object-def — the
 // def's `catalog` is the single source the Shapes-panel catalog derives its

@@ -147,7 +147,7 @@ function normalize(texts: readonly string[], whiteSpace: WhiteSpace): Laid {
 }
 
 /** Ranges [start, end) of Inter's contextual arrow clusters in `text`, as Chromium 153 merges them (verified pairwise). */
-export function arrowClusters(text: string): Array<[number, number]> {
+function arrowClusters(text: string): Array<[number, number]> {
   if (!/[-=]/.test(text)) return [];
   const out: Array<[number, number]> = [];
   for (const m of text.matchAll(/<-{1,3}>?|<={2}>?|<=>|-{1,3}>|={1,2}>/g)) out.push([m.index!, m.index! + m[0].length]);

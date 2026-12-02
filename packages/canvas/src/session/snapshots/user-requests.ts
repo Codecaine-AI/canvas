@@ -29,7 +29,7 @@ import type {
 
 export const USER_REQUESTS_EMPTY = "(none — no user comments or requests on this board)";
 
-export type RequestStatus = "open" | "done" | "declined";
+type RequestStatus = "open" | "done" | "declined";
 
 export type RequestAuthor = "human" | "agent" | "system";
 
@@ -92,7 +92,7 @@ export function formatRequestLine(entry: RequestQueueEntry): string {
  * line per reply, oldest first. A disposed entry is a closed thread — its line
  * already carries the disposition, so it renders alone.
  */
-export function formatRequestThread(entry: RequestQueueEntry): string[] {
+function formatRequestThread(entry: RequestQueueEntry): string[] {
   if (entry.status !== "open") return [formatRequestLine(entry)];
   return [
     formatRequestLine(entry),

@@ -12,7 +12,7 @@ import { writeReply, type HttpReply } from "../server/send-json";
  * test with a fake shell. main.ts provides the real one and runs it.
  */
 
-export const HOST = "127.0.0.1";
+const HOST = "127.0.0.1";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
@@ -42,9 +42,9 @@ export class ElectronError extends Data.TaggedError("ElectronError")<{
 }> {}
 
 /** The HTTP server could not listen. */
-export class ServerListenError extends Data.TaggedError("ServerListenError")<{ readonly cause: unknown }> {}
+class ServerListenError extends Data.TaggedError("ServerListenError")<{ readonly cause: unknown }> {}
 
-export type MenuRole =
+type MenuRole =
   | "about"
   | "services"
   | "hide"
@@ -68,7 +68,7 @@ export type MenuRole =
   | "front"
   | "close";
 
-export type MenuItem = { readonly role: MenuRole } | { readonly type: "separator" };
+type MenuItem = { readonly role: MenuRole } | { readonly type: "separator" };
 export type MenuSection = { readonly label: string; readonly submenu: ReadonlyArray<MenuItem> };
 
 export type WindowOptions = {

@@ -14,10 +14,12 @@
  * linked server origin persists in localStorage; http://localhost:4803 is the
  * default a fresh Studio talks to.
  */
+import { Data, Effect } from "effect";
+import { readJson, readJsonOr, request, statusError, StudioHttpError } from "./http";
 
 export const DEFAULT_PROJECT_SERVER_ORIGIN = "http://localhost:4803";
 
-const ORIGIN_STORAGE_KEY = "studio.project-server-origin";
+export const PROJECT_SERVER_ORIGIN_STORAGE_KEY = "studio.project-server-origin";
 
 /** Loose origin parse — accepts bare host:port and strips paths/slashes. */
 export function normalizeProjectServerOrigin(raw: string): string | null {
@@ -33,7 +35,7 @@ export function normalizeProjectServerOrigin(raw: string): string | null {
 
 export function getProjectServerOrigin(): string {
   try {
-    const stored = window.localStorage.getItem(ORIGIN_STORAGE_KEY);
+    const stored = window.localStorage.getItem(PROJECT_SERVER_ORIGIN_STORAGE_KEY);
     if (stored) {
       const normalized = normalizeProjectServerOrigin(stored);
       if (normalized) return normalized;
@@ -42,14 +44,6 @@ export function getProjectServerOrigin(): string {
     // localStorage unavailable — fall through to the default origin.
   }
   return DEFAULT_PROJECT_SERVER_ORIGIN;
-}
-
-export function setProjectServerOrigin(origin: string): void {
-  try {
-    window.localStorage.setItem(ORIGIN_STORAGE_KEY, origin);
-  } catch {
-    // Best-effort persistence only.
-  }
 }
 
 export type ProjectBoardListItem = {
@@ -67,107 +61,100 @@ export type ProjectBoardPayload = {
 };
 
 /** 409 — the sidecar changed on disk since it was loaded. */
-export class ProjectSaveConflictError extends Error {
-  currentHash: string | undefined;
-
-  constructor(detail: string, currentHash?: string) {
-    super(detail);
-    this.name = "ProjectSaveConflictError";
-    this.currentHash = currentHash;
-  }
-}
+export class ProjectSaveConflictError extends Data.TaggedError("ProjectSaveConflictError")<{
+  readonly message: string;
+  readonly currentHash?: string | undefined;
+}> {}
 
 /** 423 — another session holds a draft lock on the sidecar. */
-export class ProjectBoardLockedError extends Error {
-  constructor(detail: string) {
-    super(detail);
-    this.name = "ProjectBoardLockedError";
-  }
+export class ProjectBoardLockedError extends Data.TaggedError("ProjectBoardLockedError")<{
+  readonly message: string;
+}> {}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-async function readJsonBody(response: Response): Promise<Record<string, unknown>> {
-  try {
-    const payload = (await response.json()) as unknown;
-    return payload && typeof payload === "object" && !Array.isArray(payload)
-      ? (payload as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
+const readJsonBody = (response: Response): Effect.Effect<Record<string, unknown>> =>
+  Effect.map(readJsonOr<unknown>(response, {}), (payload) => (isRecord(payload) ? payload : {}));
 
-export async function listProjectBoards(
-  origin: string,
-  signal?: AbortSignal,
-): Promise<ProjectBoardListItem[]> {
-  const response = await fetch(`${origin}/api/canvases`, { signal });
-  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  const payload = (await response.json()) as { canvases?: unknown };
-  if (!Array.isArray(payload.canvases)) return [];
-  return payload.canvases.filter(
-    (entry): entry is ProjectBoardListItem =>
-      !!entry &&
-      typeof entry === "object" &&
-      typeof (entry as ProjectBoardListItem).src === "string",
-  );
-}
+const detailOf = (body: Record<string, unknown>, fallback: string): string =>
+  typeof body.detail === "string" ? body.detail : fallback;
 
-export async function fetchProjectBoard(
+export const listProjectBoards = (origin: string): Effect.Effect<ProjectBoardListItem[], StudioHttpError> =>
+  Effect.gen(function* () {
+    const response = yield* request(`${origin}/api/canvases`);
+    if (!response.ok) return yield* Effect.fail(statusError(response));
+    const payload = yield* readJson<{ canvases?: unknown }>(response);
+    if (!Array.isArray(payload.canvases)) return [];
+    return payload.canvases.filter(
+      (entry): entry is ProjectBoardListItem => isRecord(entry) && typeof entry.src === "string",
+    );
+  });
+
+export const fetchProjectBoard = (
   origin: string,
   src: string,
-): Promise<ProjectBoardPayload> {
-  const response = await fetch(`${origin}/api/canvas?src=${encodeURIComponent(src)}`);
-  if (response.status === 404) {
-    throw new Error(`Board not found in the linked project: ${src}`);
-  }
-  if (!response.ok) {
-    const body = await readJsonBody(response);
-    const detail = typeof body.detail === "string" ? body.detail : response.statusText;
-    throw new Error(`${response.status} ${detail}`);
-  }
-  const payload = await readJsonBody(response);
-  if (typeof payload.content_hash !== "string") {
-    throw new Error("Project server response is missing content_hash.");
-  }
-  return { canvas: payload.canvas, contentHash: payload.content_hash };
-}
+): Effect.Effect<ProjectBoardPayload, StudioHttpError> =>
+  Effect.gen(function* () {
+    const response = yield* request(`${origin}/api/canvas?src=${encodeURIComponent(src)}`);
+    if (response.status === 404) {
+      return yield* Effect.fail(
+        new StudioHttpError({ message: `Board not found in the linked project: ${src}`, status: 404 }),
+      );
+    }
+    if (!response.ok) {
+      const body = yield* readJsonBody(response);
+      return yield* Effect.fail(
+        new StudioHttpError({ message: `${response.status} ${detailOf(body, response.statusText)}`, status: response.status }),
+      );
+    }
+    const payload = yield* readJsonBody(response);
+    if (typeof payload.content_hash !== "string") {
+      return yield* Effect.fail(new StudioHttpError({ message: "Project server response is missing content_hash." }));
+    }
+    return { canvas: payload.canvas, contentHash: payload.content_hash };
+  });
 
-export async function saveProjectBoard(
+export const saveProjectBoard = (
   origin: string,
   src: string,
   originalHash: string,
   canvas: unknown,
-  options?: { keepalive?: boolean },
-): Promise<{ contentHash: string }> {
-  const response = await fetch(`${origin}/api/canvas`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ src, original_hash: originalHash, canvas }),
-    keepalive: options?.keepalive,
+  options?: { keepalive?: boolean | undefined },
+): Effect.Effect<{ contentHash: string }, ProjectSaveConflictError | ProjectBoardLockedError | StudioHttpError> =>
+  Effect.gen(function* () {
+    const init: RequestInit = {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ src, original_hash: originalHash, canvas }),
+    };
+    if (options?.keepalive !== undefined) init.keepalive = options.keepalive;
+    const response = yield* request(`${origin}/api/canvas`, init);
+    if (response.status === 409) {
+      const body = yield* readJsonBody(response);
+      return yield* Effect.fail(
+        new ProjectSaveConflictError({
+          message: detailOf(body, "Board changed on disk."),
+          currentHash: typeof body.current_hash === "string" ? body.current_hash : undefined,
+        }),
+      );
+    }
+    if (response.status === 423) {
+      const body = yield* readJsonBody(response);
+      return yield* Effect.fail(
+        new ProjectBoardLockedError({ message: detailOf(body, "Another session is editing this board.") }),
+      );
+    }
+    if (!response.ok) {
+      const body = yield* readJsonBody(response);
+      return yield* Effect.fail(
+        new StudioHttpError({ message: `${response.status} ${detailOf(body, response.statusText)}`, status: response.status }),
+      );
+    }
+    const payload = yield* readJsonBody(response);
+    if (typeof payload.content_hash !== "string") {
+      return yield* Effect.fail(new StudioHttpError({ message: "Project server save response is missing content_hash." }));
+    }
+    return { contentHash: payload.content_hash };
   });
-  if (response.status === 409) {
-    const body = await readJsonBody(response);
-    throw new ProjectSaveConflictError(
-      typeof body.detail === "string" ? body.detail : "Board changed on disk.",
-      typeof body.current_hash === "string" ? body.current_hash : undefined,
-    );
-  }
-  if (response.status === 423) {
-    const body = await readJsonBody(response);
-    throw new ProjectBoardLockedError(
-      typeof body.detail === "string"
-        ? body.detail
-        : "Another session is editing this board.",
-    );
-  }
-  if (!response.ok) {
-    const body = await readJsonBody(response);
-    const detail = typeof body.detail === "string" ? body.detail : response.statusText;
-    throw new Error(`${response.status} ${detail}`);
-  }
-  const payload = await readJsonBody(response);
-  if (typeof payload.content_hash !== "string") {
-    throw new Error("Project server save response is missing content_hash.");
-  }
-  return { contentHash: payload.content_hash };
-}

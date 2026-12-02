@@ -1,0 +1,11 @@
+/* The canvas viewer inside a gallery tile: no card trim of its own. */
+.gallery-canvas-viewer > .not-prose {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.gallery-canvas-viewer > .not-prose > .p-3 {
+  padding: 0;
+}

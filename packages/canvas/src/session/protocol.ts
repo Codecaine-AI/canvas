@@ -94,7 +94,7 @@ export interface AgentProposal {
 // ---------------------------------------------------------------------------
 
 /** Emitted once the session exists and the scope has been fitted. */
-export interface AgentFittedEvent {
+interface AgentFittedEvent {
   type: "fitted";
   sessionId: string;
   frame: AgentRect;
@@ -103,14 +103,14 @@ export interface AgentFittedEvent {
 }
 
 /** Emitted when the draft changes. */
-export interface AgentProposalEvent {
+interface AgentProposalEvent {
   type: "proposal";
   sessionId: string;
   n: number;
 }
 
 /** Emitted right after each proposal with its delta + lint reports. */
-export interface AgentDeltaEvent {
+interface AgentDeltaEvent {
   type: "delta";
   sessionId: string;
   n: number;
@@ -122,14 +122,14 @@ export interface AgentDeltaEvent {
  * Reserved: renders are pushed with apply results, so nothing emits this
  * today; the type stays so existing SSE consumers keep compiling.
  */
-export interface AgentRenderingEvent {
+interface AgentRenderingEvent {
   type: "rendering";
   sessionId: string;
   n: number;
 }
 
 /** Emitted when the agent committed: the proposal is ready to accept. */
-export interface AgentProposalReadyEvent {
+interface AgentProposalReadyEvent {
   type: "proposal-ready";
   sessionId: string;
   proposal: AgentProposal;
@@ -140,20 +140,20 @@ export interface AgentProposalReadyEvent {
  * reply appended, a status set. Carries the full thread list so studio can
  * re-render the queue without re-reading the draft.
  */
-export interface AgentAnnotationsEvent {
+interface AgentAnnotationsEvent {
   type: "annotations";
   sessionId: string;
   annotations: AgentSessionAnnotation[];
 }
 
-export interface AgentErrorEvent {
+interface AgentErrorEvent {
   type: "error";
   sessionId: string;
   message: string;
 }
 
 /** Emitted when the agent finalized with outcome none: no proposal was made. */
-export interface AgentAbandonedEvent {
+interface AgentAbandonedEvent {
   type: "abandoned";
   sessionId: string;
   /** The agent's operator-facing explanation (the finalize message). */
@@ -161,7 +161,7 @@ export interface AgentAbandonedEvent {
 }
 
 /** Session status transitions not covered by the specific events above. */
-export interface AgentStatusEvent {
+interface AgentStatusEvent {
   type: "status";
   sessionId: string;
   status: AgentSessionStatus;

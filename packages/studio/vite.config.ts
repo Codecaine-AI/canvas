@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import react from "@vitejs/plugin-react";
 import { Config, Effect, Option } from "effect";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import { createCanvasAnnotationEvents } from "./server/canvas-annotation-events";
@@ -91,7 +90,7 @@ function canvasFileApiPlugin(): Plugin {
 
 export default defineConfig({
   appType: "spa",
-  plugins: [canvasFileApiPlugin(), react()],
+  plugins: [canvasFileApiPlugin()],
   resolve: {
     alias: {
       "@": resolve(STUDIO_DIR, "src"),

@@ -39,7 +39,7 @@ export const BUNDLED_FACES: readonly BundledFace[] = [
 
 export const BUNDLED_FAMILIES: readonly BundledFamily[] = ["Inter", "IBM Plex Mono"];
 
-export function facesOf(family: BundledFamily): readonly BundledFace[] {
+function facesOf(family: BundledFamily): readonly BundledFace[] {
   return BUNDLED_FACES.filter((face) => face.family === family);
 }
 

@@ -31,7 +31,7 @@ import {
   type CanvasStyle,
 } from "../theme/canvas-style";
 
-export { DEFAULT_CANVAS_STYLE, type CanvasStyle };
+export { type CanvasStyle };
 
 /** Path of the style override file for a `canvases/` directory. */
 export function canvasStylePath(canvasesDir: string): string {

@@ -33,7 +33,7 @@ export interface CurrentBoardRender {
 }
 
 /** One retained post-change full-board raster. */
-export interface ChangeRender {
+interface ChangeRender {
   n: number;
   summary: string;
   png: Buffer;

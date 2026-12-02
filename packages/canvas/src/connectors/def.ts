@@ -16,7 +16,7 @@ import type { CanvasStyle } from "../theme/canvas-style";
 // palette.ts's resolveConnectorStroke, defaulting to the "gray" pick.)
 
 /** Dash pattern, logical px: 19px dash / 7px gap — FigJam's, sampled on its 4px connector line. */
-export const CONNECTOR_DASH_PATTERN_PX: readonly [number, number] = [19, 7];
+const CONNECTOR_DASH_PATTERN_PX: readonly [number, number] = [19, 7];
 
 /** The connector line width CONNECTOR_DASH_PATTERN_PX was sampled at. */
 const DASH_PATTERN_LINE_WIDTH_PX = 4;

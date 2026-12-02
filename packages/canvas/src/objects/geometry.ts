@@ -39,7 +39,7 @@ import type {
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../theme/canvas-style";
 import { belowBandSize, belowExtendedBoundsPx, iconGlyphBoxPx } from "./text-slots";
 import { NATURAL_ASPECT_BY_TYPE, naturalAspectRect } from "./natural-aspect";
-export { inscribedTextRect, type InscribedTextRectResolver } from "./inscribed-text-rects";
+export { inscribedTextRect } from "./inscribed-text-rects";
 
 /**
  * The geometric outline a def declares (OBJECT-DEF-OVERHAUL.md §3.4, D4):
@@ -69,7 +69,7 @@ export const ARROW_SHAPE_GEOMETRY = {
 } as const;
 
 /** World-space offset each cardinal anchor candidate starts at, outside the object's bound. Upstream `connector-manager.ts:135`. */
-export const ANCHOR_OFFSET_PX = 10;
+const ANCHOR_OFFSET_PX = 10;
 
 export type ConnectionAnchor = {
   /** Absolute world point on the object's outline. */
@@ -322,7 +322,7 @@ export const OUTLINES_BY_TYPE: Partial<Record<InteractiveCanvasObjectType, Outli
  * the pair the pre-P3 outlineShapeFor() switch consulted style for (a
  * pre-W5 type like plain "rectangle"/"process" can carry a shape override).
  */
-export const OUTLINES_BY_STYLE_SHAPE: Partial<
+const OUTLINES_BY_STYLE_SHAPE: Partial<
   Record<NonNullable<CanvasObjectStyle["shape"]>, OutlineSpec>
 > = {
   diamond: DIAMOND_OUTLINE,

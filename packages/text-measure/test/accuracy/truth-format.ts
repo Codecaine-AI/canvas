@@ -13,7 +13,7 @@
 
 import { Data, Effect } from "effect";
 
-export interface TruthFont {
+interface TruthFont {
   size: number;
   weight: number;
   letterSpacing: number;

@@ -1,0 +1,106 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignoreBinaries": [
+    "gh",
+    "shasum",
+    "electron",
+    "esbuild",
+    "diff"
+  ],
+  "ignoreDependencies": [
+    "@effect/language-service"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "happydom.ts",
+        "text-measure-preload.ts",
+        "action-log-preload.ts",
+        "tools/*/*.ts"
+      ],
+      "project": [
+        "*.ts",
+        "tools/**/*.ts"
+      ]
+    },
+    "packages/canvas": {
+      "entry": [
+        "src/agent-schema.ts",
+        "src/authoring/index.ts",
+        "src/index.ts",
+        "src/lints.ts",
+        "src/render/index.ts",
+        "src/state/actions.ts",
+        "src/state/geometry.ts",
+        "src/state/schema.ts",
+        "src/theme/canvas-style.ts",
+        "src/toolkit/index.ts",
+        "src/ui/badge.ts",
+        "src/ui/button.ts",
+        "src/ui/cn.ts",
+        "src/ui/icons/index.ts",
+        "src/ui/input.ts",
+        "src/ui/textarea.ts",
+        "src/**/*.test.ts",
+        "zz-dom-capture.ts",
+        "src/**/__tests__/*.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "zz-dom-capture.ts"
+      ],
+      "ignoreDependencies": [
+        "react",
+        "react-dom"
+      ]
+    },
+    "packages/studio": {
+      "entry": [
+        "src/main.ts",
+        "src/**/*.test.ts",
+        "tests/**/*.test.ts",
+        "electron/main.ts",
+        "vite.config.ts",
+        "electron/__tests__/*.test.ts",
+        "server/__tests__/*.test.ts",
+        "src/test-support/*.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "electron/**/*.ts",
+        "server/**/*.ts",
+        "tests/**/*.ts",
+        "vite.config.ts"
+      ],
+      "ignoreDependencies": [
+        "tailwindcss",
+        "@tailwindcss/postcss"
+      ]
+    },
+    "packages/canvas-mcp": {
+      "entry": [
+        "src/cli.ts",
+        "src/index.ts",
+        "src/**/*.test.ts"
+      ]
+    },
+    "packages/text-measure": {
+      "entry": [
+        "src/index.ts",
+        "src/headless.ts",
+        "src/browser.ts",
+        "scripts/*.ts",
+        "test/**/*.test.ts",
+        "test/fixtures/*.{ts,mjs}",
+        "scripts/*.js"
+      ]
+    },
+    "packages/eval-suite/runner": {
+      "entry": [
+        "src/**/*.ts",
+        "scripts/*.ts"
+      ]
+    }
+  }
+}

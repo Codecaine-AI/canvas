@@ -9,7 +9,7 @@ import {
   selectionBounds,
   type CanvasPointerEvent,
 } from "../interaction";
-import { SELECTION_DRAG_KINDS } from "../../stage/editor/pipeline/use-interaction-pipeline";
+import { SELECTION_DRAG_KINDS } from "../../stage/editor/pipeline/interaction-pipeline";
 import type {
   InteractiveCanvasConnection,
   InteractiveCanvasDocument,

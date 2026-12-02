@@ -223,11 +223,11 @@ function readJsonBody(req: IncomingMessage): Effect.Effect<unknown, BadRequest> 
 }
 
 /** Studio's workspace-wide canvas style settings (see canvas-style.ts). */
-export const CANVAS_STYLE_ROUTE = "/api/canvas-style";
+const CANVAS_STYLE_ROUTE = "/api/canvas-style";
 
 // A TypeScript type, not a Schema: its fields are the canvas package's style types.
 /** What GET and PUT /api/canvas-style answer. */
-export type CanvasStyleState = {
+type CanvasStyleState = {
   /** The normalized settings document — exactly what the file stores. */
   settings: CanvasStyleSettings;
   /** The active theme resolved: its preset plus its overrides, every value clamped. */
@@ -242,7 +242,7 @@ export type CanvasStyleState = {
 };
 
 /** The response for a normalized settings document. */
-export function canvasStyleState(settings: CanvasStyleSettings, hash: string | null): CanvasStyleState {
+function canvasStyleState(settings: CanvasStyleSettings, hash: string | null): CanvasStyleState {
   return {
     settings,
     style: resolveCanvasStyle(settings),
@@ -276,7 +276,7 @@ const canvasStyleStateOf = (canvasesDir: string): Effect.Effect<CanvasStyleState
  * A pre-theme file (a flat bag of overrides) reads as figjam's overrides.
  * The Promise facade for callers outside the server; the handlers use the Effect.
  */
-export function readCanvasStyleState(canvasesDir: string): Promise<CanvasStyleState> {
+function readCanvasStyleState(canvasesDir: string): Promise<CanvasStyleState> {
   return Effect.runPromise(canvasStyleStateOf(canvasesDir));
 }
 

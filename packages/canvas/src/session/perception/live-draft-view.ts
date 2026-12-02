@@ -17,9 +17,9 @@ import type { CurrentBoardRender, LayoutSession } from "../session";
 import { BOARD_VIEW_WIDTH, renderBoardView } from "./views";
 
 /** Post-change rasters retained per session. Older entries drop off the front. */
-export const CHANGE_RENDER_LOG_LIMIT = 512;
+const CHANGE_RENDER_LOG_LIMIT = 512;
 
-export interface LiveDraftView {
+interface LiveDraftView {
   kind: "current-board";
   png: Buffer;
   n: number;
@@ -36,7 +36,7 @@ function renderBoardPng(session: LayoutSession): Buffer {
 }
 
 /** Install already-rasterized pixels as the eager render for the exact draft. */
-export function storeCurrentBoardPng(
+function storeCurrentBoardPng(
   session: LayoutSession,
   png: Buffer,
   summary: string,
@@ -59,7 +59,7 @@ export function storeCurrentBoardPng(
  * successful `currentBoard`, records a degradation note for `<views>`, and
  * returns null instead of failing the tool call.
  */
-export function captureCurrentBoard(
+function captureCurrentBoard(
   session: LayoutSession,
   summary: string,
   options: { recordChange?: boolean } = {},
@@ -103,12 +103,12 @@ export function commitDraft(
 }
 
 /** The board could not be rendered for the current draft. The message is the render failure. */
-export class BoardRenderUnavailableError extends Data.TaggedError("BoardRenderUnavailableError")<{
+class BoardRenderUnavailableError extends Data.TaggedError("BoardRenderUnavailableError")<{
   readonly message: string;
 }> {}
 
 /** Read the current-board render, re-rendering lazily whenever it is stale or absent. */
-export function liveDraftViewEffect(session: LayoutSession): Effect.Effect<LiveDraftView, BoardRenderUnavailableError> {
+function liveDraftViewEffect(session: LayoutSession): Effect.Effect<LiveDraftView, BoardRenderUnavailableError> {
   return Effect.suspend(() => {
     const current = session.currentBoard;
     if (current?.forDraft === session.draft) {
@@ -127,6 +127,6 @@ export function liveDraftViewEffect(session: LayoutSession): Effect.Effect<LiveD
 }
 
 /** Sync facade of `liveDraftViewEffect`: throws the `BoardRenderUnavailableError`. */
-export function liveDraftView(session: LayoutSession): LiveDraftView {
+function liveDraftView(session: LayoutSession): LiveDraftView {
   return runSyncFacade(liveDraftViewEffect(session));
 }

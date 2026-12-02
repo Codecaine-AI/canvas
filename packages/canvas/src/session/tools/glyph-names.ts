@@ -94,7 +94,7 @@ export function closeNames<Name extends string>(
 }
 
 /** The glyph names closest to `value`, best first, at most `limit` of them. */
-export function closeGlyphNames(value: string, limit = 4): CanvasIconGlyph[] {
+function closeGlyphNames(value: string, limit = 4): CanvasIconGlyph[] {
   return closeNames(value, GLYPHS, limit);
 }
 

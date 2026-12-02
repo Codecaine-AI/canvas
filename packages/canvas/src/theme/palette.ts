@@ -150,8 +150,7 @@ export const CANVAS_PALETTE: Record<CanvasColor, Swatch> = {
   },
 };
 
-export { CANVAS_COLORS };
-export type { CanvasColor, CanvasHue };
+export type { CanvasColor };
 
 function swatchFor(color: CanvasColor): Swatch {
   const entry = CANVAS_PALETTE[color];
@@ -712,7 +711,7 @@ const SOLID_WHITE_TILE_OUTLINE_WIDTH_PX = 1;
  * Supabase a green instead of turning into the monochrome logo, which judges
  * read as off-brand (stage A round 2: React, Supabase, Bun).
  */
-export const BRAND_MARK_MIN_CONTRAST = 3;
+const BRAND_MARK_MIN_CONTRAST = 3;
 /**
  * The floor for one shape of a full-color brand mark on a dark tile
  * (resolveBrandMarkFill). The marks are drawn for light pages, so on a dark

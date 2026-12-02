@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Canvas</title>
     <script>
-      // The theme before the first paint: the stored choice, else light (src/_components/RouterShell/_components/ThemeToggle/useTheme.ts).
+      // The theme before the first paint: the stored choice, else light (src/shared/studio-browser.ts).
       (function () {
         var theme = "light";
         try {
@@ -20,6 +20,6 @@
   </head>
   <body class="antialiased font-sans min-h-screen bg-background">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

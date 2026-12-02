@@ -5,7 +5,7 @@ import {
   type CanvasStyleControl,
   type CanvasStyleOverrides,
 } from "@codecaine-ai/canvas/style";
-import type { CanvasStyleTokenValue } from "@/shared/useCanvasStyleSettings";
+import type { CanvasStyleTokenValue } from "@/shared/canvas-style-sync";
 import { COLOR_STRENGTH_KEYS } from "./constants";
 
 export function isColorControl(control: CanvasStyleControl): boolean {

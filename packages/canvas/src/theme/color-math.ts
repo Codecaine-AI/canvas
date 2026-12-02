@@ -199,7 +199,7 @@ export function oklabDistance(a: string | RgbaColor, b: string | RgbaColor): num
 }
 
 /** WCAG 2.x relative luminance (alpha ignored). */
-export function relativeLuminance(color: string | RgbaColor): number {
+function relativeLuminance(color: string | RgbaColor): number {
   const { r, g, b } = toRgba(color);
   return 0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
 }

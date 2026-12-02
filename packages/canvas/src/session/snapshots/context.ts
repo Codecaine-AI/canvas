@@ -34,7 +34,7 @@ const MAX_RENDER_CROP_DIMENSION = 1_000_000;
 const MAX_RENDER_WORLD_COORDINATE = 1_000_000_000;
 const DOCUMENT_ITEM_MINIMUM = { width: 32, height: 24 } as const;
 /** Smallest useful empty section: a 16px placeholder cell plus corpus-mined trim (48px side padding, 64px header band). */
-export const MINIMUM_SECTION_DIMENSIONS = { width: 112, height: 176 } as const;
+const MINIMUM_SECTION_DIMENSIONS = { width: 112, height: 176 } as const;
 
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -69,7 +69,7 @@ export function renderCropError(crop: Rect): string | null {
   return null;
 }
 
-export function rectsOverlap(a: Rect, b: Rect): boolean {
+function rectsOverlap(a: Rect, b: Rect): boolean {
   if (![a.x, a.y, a.width, a.height].every(Number.isFinite)) return false;
   if (!(a.width > 0) || !(a.height > 0)) return false;
   return a.x < b.x + b.width
@@ -79,11 +79,11 @@ export function rectsOverlap(a: Rect, b: Rect): boolean {
 }
 
 /** Overlap area between two rects. One definition, in board/measure.ts. */
-export function intersectionArea(a: Rect, b: Rect): number {
+function intersectionArea(a: Rect, b: Rect): number {
   return rectIntersectionArea(a, b);
 }
 
-export function finiteGeometry(value: unknown): value is CanvasGeometry {
+function finiteGeometry(value: unknown): value is CanvasGeometry {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const geometry = value as Record<string, unknown>;
   return [geometry.x, geometry.y, geometry.width, geometry.height].every(
@@ -260,7 +260,7 @@ export function boardStateSnapshot(session: LayoutSession): string {
   ].join("\n\n");
 }
 
-export function editorSnapshot(session: LayoutSession): EditorStateSnapshot {
+function editorSnapshot(session: LayoutSession): EditorStateSnapshot {
   const byId = new Map(session.baseline.objects.map((object) => [object.id, object]));
   return {
     canvasId: session.canvasId,
@@ -336,7 +336,7 @@ export function userRequestsSnapshot(session: LayoutSession): string {
 }
 
 /** Scope ids for lint filtering: baseline scope + draft-created objects. */
-export function lintScopeIds(
+function lintScopeIds(
   session: LayoutSession,
   draft: InteractiveCanvasDocument,
 ): string[] {

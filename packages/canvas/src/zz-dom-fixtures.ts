@@ -4,6 +4,12 @@
  * fixture canvases + 4 synthetic docs), renders it through CanvasStage under
  * three prop profiles, and structurally compares captures.
  *
+ * The stage is the Effect UI one, drawn by the stage test harness and written
+ * by the server renderer (stage/__tests__/canvas-stage-test-utils.ts
+ * renderStageHtml). The baselines were captured from the React stage with
+ * react-dom/server, before the flip to Effect UI, and are not recaptured: a
+ * fresh capture that matches them proves the flip kept the stage's DOM.
+ *
  * Everything here is deterministic: no Date.now, no randomness, fixture
  * files are loaded in sorted order.
  */
@@ -11,11 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createElement } from "react";
-import type { PointerEvent as ReactPointerEvent, MouseEvent as ReactMouseEvent } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { InteractionFeedbackScreen } from "./stage/editor/pipeline/InteractionFeedback";
-import { CanvasStage, type CanvasStageProps } from "./stage/CanvasStage";
+import { renderStageHtml, type StageTestArgs } from "./stage/__tests__/canvas-stage-test-utils";
 import { canvasThemePreset, FIGJAM_CANVAS_STYLE, type CanvasStyle, type CanvasThemeId } from "./theme/canvas-style";
 import { defaultGeometryFor, shapeForType } from "./state/schema/object-defaults";
 import {
@@ -47,7 +49,7 @@ export const ALL_OBJECT_TYPES = [
 
 type ShapeName = NonNullable<CanvasObjectStyle["shape"]>;
 
-export const ALL_SHAPES = [
+const ALL_SHAPES = [
   "rounded-rect",
   "diamond",
   "note",
@@ -73,9 +75,9 @@ type _MissingShape = AssertNever<Exclude<ShapeName, (typeof ALL_SHAPES)[number]>
 // Fixture loading (repo-root canvases/*.canvas.json)
 // ---------------------------------------------------------------------------
 
-export type FixtureLoadFailure = { file: string; message: string };
+type FixtureLoadFailure = { file: string; message: string };
 
-export type CorpusEntry = {
+type CorpusEntry = {
   name: string;
   document: InteractiveCanvasDocument;
   adversarial: boolean;
@@ -94,11 +96,11 @@ function defaultCanvasesDir(): string {
   return fileURLToPath(new URL("../../../canvases", import.meta.url));
 }
 
-export function loadFixtureDocuments(canvasesDir?: string): {
+function loadFixtureDocuments(canvasesDir?: string): {
   entries: CorpusEntry[];
   failures: FixtureLoadFailure[];
 } {
-  const dir = canvasesDir ?? process.env.ZZ_CANVASES_DIR ?? defaultCanvasesDir();
+  const dir = canvasesDir ?? defaultCanvasesDir();
   const entries: CorpusEntry[] = [];
   const failures: FixtureLoadFailure[] = [];
   const files = readdirSync(dir)
@@ -542,18 +544,31 @@ export function buildCorpus(canvasesDir?: string): Corpus {
 // Rendering profiles
 // ---------------------------------------------------------------------------
 
-export const PROFILE_NAMES = ["viewer", "editor", "compact"] as const;
-export type ProfileName = (typeof PROFILE_NAMES)[number];
+const PROFILE_NAMES = ["viewer", "editor", "compact"] as const;
+type ProfileName = (typeof PROFILE_NAMES)[number];
 
 /** { [docName]: { [profile]: html } } */
 export type Capture = Record<string, Record<string, string>>;
 
-function stageProps(document: InteractiveCanvasDocument, profile: ProfileName): CanvasStageProps {
+/**
+ * The arrow marker scope's instance id in the baselines: React's `useId()`
+ * gave the first stage of a static render `_R_0_`. Pinned here, so the marker
+ * ids of a fresh capture are the baseline's.
+ */
+const BASELINE_INSTANCE_ID = "_R_0_";
+
+function stageArgs(document: InteractiveCanvasDocument, profile: ProfileName): StageTestArgs {
   if (profile === "viewer") {
-    return { document, viewport: { x: 0, y: 0, zoom: 1 } };
+    return { document, viewport: { x: 0, y: 0, zoom: 1 }, feedback: "none", instanceId: BASELINE_INSTANCE_ID };
   }
   if (profile === "compact") {
-    return { document, viewport: { x: 0, y: 0, zoom: 2 }, compact: true };
+    return {
+      document,
+      viewport: { x: 0, y: 0, zoom: 2 },
+      compact: true,
+      feedback: "none",
+      instanceId: BASELINE_INSTANCE_ID,
+    };
   }
   // editor
   const ids = document.objects.map((object) => object.id);
@@ -568,44 +583,37 @@ function stageProps(document: InteractiveCanvasDocument, profile: ProfileName): 
     changedObjectIds,
     selectedConnectionId: document.connections[0]?.id ?? null,
     editingTextObjectId: ids[2] ?? null,
-    dropTargetId: interactionOverlay.dropTargetId,
+    // The stage's drop target, and the screen feedback's: the React profile
+    // passed `dropTargetId` to the stage and the same overlay to
+    // InteractionFeedbackScreen.
+    interactionOverlay,
     activeTool: "select",
-    overlay: createElement(InteractionFeedbackScreen, {
-      document,
-      viewport,
-      selectedObjectIds,
-      interactionOverlay,
-      activeTool: "select",
-      interactionEnabled: true,
-    }),
-    onObjectSelect: (_objectId: string) => {},
-    onStagePointerEvent: (_event: ReactPointerEvent<HTMLElement>) => {},
-    onObjectContextMenu: (
-      _event: ReactMouseEvent<HTMLElement>,
-      _object: InteractiveCanvasObject,
-    ) => {},
-    onConnectionDoubleClick: (_connectionId: string) => {},
+    // The React profile wired select and pointer handlers, which stamped
+    // `data-editable` on every object and enabled the screen feedback.
+    editable: true,
+    interactionEnabled: true,
+    feedback: "screen",
+    instanceId: BASELINE_INSTANCE_ID,
   };
 }
 
-export function renderProfileHtml(
+/** The stage's markup for one document under one profile (the server renderer's string). */
+function renderProfileHtml(
   document: InteractiveCanvasDocument,
   profile: ProfileName,
   canvasStyle?: CanvasStyle,
-): string {
-  const props = stageProps(document, profile);
-  return renderToStaticMarkup(
-    createElement(CanvasStage, canvasStyle ? { ...props, canvasStyle } : props),
-  );
+): Promise<string> {
+  const args = stageArgs(document, profile);
+  return renderStageHtml(canvasStyle ? { ...args, canvasStyle } : args);
 }
 
-export function captureCorpus(corpus: Corpus): Capture {
+export async function captureCorpus(corpus: Corpus): Promise<Capture> {
   const capture: Capture = {};
   for (const entry of corpus.entries) {
     const perProfile: Record<string, string> = {};
     for (const profile of PROFILE_NAMES) {
       // Explicit figjam: the figjam gate pins figjam, not whatever theme is the default.
-      perProfile[profile] = renderProfileHtml(entry.document, profile, FIGJAM_CANVAS_STYLE);
+      perProfile[profile] = await renderProfileHtml(entry.document, profile, FIGJAM_CANVAS_STYLE);
     }
     capture[entry.name] = perProfile;
   }
@@ -621,15 +629,15 @@ export function captureCorpus(corpus: Corpus): Capture {
 // ---------------------------------------------------------------------------
 
 /** The schematic themes the themed baseline renders the whole corpus under. */
-export const THEMED_CORPUS_THEMES = ["schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
+const THEMED_CORPUS_THEMES = ["schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
 
 /** The detail doc's themes: figjam included (its figjam render is new, so it lives in the themed file). */
-export const DETAIL_DOC_THEMES = ["figjam", "schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
+const DETAIL_DOC_THEMES = ["figjam", "schematic-light", "schematic-dark"] as const satisfies readonly CanvasThemeId[];
 
-export const DETAIL_DOC_NAME = "zz-e-detail";
+const DETAIL_DOC_NAME = "zz-e-detail";
 
 /** The real boards the themed corpus keeps (the full fixture set stays in the figjam gate). */
-export const THEMED_FIXTURE_NAMES: ReadonlySet<string> = new Set([
+const THEMED_FIXTURE_NAMES: ReadonlySet<string> = new Set([
   "fixture:intent-classification-1",
   "fixture:bubba-voice",
 ]);
@@ -646,7 +654,7 @@ export function buildThemedCorpus(canvasesDir?: string): Corpus {
   };
 }
 
-export function captureThemedCorpus(corpus: Corpus): Capture {
+export async function captureThemedCorpus(corpus: Corpus): Promise<Capture> {
   const capture: Capture = {};
   for (const entry of corpus.entries) {
     const perProfile: Record<string, string> = {};
@@ -656,7 +664,7 @@ export function captureThemedCorpus(corpus: Corpus): Capture {
     for (const theme of themes) {
       const canvasStyle = canvasThemePreset(theme);
       for (const profile of profiles) {
-        perProfile[`${profile}@${theme}`] = renderProfileHtml(entry.document, profile, canvasStyle);
+        perProfile[`${profile}@${theme}`] = await renderProfileHtml(entry.document, profile, canvasStyle);
       }
     }
     capture[entry.name] = perProfile;
@@ -726,7 +734,7 @@ function normalizeDeclBlock(block: string): string {
  * into single-selector rules: comments stripped, comma groups expanded,
  * whitespace normalized.
  */
-export function parseCssRules(css: string, context: string, failures: string[]): CssRule[] {
+function parseCssRules(css: string, context: string, failures: string[]): CssRule[] {
   const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules: CssRule[] = [];
   const re = /([^{}]+)\{([^{}]*)\}/g;
@@ -809,8 +817,25 @@ function compareCss(cssA: string, cssB: string, context: string, result: Compare
   }
 }
 
-export function compareHtml(a: string, b: string, context: string): CompareResult {
+/**
+ * The one serialization difference between the two renderers that wrote the
+ * captures, taken out before a comparison. React's static markup (the
+ * baselines) writes an attribute whose value is the empty string as
+ * `name=""`; the Effect UI server renderer (a fresh capture) writes the same
+ * attribute as a bare `name`. HTML parses both to one attribute with the
+ * empty value (`data-canvas-icon-shape-body`), so the DOM is the same.
+ * Nothing else is normalized: attribute order, style declarations and their
+ * order, text and entities compare byte for byte.
+ */
+function normalizeEmptyAttributes(html: string): string {
+  return html.replace(/ ([A-Za-z_:][-\w:.]*)=""/g, " $1");
+}
+
+function compareHtml(rawA: string, rawB: string, context: string): CompareResult {
   const result: CompareResult = { equal: true, failures: [], warnings: [] };
+  const a = normalizeEmptyAttributes(rawA);
+  const b = normalizeEmptyAttributes(rawB);
+  if (a === b) return result;
   const partsA = splitOnStyle(a, `${context} [A]`, result.failures);
   const partsB = splitOnStyle(b, `${context} [B]`, result.failures);
   if (partsA && partsB) {
@@ -845,7 +870,7 @@ export function compareCaptures(a: Capture, b: Capture): CompareResult {
       const sub = compareHtml(htmlA, htmlB, `${docName}/${profile}`);
       result.failures.push(...sub.failures);
       result.warnings.push(...sub.warnings);
-      if (sub.equal && sub.warnings.length === 0) {
+      if (sub.equal && sub.warnings.length === 0 && normalizeEmptyAttributes(htmlA) !== normalizeEmptyAttributes(htmlB)) {
         // Not byte-identical yet structurally clean — only possible via
         // comment/whitespace changes inside the style block; surface it.
         result.warnings.push(

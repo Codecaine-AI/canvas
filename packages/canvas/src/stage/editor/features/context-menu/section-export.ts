@@ -98,7 +98,7 @@ export function exportCanvasSectionEffect(
 }
 
 /** Promise facade of `exportCanvasSectionEffect` for the context menu. */
-export function exportCanvasSection(
+function exportCanvasSection(
   document: InteractiveCanvasDocument,
   sectionId: string,
   format: SectionExportFormat,

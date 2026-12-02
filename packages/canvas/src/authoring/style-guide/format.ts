@@ -9,7 +9,6 @@
 import { CRAFT_TARGETS, STYLE_TOPICS } from "./index";
 import type { CraftTargets } from "./index";
 import { formatCraftTargets } from "./craft-targets";
-export { formatCraftTargets } from "./craft-targets";
 
 const INDENT = "    ";
 

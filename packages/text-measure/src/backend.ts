@@ -270,7 +270,7 @@ const EMOJI_PX: Readonly<Record<number, number>> = {
 };
 
 /** Estimated emoji advance at `size` px: the table above, interpolated between integer sizes; 1.25em below 8px, 1em from 24px. */
-export function emojiAdvancePx(size: number): number {
+function emojiAdvancePx(size: number): number {
   if (size >= 24) return size;
   if (size < 8) return size * 1.25;
   const low = Math.floor(size);
@@ -288,7 +288,7 @@ export function emojiAdvancePx(size: number): number {
  * and corrupt every emoji width), and our own width pass replaces those
  * segment widths afterwards anyway.
  */
-export function estimateGraphemePx(grapheme: string, face: BundledFace, size: number, forPretext = false): number {
+function estimateGraphemePx(grapheme: string, face: BundledFace, size: number, forPretext = false): number {
   if (isEmojiGrapheme(grapheme)) return forPretext ? size : emojiAdvancePx(size);
   if (isWideGrapheme(grapheme)) return size;
   const table = FACE_TABLES[face.id];

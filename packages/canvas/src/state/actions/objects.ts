@@ -26,7 +26,7 @@ import type { CanvasAction, InteractiveCanvasState } from "./types";
  * an empty or non-string value is no detail at all. Returns `object` itself
  * when there is nothing to drop.
  */
-export function withNormalizedDetail(object: InteractiveCanvasObject): InteractiveCanvasObject {
+function withNormalizedDetail(object: InteractiveCanvasObject): InteractiveCanvasObject {
   if (!("detail" in object)) return object;
   const { detail, ...rest } = object;
   if (object.type !== "sticky" && typeof detail === "string" && detail.trim()) return object;

@@ -4,20 +4,20 @@
 // ON-SCREEN dot pitch does not collapse into noise. When zooming in, we keep
 // the base world step so dots spread out naturally instead of forming a dense
 // screen-space pattern.
-export const GRID_BASE_STEP_PX = 8;
+const GRID_BASE_STEP_PX = 8;
 /** Minimum screen-space pitch before the effective world step doubles. */
-export const GRID_MIN_SCREEN_STEP_PX = 6.5;
+const GRID_MIN_SCREEN_STEP_PX = 6.5;
 /** Reference comfort max; high zoom may exceed this to avoid dense subdivision. */
-export const GRID_MAX_SCREEN_STEP_PX = 13;
+const GRID_MAX_SCREEN_STEP_PX = 13;
 /** Dot diameter at 100% zoom, logical px. */
-export const GRID_DOT_DIAMETER_PX = 2;
+const GRID_DOT_DIAMETER_PX = 2;
 
 /** @deprecated kept for callers still importing the old name; equals GRID_BASE_STEP_PX. */
-export const BASE_GRID_STEP = GRID_BASE_STEP_PX;
+const BASE_GRID_STEP = GRID_BASE_STEP_PX;
 export const MIN_SCREEN_STEP_PX = GRID_MIN_SCREEN_STEP_PX;
 export const MAX_SCREEN_STEP_PX = GRID_MAX_SCREEN_STEP_PX;
 /** Dot radius at 100% zoom, screen px (FigJam's ~2 logical px diameter). */
-export const BASE_DOT_RADIUS_PX = GRID_DOT_DIAMETER_PX / 2;
+const BASE_DOT_RADIUS_PX = GRID_DOT_DIAMETER_PX / 2;
 /** Dots stay visible even when zoomed far out. */
 export const MIN_DOT_RADIUS_PX = 0.5;
 /** Dots stop growing past this size when zoomed far in. */

@@ -8,6 +8,7 @@
     "directory": "packages/canvas"
   },
   "type": "module",
+  "sideEffects": false,
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -23,10 +24,10 @@
     "./geometry": "./src/state/geometry.ts",
     "./ui/cn": "./src/ui/cn.ts",
     "./ui/icons": "./src/ui/icons/index.ts",
-    "./ui/button": "./src/ui/button.tsx",
-    "./ui/input": "./src/ui/input.tsx",
-    "./ui/textarea": "./src/ui/textarea.tsx",
-    "./ui/badge": "./src/ui/badge.tsx"
+    "./ui/button": "./src/ui/button.ts",
+    "./ui/input": "./src/ui/input.ts",
+    "./ui/textarea": "./src/ui/textarea.ts",
+    "./ui/badge": "./src/ui/badge.ts"
   },
   "peerDependencies": {
     "react": "^19",
@@ -36,23 +37,20 @@
     "@codecaine-ai/design-system": "workspace:*",
     "@codecaine-ai/prompt-kit": "workspace:*",
     "@codecaine-ai/text-measure": "workspace:*",
+    "@effect/ui": "file:../../.mirror/effect-ui-0.0.0-9a74c82.tgz",
     "@mariozechner/pi-ai": "^0.70.6",
     "@resvg/resvg-js": "^2.6.2",
     "@sinclair/typebox": "^0.34",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "effect": "4.1.6",
-    "radix-ui": "^1.4.3",
     "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
-    "@happy-dom/global-registrator": "^20.9.0",
     "@testing-library/dom": "^10.4.1",
-    "@testing-library/react": "^16.3.2",
     "@types/bun": "latest",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "happy-dom": "^20.9.0",
+    "playwright": "^1.58",
     "typescript": "7.0.2",
     "typescript-compiler-api": "npm:typescript@5.9.3"
   },
@@ -68,5 +66,13 @@
   ],
   "publishConfig": {
     "access": "public"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   }
 }

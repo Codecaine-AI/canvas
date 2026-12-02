@@ -7,7 +7,7 @@
 import type { InteractiveCanvasDocument } from "../state/schema";
 import { center } from "./lints/geometry";
 
-export type BrokenWireKind = "self-loop" | "dangling" | "zero-length";
+type BrokenWireKind = "self-loop" | "dangling" | "zero-length";
 
 export interface BrokenWire {
   id: string;

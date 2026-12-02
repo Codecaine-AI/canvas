@@ -98,7 +98,7 @@ function elementRect(tag: string): SvgViewport | null {
  * this is a final guard against a future call-site regression.
  */
 /** An SVG the rasterizer refuses before it enters native code. The message names the defect. */
-export class RasterSvgError extends Data.TaggedError("RasterSvgError")<{ readonly message: string }> {}
+class RasterSvgError extends Data.TaggedError("RasterSvgError")<{ readonly message: string }> {}
 
 function refuse(message: string): RasterSvgError {
   return new RasterSvgError({ message });
@@ -160,7 +160,7 @@ function prepareSvgForRasterization(svg: string): string | RasterSvgError {
  * Rasterize a complete standalone <svg> string at its declared pixel size.
  * Fails with `RasterSvgError` for an SVG resvg would abort on.
  */
-export function rasterizeSvgToPngEffect(svg: string): Effect.Effect<RenderPngResult, RasterSvgError> {
+function rasterizeSvgToPngEffect(svg: string): Effect.Effect<RenderPngResult, RasterSvgError> {
   return Effect.suspend(() => {
     const preparedSvg = prepareSvgForRasterization(svg);
     return preparedSvg instanceof RasterSvgError

@@ -2,8 +2,9 @@
  * Deterministic Nucleo icon codegen.
  *
  * Reads packages/canvas/src/ui/icons/manifest.json and emits:
- *   1. packages/canvas/src/ui/icons/nucleo/<kebab>-icon.tsx — one React trim
- *      component per icon, plus a nucleo/index.ts barrel re-exporting them all.
+ *   1. packages/canvas/src/ui/icons/nucleo/<kebab>-icon.ts — one Effect UI
+ *      trim icon view function per icon (`XIcon(h, args?)` returning the svg
+ *      builder), plus a nucleo/index.ts barrel re-exporting them all.
  *   2. packages/canvas/src/objects/shapes/icon/icon-glyph-data.generated.ts —
  *      a single serializable glyph-data registry (consumed whole). Canvas
  *      CONTENT, so it co-locates with the icon object def, not with the
@@ -21,7 +22,7 @@
  * Every SVG resolved from the library is vendored byte-verbatim into
  * nucleo/svg/ (source path "/" → "--") so the vendored copy alone can
  * regenerate identical output. The generator owns the nucleo/ directory: it
- * rewrites every .tsx/.ts it emits and prunes vendored SVGs no longer
+ * rewrites every .ts it emits (and removes any stale .tsx) and prunes vendored SVGs no longer
  * referenced by the manifest.
  *
  * No dependencies beyond node/bun builtins. The Nucleo corpus is
@@ -300,21 +301,21 @@ function isDroppedAttr(name: string): boolean {
   return DROPPED_ATTRS.has(name) || name.startsWith("data-");
 }
 
-/** kebab-case SVG presentation attributes → JSX camelCase. */
-const JSX_ATTR_NAMES: Record<string, string> = {
-  "stroke-width": "strokeWidth",
-  "stroke-linecap": "strokeLinecap",
-  "stroke-linejoin": "strokeLinejoin",
-  "stroke-miterlimit": "strokeMiterlimit",
-  "stroke-dasharray": "strokeDasharray",
-  "stroke-dashoffset": "strokeDashoffset",
-  "stroke-opacity": "strokeOpacity",
-  "fill-rule": "fillRule",
-  "fill-opacity": "fillOpacity",
-  "clip-rule": "clipRule",
-};
+/** kebab-case SVG presentation attributes, set on the DOM element as written. */
+const KEBAB_ATTR_NAMES = new Set([
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-opacity",
+  "fill-rule",
+  "fill-opacity",
+  "clip-rule",
+]);
 
-/** Attributes passed through unchanged (already valid JSX names). */
+/** Attributes passed through unchanged. */
 const PASSTHROUGH_ATTRS = new Set([
   "d",
   "points",
@@ -342,7 +343,7 @@ function isPaintReference(value: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Output 1: trim icon components (nucleo/<kebab>.tsx)
+// Output 1: trim icon view functions (nucleo/<kebab>.ts)
 // ---------------------------------------------------------------------------
 
 /**
@@ -361,17 +362,12 @@ function kebabCase(exportName: string): string {
     .toLowerCase();
 }
 
-function emitTsxElement(el: SvgElement, source: string): string | null {
+function emitViewElement(el: SvgElement, source: string): string | null {
   const parts: string[] = [];
   let ok = true;
   for (const [name, value] of el.attrs) {
     if (isDroppedAttr(name)) continue;
-    let outName: string;
-    if (PASSTHROUGH_ATTRS.has(name)) {
-      outName = JSX_ATTR_NAMES[name] ?? name;
-    } else if (name in JSX_ATTR_NAMES) {
-      outName = JSX_ATTR_NAMES[name]!;
-    } else {
+    if (!PASSTHROUGH_ATTRS.has(name) && !KEBAB_ATTR_NAMES.has(name)) {
       fail(`${source}: unsupported attribute "${name}" on <${el.tag}>`);
       ok = false;
       continue;
@@ -387,36 +383,33 @@ function emitTsxElement(el: SvgElement, source: string): string | null {
     if (name === "stroke-width" && Number.isFinite(Number(value))) {
       outValue = fmtNum(Number(value) * TRIM_STROKE_SCALE);
     }
-    parts.push(`${outName}="${outValue}"`);
+    parts.push(`.attr(${JSON.stringify(name)}, ${JSON.stringify(outValue)})`);
   }
   if (!ok) return null;
-  return `<${el.tag} ${parts.join(" ")} />`;
+  return `h.${el.tag}${parts.join("")}`;
 }
 
-/** Full per-icon .tsx module source for one component. */
-function emitTsxModule(exportName: string, svg: ParsedSvg, source: string): string | null {
+/** Full per-icon .ts module source for one view function. */
+function emitViewModule(exportName: string, svg: ParsedSvg, source: string): string | null {
   const children: string[] = [];
   let ok = true;
   for (const el of svg.elements) {
-    const line = emitTsxElement(el, source);
+    const line = emitViewElement(el, source);
     if (line === null) ok = false;
-    else children.push(`      ${line}`);
+    else children.push(`    ${line},`);
   }
   if (!ok) return null;
   return [
     GENERATED_HEADER,
-    '"use client";',
     "",
-    'import type { IconProps } from "../icon-props";',
+    'import type { Html } from "@effect/ui/html";',
+    'import { IconSvg, type IconProps } from "../icon-props";',
     "",
     `/** ${source} */`,
-    `export function ${exportName}({ className, style }: IconProps) {`,
-    "  return (",
-    `    <svg viewBox="${svg.viewBox}" className={className} style={style} fill="none" aria-hidden="true">`,
+    `export const ${exportName} = <M>(h: Html.H<M>, props: IconProps = {}) =>`,
+    `  IconSvg(h, ${JSON.stringify(svg.viewBox)}, props).children(`,
     ...children,
-    "    </svg>",
     "  );",
-    "}",
     "",
   ].join("\n");
 }
@@ -751,7 +744,7 @@ function main(libraryRoots: readonly string[]): boolean {
   for (const entry of trimSorted) {
     const svg = loadSource(entry.source!, libraryRoots);
     if (svg === null) continue;
-    const text = emitTsxModule(entry.export, svg, entry.source!);
+    const text = emitViewModule(entry.export, svg, entry.source!);
     if (text !== null) {
       modules.push({ exportName: entry.export, fileBase: kebabCase(entry.export), text });
     }
@@ -795,7 +788,7 @@ function main(libraryRoots: readonly string[]): boolean {
   clearGeneratedModules();
 
   for (const mod of modules) {
-    writeFileSync(resolve(NUCLEO_DIR, `${mod.fileBase}.tsx`), mod.text, "utf8");
+    writeFileSync(resolve(NUCLEO_DIR, `${mod.fileBase}.ts`), mod.text, "utf8");
   }
 
   const barrel = [

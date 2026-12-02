@@ -14,22 +14,22 @@ export const SCENARIOS = {
   "read-board": "Answer a question about a board without editing it.",
   "choose-kinds": "Pick the object kinds, colors and patterns that fit a diagram.",
 } as const;
-export type ScenarioId = keyof typeof SCENARIOS;
+type ScenarioId = keyof typeof SCENARIOS;
 
 /** metadata: skill frontmatter. rule, step, link: hand-written prose. */
-export type UnitKind = "metadata" | "rule" | "step" | "link";
+type UnitKind = "metadata" | "rule" | "step" | "link";
 /**
  * Where the unit is served now. A drop to instruments is allowed only for a unit that routes output to another
  * system. A drop to skill-folder is allowed only for a unit that maintains the skill folder itself, which goes away
  * with the folder, and it has no anchors.
  */
-export type Destination = { topic: string } | { drop: "instruments" | "skill-folder"; reason: string };
+type Destination = { topic: string } | { drop: "instruments" | "skill-folder"; reason: string };
 /**
  * Recorded behavior gets a structured assertion. Each tool is in tools/list and named in the served text. The
  * refusal is the exact text an edit gets before topic workflow is read. The resource is in resources/list. Each count
  * names a value the code holds (capabilities.test.ts reads it) and the number the served text states.
  */
-export type Behavior = {
+type Behavior = {
   tools?: readonly string[];
   refusal?: string;
   resource?: string;

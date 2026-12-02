@@ -26,7 +26,7 @@ function rect(r: AgentRect): string {
   return `x=${r.x} y=${r.y} w=${r.width} h=${r.height}`;
 }
 
-export function formatEditorState(snapshot: EditorStateSnapshot): string {
+function formatEditorState(snapshot: EditorStateSnapshot): string {
   const lines: string[] = [];
   lines.push(`canvas: ${snapshot.canvasId} (baseline ${snapshot.baselineHash.slice(0, 12)})`);
   lines.push(`scope frame: ${rect(snapshot.frame)}`);

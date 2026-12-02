@@ -36,8 +36,7 @@ export type {
   ConnectorCreateGesture,
   ConnectorEndpointDragGesture,
 } from "../../../connectors/types";
-export type { MoveGesture } from "../features/move/move";
-export type { ArmedShapeVariant, PlaceGesture } from "../features/place/place";
+export type { PlaceGesture } from "../features/place/place";
 export type { DragSelectGesture } from "../features/selection/drag-select";
 export type { ResizeGesture } from "../features/selection/resize";
 

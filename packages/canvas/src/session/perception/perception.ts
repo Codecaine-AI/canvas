@@ -305,7 +305,7 @@ export function documentDelta(
 }
 
 /** The DELTA block; `DELTA · none` when nothing changed. */
-export function deltaBlock(delta: DocumentDelta): string {
+function deltaBlock(delta: DocumentDelta): string {
   return delta.lines.length > 0
     ? ["DELTA", ...delta.lines.map((line) => `  ${line}`)].join("\n")
     : "DELTA · none";
@@ -527,7 +527,7 @@ function connectionRouteRow(
 }
 
 /** Routed truth for every connection the change touched. Null when none did. */
-export function routesBlock(session: LayoutSession, delta: DocumentDelta): string | null {
+function routesBlock(session: LayoutSession, delta: DocumentDelta): string | null {
   const touched = new Set(delta.touchedConnectionIds);
   for (const connection of session.draft.connections) {
     if (delta.movedObjectIds.has(connection.from.objectId)
@@ -546,7 +546,7 @@ export function routesBlock(session: LayoutSession, delta: DocumentDelta): strin
 }
 
 /** Routed truth for every connection on the draft. Null when the board has none. */
-export function boardRoutesBlock(session: LayoutSession): string | null {
+function boardRoutesBlock(session: LayoutSession): string | null {
   if (session.draft.connections.length === 0) return null;
   const byId = new Map(session.draft.objects.map((object) => [object.id, object]));
   return [
@@ -561,7 +561,7 @@ export function boardRoutesBlock(session: LayoutSession): string | null {
  * `view:` frame and rides in the failure note so a crop that dies says which
  * call produced it.
  */
-export interface CropRequest {
+interface CropRequest {
   label: string;
   /** The rect the camera frames, already inflated where the caller inflates. */
   rect: Rect;
@@ -569,7 +569,7 @@ export interface CropRequest {
   width?: number;
 }
 
-export interface RenderOptions {
+interface RenderOptions {
   /** Section id to render close-up. */
   view?: string | undefined;
   /** Ad-hoc world-rect crops, rendered after the close-up. */
@@ -584,7 +584,7 @@ export interface RenderOptions {
  * bookkeeping; the result itself carries close-ups and crops through the
  * recent conversation tail.
  */
-export function renderPerception(
+function renderPerception(
   session: LayoutSession,
   options: RenderOptions,
 ): { pngs: Buffer[]; notes: string[] } {
@@ -701,7 +701,7 @@ export interface LookPerceptionOptions {
  * preview's ring (store.ts CONTEXT_RING) — one number for "enough around it
  * to judge it".
  */
-export const VIEW_CROP_RING = 128;
+const VIEW_CROP_RING = 128;
 
 /**
  * Magnification ceiling for a framed close-up: one world unit never renders

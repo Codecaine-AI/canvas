@@ -29,7 +29,7 @@ export function almostEqual(a: number, b: number, epsilon = 0.0001): boolean {
   return Math.abs(a - b) < epsilon;
 }
 
-export function clamp(n: number, min: number, max?: number): number {
+function clamp(n: number, min: number, max?: number): number {
   return Math.max(min, max !== undefined ? Math.min(n, max) : n);
 }
 

@@ -63,7 +63,7 @@ export function rectOf(object: InteractiveCanvasObject): Rect {
 // Where a box paints (drawn rect, caption band) lives with the chip
 // placement, which avoids exactly what the lints judge.
 import { drawnRectOf, placedLabelPoint, routedConnectionIn } from "../../connectors/label-placement.ts";
-export { captionBand, drawnRectOf, paintedRects } from "../../connectors/label-placement.ts";
+export { captionBand, paintedRects } from "../../connectors/label-placement.ts";
 
 export function inflate(rect: Rect, margin: number): Rect {
   return {
@@ -196,7 +196,7 @@ export function chipFor(
 }
 
 /** Length of segment a→b that lies inside `rect` (Liang–Barsky clip). */
-export function segmentLengthInRect(a: Point, b: Point, rect: Rect): number {
+function segmentLengthInRect(a: Point, b: Point, rect: Rect): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   let t0 = 0;

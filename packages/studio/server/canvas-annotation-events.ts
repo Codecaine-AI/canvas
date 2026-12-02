@@ -38,7 +38,7 @@ function sameThread(a: InteractiveCanvasAnnotation["thread"], b: InteractiveCanv
 }
 
 /** Every annotation change between two saved revisions of one board, in document order. */
-export function diffAnnotations(
+function diffAnnotations(
   before: InteractiveCanvasAnnotation[],
   after: InteractiveCanvasAnnotation[],
 ): CanvasAnnotationChange[] {

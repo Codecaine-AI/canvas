@@ -1,0 +1,106 @@
+import { describe, expect, it } from "bun:test";
+import type { CanvasAction } from "../../../state/actions";
+import { sectionFitGeometry } from "../../../state/geometry";
+import type { InteractiveCanvasDocument } from "../../../state/schema";
+import { advanceSectionFits, startSectionFit } from "../section-fit-animation";
+
+// The section fit as pure steps: live frames are non-history geometry
+// updates, and the final fit action is the single undoable commit.
+
+function board(): InteractiveCanvasDocument {
+  return {
+    schemaVersion: 1,
+    id: "section-fit-doc",
+    mode: "diagram",
+    objects: [
+      {
+        id: "section",
+        type: "section",
+        text: "Section",
+        geometry: { x: 0, y: 0, width: 800, height: 600 },
+        style: { shape: "section" },
+      },
+      { id: "child", type: "process", text: "Child", parentId: "section", geometry: { x: 96, y: 128, width: 160, height: 96 } },
+    ],
+    connections: [],
+  };
+}
+
+const original = { x: 0, y: 0, width: 800, height: 600 };
+
+function geometryOf(action: CanvasAction | undefined) {
+  return action?.type === "canvas.updateObjectGeometries" ? action.geometries["section"] : undefined;
+}
+
+describe("section fit animation", () => {
+  it("moves the section through eased frames, then restores it and commits one fit", () => {
+    const document = board();
+    const target = sectionFitGeometry(document, "section");
+    const started = startSectionFit([], document, "section", { animate: true });
+    expect(started.actions).toEqual([]);
+    expect(started.fits).toHaveLength(1);
+
+    // The first frame starts the clock at the original geometry.
+    const first = advanceSectionFits(started.fits, 16);
+    expect(geometryOf(first.actions[0])).toEqual(original);
+    expect(first.actions[0]).toMatchObject({ recordHistory: false, snap: false, summary: "Fit section" });
+
+    // Half way: between the original and the target, past the middle (ease-out).
+    const middle = advanceSectionFits(first.fits, 90);
+    const halfway = geometryOf(middle.actions[0]);
+    expect(halfway?.width).toBeLessThan(original.width);
+    expect(halfway?.width).toBeGreaterThan(target?.width ?? 0);
+    expect(halfway?.width).toBeLessThan((original.width + (target?.width ?? 0)) / 2);
+
+    // The end: the original geometry comes back, and the fit is the undoable step.
+    const end = advanceSectionFits(middle.fits, 90);
+    expect(end.fits).toEqual([]);
+    expect(geometryOf(end.actions[0])).toEqual(original);
+    expect(end.actions[1]).toEqual({ type: "canvas.fitSectionToChildren", sectionId: "section" });
+  });
+
+  it("commits at once when motion is reduced", () => {
+    const step = startSectionFit([], board(), "section", { animate: false });
+
+    expect(step.fits).toEqual([]);
+    expect(step.actions).toEqual([{ type: "canvas.fitSectionToChildren", sectionId: "section" }]);
+  });
+
+  it("starts nothing for a fitted section, a missing section or an object that is no section", () => {
+    const document = board();
+    const target = sectionFitGeometry(document, "section");
+    const fitted: InteractiveCanvasDocument = {
+      ...document,
+      objects: document.objects.map((object) =>
+        object.id === "section" && target ? { ...object, geometry: target } : object,
+      ),
+    };
+
+    for (const [source, id] of [
+      [fitted, "section"],
+      [document, "missing"],
+      [document, "child"],
+    ] as const) {
+      expect(startSectionFit([], source, id, { animate: true })).toEqual({ fits: [], actions: [] });
+    }
+  });
+
+  it("restarts a running fit from the section's original geometry", () => {
+    const document = board();
+    const running = advanceSectionFits(startSectionFit([], document, "section", { animate: true }).fits, 16);
+    const midway = advanceSectionFits(running.fits, 60);
+    // The document a second request sees holds the mid-animation geometry.
+    const moving: InteractiveCanvasDocument = {
+      ...document,
+      objects: document.objects.map((object) =>
+        object.id === "section" ? { ...object, geometry: geometryOf(midway.actions[0]) ?? object.geometry } : object,
+      ),
+    };
+
+    const restarted = startSectionFit(midway.fits, moving, "section", { animate: true });
+
+    expect(geometryOf(restarted.actions[0])).toEqual(original);
+    expect(restarted.fits).toHaveLength(1);
+    expect(restarted.fits[0]).toMatchObject({ originalGeometry: original, elapsedMs: null });
+  });
+});

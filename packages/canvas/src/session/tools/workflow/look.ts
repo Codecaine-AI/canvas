@@ -32,7 +32,7 @@ function requestedIds(view: LookRequest["view"]): string[] {
 }
 
 /** Read and shape the session's deliberate close-up perception result. */
-export function readSessionLook(
+function readSessionLook(
   session: LayoutSession,
   request: LookRequest = {},
   onRender?: (png: Buffer) => void,

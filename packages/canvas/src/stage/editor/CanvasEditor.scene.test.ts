@@ -1,0 +1,319 @@
+import { describe, expect, test } from "bun:test";
+import { Component, View } from "@effect/ui";
+import { HtmlScene } from "@effect/ui/html/testing";
+import { Locator } from "@effect/ui/testing";
+import { Effect, type Scope } from "effect";
+import { setClipboardMemory } from "../../interaction/clipboard";
+import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
+import { StageInputResult, TrackStageInput, type StageDomHit } from "../stage-input";
+import {
+  CanvasEditor,
+  CanvasEditorMessage,
+  ReadCanvasClipboard,
+  WriteCanvasClipboard,
+  type CanvasEditorEvents,
+  type CanvasEditorProps,
+} from "./CanvasEditor.ts";
+import { CanvasDock, CanvasDockEvents } from "./components/CanvasDock";
+import { ShapesPanel, ShapesPanelEvents } from "./components/ShapesPanel";
+import {
+  SelectionToolbarLayer,
+  SelectionToolbarLayerEvents,
+  type SelectionToolbarLayerProps,
+} from "./features/selection-toolbar/SelectionToolbarLayer";
+import { TrackHotkeys } from "./hotkey-input";
+
+// Scenes of the editor core: board input arrives as the stage input mount's
+// results and keys as the keyboard mount's results, and the editor's children
+// (dock, panels, toolbars) are leaves that `childEmit` stands in for.
+
+const run = <A>(effect: Effect.Effect<A, never, Scope.Scope>) => Effect.runPromise(Effect.scoped(effect));
+
+function processObject(id: string, x: number, y: number): InteractiveCanvasObject {
+  return { id, type: "process", text: id, geometry: { x, y, width: 160, height: 96 } };
+}
+
+function board(): InteractiveCanvasDocument {
+  return {
+    schemaVersion: 1,
+    id: "editor-scene-doc",
+    mode: "diagram",
+    objects: [processObject("a", 96, 96), processObject("b", 480, 96)],
+    connections: [],
+  };
+}
+
+const NO_MODIFIERS = { shift: false, alt: false, meta: false, ctrl: false };
+
+/** A stage pointer report at a stage point. The scenes keep the camera at the origin, so world = screen. */
+function pointer(
+  phase: "down" | "move" | "up" | "hover",
+  x: number,
+  y: number,
+  hit: StageDomHit = { kind: "none" },
+) {
+  return StageInputResult.Pointer({
+    phase,
+    pointerId: 1,
+    client: { x, y },
+    screen: { x, y },
+    world: { x, y },
+    button: 0,
+    buttons: phase === "up" || phase === "hover" ? 0 : 1,
+    modifiers: NO_MODIFIERS,
+    hit,
+  });
+}
+
+const key = (name: string, modifiers: Partial<typeof NO_MODIFIERS> = {}) => ({
+  key: name,
+  shift: false,
+  ctrl: false,
+  alt: false,
+  meta: false,
+  ...modifiers,
+});
+
+type EditorScene = Effect.Success<ReturnType<typeof HtmlScene.make<typeof CanvasEditor>>>;
+
+/** Acknowledges every event sent since the last step, and returns them. */
+function drainEvents(s: EditorScene): ReadonlyArray<CanvasEditorEvents> {
+  let events: ReadonlyArray<CanvasEditorEvents> = [];
+  s.check((current) => {
+    events = current.emitted;
+  });
+  const [first, ...rest] = events;
+  if (first) s.emitted(first, ...rest);
+  return events;
+}
+
+/** The last `DocumentChanged` document among `events`. */
+function changedDocument(events: ReadonlyArray<CanvasEditorEvents>): InteractiveCanvasDocument | undefined {
+  let document: InteractiveCanvasDocument | undefined;
+  for (const event of events) if (event._tag === "DocumentChanged") document = event.document;
+  return document;
+}
+
+/** The props the editor gives the selection toolbar layer, or undefined while it draws none. */
+function toolbarProps(s: EditorScene): SelectionToolbarLayerProps | undefined {
+  for (const node of View.nodes(s.view)) {
+    if (node._tag === "Child" && node.component === SelectionToolbarLayer) return node.props as SelectionToolbarLayerProps;
+  }
+  return undefined;
+}
+
+/** Opens the editor: the mount report, the clipboard read and the stage's first measure. */
+function openEditor(props: CanvasEditorProps) {
+  return Effect.gen(function* () {
+    setClipboardMemory(null);
+    const s = yield* HtmlScene.make(CanvasEditor, props);
+    const opened = drainEvents(s);
+    s.resolve(ReadCanvasClipboard, CanvasEditorMessage.CompletedReadCanvasClipboard({ payload: null }))
+      .mounted(TrackStageInput, StageInputResult.Measured({ width: 1200, height: 800 }))
+      .expectMount(
+        TrackHotkeys({
+          inlineEditorOpen: false,
+          cameraOnly: props.cameraOnly ?? false,
+          tool: props.cameraOnly ? "hand" : "select",
+          gestureActive: false,
+          contextMenuOpen: false,
+          placementActive: false,
+        }),
+      );
+    return { s, opened };
+  });
+}
+
+describe("CanvasEditor", () => {
+  test("scene: opens on the board and reports the editor state once", () =>
+    run(
+      Effect.gen(function* () {
+        const { s, opened } = yield* openEditor({ document: board() });
+        expect(opened).toEqual([
+          {
+            _tag: "EditorStateChanged",
+            selection: { kind: "none" },
+            viewport: { x: 0, y: 0, zoom: 1 },
+            tool: "select",
+            lastChange: undefined,
+          },
+        ]);
+        s.expect(Locator.attr("data-canvas-stage", "true")).toExist()
+          .expect(Locator.attr("data-canvas-object-id", "a")).toExist()
+          .expect(Locator.attr("data-canvas-select-tool", "true")).toExist();
+        expect(drainEvents(s)).toEqual([]);
+      }),
+    ));
+
+  test("scene: a press selects an object, a drag moves it, and Escape puts it back", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        const hit: StageDomHit = { kind: "object", objectId: "a", objectType: "process" };
+
+        s.mounted(TrackStageInput, pointer("down", 150, 140, hit));
+        const pressed = drainEvents(s);
+        expect(pressed.map((event) => event._tag)).toEqual(["EditorStateChanged"]);
+        expect(pressed[0]).toMatchObject({ selection: { kind: "objects", objectIds: ["a"] } });
+        s.expect(Locator.attr("data-selected", "true")).toHaveAttribute("data-canvas-object-id", "a");
+
+        s.mounted(TrackStageInput, pointer("move", 310, 300, hit));
+        const moved = changedDocument(drainEvents(s));
+        expect(moved?.objects.find((object) => object.id === "a")?.geometry).toMatchObject({ x: 256, y: 256 });
+
+        // Escape cancels the drag: the geometry of the press comes back, and
+        // the mount's later move and release are ignored.
+        s.mounted(TrackHotkeys, key("Escape"));
+        const cancelled = changedDocument(drainEvents(s));
+        expect(cancelled?.objects.find((object) => object.id === "a")?.geometry).toMatchObject({ x: 96, y: 96 });
+        s.mounted(TrackStageInput, pointer("move", 500, 500, hit)).mounted(TrackStageInput, pointer("up", 500, 500, hit));
+        expect(drainEvents(s)).toEqual([]);
+      }),
+    ));
+
+  test("scene: the selection toolbar's measured size outlives a drag", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        const hit: StageDomHit = { kind: "object", objectId: "a", objectType: "process" };
+        s.mounted(TrackStageInput, pointer("down", 150, 140, hit));
+        drainEvents(s);
+        s.mounted(TrackStageInput, pointer("up", 150, 140, hit));
+        drainEvents(s);
+        // Not measured yet: the layer opens with its default size, and measures.
+        expect(toolbarProps(s)).toBeDefined();
+        expect(toolbarProps(s)?.toolbarSize).toBeUndefined();
+
+        // The layer's measure is the editor's to keep, and no news for the host.
+        s.childEmit(SelectionToolbarLayer, SelectionToolbarLayerEvents.Resized({ width: 300, height: 48 }));
+        expect(drainEvents(s)).toEqual([]);
+        expect(toolbarProps(s)?.toolbarSize).toEqual({ width: 300, height: 48 });
+
+        // A selection drag hides the toolbar. The one that comes back on the
+        // drop opens with the kept size, as the React toolbar did.
+        s.mounted(TrackStageInput, pointer("down", 150, 140, hit));
+        drainEvents(s);
+        s.mounted(TrackStageInput, pointer("move", 310, 300, hit));
+        drainEvents(s);
+        expect(toolbarProps(s)).toBeUndefined();
+        s.mounted(TrackStageInput, pointer("up", 310, 300, hit));
+        drainEvents(s);
+        expect(toolbarProps(s)?.toolbarSize).toEqual({ width: 300, height: 48 });
+      }),
+    ));
+
+  test("scene: the camera lock keeps the board still and forces the hand tool", () =>
+    run(
+      Effect.gen(function* () {
+        const { s, opened } = yield* openEditor({ document: board(), cameraOnly: true });
+        expect(opened[0]).toMatchObject({ tool: "hand" });
+        s.expect(Locator.attr("data-canvas-hand-tool", "true")).toExist();
+
+        // Editing keys do nothing; the zoom keys still move the camera.
+        s.mounted(TrackHotkeys, key("Delete")).mounted(TrackHotkeys, key("d", { meta: true }));
+        expect(drainEvents(s)).toEqual([]);
+        s.mounted(TrackHotkeys, key("=", { meta: true }));
+        const zoomed = drainEvents(s);
+        expect(zoomed.map((event) => event._tag)).toEqual(["EditorStateChanged"]);
+        expect(zoomed[0]).toMatchObject({ viewport: { zoom: 1.2 } });
+
+        // Unlocking returns to the select tool.
+        s.props({ document: s.current.props.document, cameraOnly: false }).subscription(
+          "camera-only",
+          CanvasEditorMessage.ChangedCameraOnly(),
+        );
+        expect(drainEvents(s)).toMatchObject([{ _tag: "EditorStateChanged", tool: "select" }]);
+      }),
+    ));
+
+  test("scene: the Shapes flow arms a picked shape, places it on each click, and Escape leaves in two steps", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+
+        // S opens the panel through the dock path; a pick arms the tool and keeps the panel.
+        s.mounted(TrackHotkeys, key("s"))
+          .expect(Locator.attr("data-canvas-chrome", "true")).toExist()
+          .childEmit(ShapesPanel, ShapesPanelEvents.Picked({ shapeType: "ellipse" }));
+        expect(drainEvents(s)).toMatchObject([{ _tag: "EditorStateChanged", tool: "ellipse" }]);
+
+        // The ghost follows the bare cursor before any click.
+        s.mounted(TrackStageInput, pointer("hover", 700, 500))
+          .expect(Locator.attr("data-canvas-place-ghost", "true")).toExist();
+
+        // A click places the shape and the tool stays armed for the next one.
+        s.mounted(TrackStageInput, pointer("down", 700, 500)).mounted(TrackStageInput, pointer("up", 700, 500));
+        const placed = drainEvents(s);
+        expect(changedDocument(placed)?.objects.map((object) => object.type)).toEqual(["process", "process", "ellipse"]);
+        expect(placed.filter((event) => event._tag === "EditorStateChanged").at(-1)).toMatchObject({ tool: "ellipse" });
+
+        // Escape disarms the tool first, then closes the panel.
+        s.mounted(TrackHotkeys, key("Escape"));
+        expect(drainEvents(s).at(-1)).toMatchObject({ _tag: "EditorStateChanged", tool: "select" });
+        s.mounted(TrackHotkeys, key("Escape")).childEmit(ShapesPanel, ShapesPanelEvents.ExitCompleted());
+        expect(drainEvents(s)).toEqual([]);
+        s.expect(Locator.attr("data-canvas-place-ghost", "true")).toBeAbsent();
+      }),
+    ));
+
+  test("scene: a dock tool pick closes the Shapes panel and arms the dock tool", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        s.childEmit(CanvasDock, CanvasDockEvents.RequestedOpenShapes())
+          .childEmit(CanvasDock, CanvasDockEvents.SelectedTool({ tool: "shapes" }))
+          .childEmit(ShapesPanel, ShapesPanelEvents.Picked({ shapeType: "triangle" }));
+        expect(drainEvents(s)).toMatchObject([{ tool: "triangle" }]);
+        s.childEmit(CanvasDock, CanvasDockEvents.SelectedTool({ tool: "connector" }));
+        expect(drainEvents(s).at(-1)).toMatchObject({ tool: "connector" });
+        s.expect(Locator.attr("data-canvas-connector-tool", "true")).toExist();
+      }),
+    ));
+
+  test("scene: copy and paste go through the in-memory clipboard", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        const hit: StageDomHit = { kind: "object", objectId: "b", objectType: "process" };
+        s.mounted(TrackStageInput, pointer("down", 500, 120, hit));
+        expect(drainEvents(s)).toMatchObject([{ selection: { kind: "objects", objectIds: ["b"] } }]);
+        s.mounted(TrackStageInput, pointer("up", 500, 120, hit));
+
+        s.mounted(TrackHotkeys, key("c", { meta: true }));
+        let copied: unknown = null;
+        s.check((current) => {
+          copied = current.pending.map((pending) => pending.command.name);
+        });
+        expect(copied).toEqual(["WriteCanvasClipboard"]);
+        s.resolve(WriteCanvasClipboard, Component.noop);
+
+        s.mounted(TrackHotkeys, key("v", { meta: true }));
+        const pasted = changedDocument(drainEvents(s));
+        // The paste lands 24 units down and right of the copy, and is selected.
+        expect(pasted?.objects).toHaveLength(3);
+        expect(pasted?.objects.at(-1)?.geometry).toMatchObject({ x: 504, y: 120 });
+      }),
+    ));
+
+  test("scene: a new documentRevision loads the document in place and reports no document change", () =>
+    run(
+      Effect.gen(function* () {
+        const first = board();
+        const { s } = yield* openEditor({ document: first, documentRevision: "1" });
+        const next: InteractiveCanvasDocument = { ...first, objects: [processObject("only", 0, 0)] };
+
+        s.props({ document: next, documentRevision: "2" }).subscription(
+          "document-revision",
+          CanvasEditorMessage.ChangedDocumentRevision(),
+        );
+        // No DocumentChanged for a load, and nothing else changed for the host.
+        expect(drainEvents(s).filter((event) => event._tag === "DocumentChanged")).toEqual([]);
+        s.expect(Locator.attr("data-canvas-object-id", "only")).toExist()
+          .expect(Locator.attr("data-canvas-object-id", "a")).toBeAbsent();
+
+        // The loaded document has no undo history: undo changes nothing.
+        s.mounted(TrackHotkeys, key("z", { meta: true }));
+        expect(drainEvents(s)).toEqual([]);
+      }),
+    ));
+});

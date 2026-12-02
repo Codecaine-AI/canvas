@@ -14,7 +14,7 @@ const ARROWHEAD_TO_STROKE_RATIO = 5;
  * read the direction; 14px read at 1:1 but looked small for the stroke
  * (stage A round 9: opus on the wires sheet), so the head is 16px.
  */
-export const ARROWHEAD_MIN_SIZE_PX = 16;
+const ARROWHEAD_MIN_SIZE_PX = 16;
 
 /** The tip overshoots the path end by this many stroke widths (marker refX = length − 0.5). */
 export const ARROWHEAD_TIP_OVERSHOOT_RATIO = 0.5;
