@@ -40,13 +40,14 @@
   },
   "dependencies": {
     "@chenglou/pretext": "0.0.9",
+    "effect": "4.1.6",
     "harfbuzzjs": "1.6.2"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.9.0",
     "@types/bun": "latest",
     "playwright": "^1.58.2",
-    "typescript": "^5"
+    "typescript": "7.0.2"
   },
   "publishConfig": {
     "access": "public"

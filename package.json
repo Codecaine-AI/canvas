@@ -12,7 +12,7 @@
     "typecheck": "bun run typecheck:text-measure && bun run typecheck:canvas && bun run typecheck:studio && bun run typecheck:canvas-mcp",
     "typecheck:text-measure": "bunx --bun tsc -p packages/text-measure/tsconfig.json --noEmit",
     "typecheck:canvas": "bunx --bun tsc -p packages/canvas/tsconfig.json --noEmit",
-    "typecheck:studio": "bunx --bun tsc -p packages/studio/tsconfig.json --noEmit",
+    "typecheck:studio": "bunx --bun tsc -p packages/studio/tsconfig.json --noEmit && bunx --bun tsc -p packages/studio/tsconfig.app.json --noEmit",
     "typecheck:canvas-mcp": "bunx --bun tsc -p packages/canvas-mcp/tsconfig.json --noEmit",
     "dev:studio": "bun run --cwd packages/studio dev"
   },
