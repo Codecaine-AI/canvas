@@ -29,10 +29,6 @@
     "./ui/textarea": "./src/ui/textarea.ts",
     "./ui/badge": "./src/ui/badge.ts"
   },
-  "peerDependencies": {
-    "react": "^19",
-    "react-dom": "^19"
-  },
   "dependencies": {
     "@codecaine-ai/design-system": "workspace:*",
     "@codecaine-ai/prompt-kit": "workspace:*",
@@ -48,8 +44,6 @@
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
     "@types/bun": "latest",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
     "playwright": "^1.58",
     "typescript": "7.0.2",
     "typescript-compiler-api": "npm:typescript@5.9.3"
@@ -66,13 +60,5 @@
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    },
-    "react-dom": {
-      "optional": true
-    }
   }
 }

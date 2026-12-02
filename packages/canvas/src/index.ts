@@ -79,8 +79,6 @@ export * from "./connectors/routing";
 export * from "./stage/editor/features/snapping/snapping";
 export * from "./stage/editor/CanvasEditor";
 export * from "./stage/viewer/CanvasViewer";
-// The React mount entry for React hosts (docs-workbench): InteractiveCanvasViewer and CanvasMount.
-export * from "./react";
 export * from "./state/schema";
 export { OBJECT_TYPE_DEFAULTS, objectTypeDefaults } from "./state/schema/object-defaults";
 export { objectDefForType } from "./objects/object-def";

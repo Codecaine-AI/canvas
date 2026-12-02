@@ -19,9 +19,7 @@ import ts from "typescript-compiler-api";
  *                                                                                           \
  *                                                                                            -> stage/editor
  *
- *   react (the one React mount entry: CanvasMount and the React viewer
- *          wrapper over the Effect UI viewer; only index.ts imports it, and
- *          no other folder imports react, react-dom, radix-ui or cva)
+ *   No folder imports react, react-dom, radix-ui or cva.
  *
  * Tests are not layered: __tests__/ folders and the colocated `*.test.ts`
  * files (component scenes, browser checks) are left out.
@@ -535,26 +533,9 @@ describe("import boundaries", () => {
     ]);
   });
 
-  test("only react/ imports React, react-dom, radix-ui or class-variance-authority", () => {
+  test("no source imports React, react-dom, radix-ui or class-variance-authority", () => {
     const reactPackage = /^(react|react-dom|radix-ui|@radix-ui\/[^/]+|class-variance-authority)(\/.*)?$/;
-    expect(
-      formatEdges(
-        sourceImportEdges.filter(
-          (edge) => reactPackage.test(edge.specifier) && !edge.importer.startsWith("react/"),
-        ),
-      ),
-    ).toEqual([]);
-  });
-
-  test("react/ is the top composition entry: only index.ts imports it", () => {
-    expect(
-      formatEdges(
-        firstPartyEdges().filter(
-          (edge) =>
-            edge.target?.startsWith("react/") && !edge.importer.startsWith("react/") && edge.importer !== "index.ts",
-        ),
-      ),
-    ).toEqual([]);
+    expect(formatEdges(sourceImportEdges.filter((edge) => reactPackage.test(edge.specifier)))).toEqual([]);
   });
 
   test("no source imports legacy vendor/blocksuite paths", () => {
