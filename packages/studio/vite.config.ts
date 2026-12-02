@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
+import { Config, Effect, Option } from "effect";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import { createCanvasAnnotationEvents } from "./server/canvas-annotation-events";
 import { createCanvasFileApiHandler } from "./server/canvas-file-api";
@@ -22,12 +23,18 @@ const DESIGN_SYSTEM_DIR = dirname(
   createRequire(import.meta.url).resolve("@codecaine-ai/design-system/package.json"),
 );
 
+// CANVAS_DIR points the dev server at another canvases directory (a scratch
+// copy for experiments), the same override the Electron build honors. The
+// config file is evaluated once, so this one runSync is its Config boundary.
+const CANVAS_DIR_OVERRIDE = Effect.runSync(
+  Config.option(Config.String("CANVAS_DIR")).pipe(Effect.orElseSucceed(() => Option.none<string>())),
+);
+
 function canvasFileApiPlugin(): Plugin {
-  // CANVAS_DIR points the dev server at another canvases directory (a scratch
-  // copy for experiments), the same override the Electron build honors.
-  const canvasesDir = process.env.CANVAS_DIR
-    ? resolve(process.env.CANVAS_DIR)
-    : resolve(STUDIO_DIR, "../..", "canvases");
+  const canvasesDir = Option.match(CANVAS_DIR_OVERRIDE, {
+    onSome: (dir) => resolve(dir),
+    onNone: () => resolve(STUDIO_DIR, "../..", "canvases"),
+  });
   const evalRunsDir = resolve(STUDIO_DIR, "..", "eval-suite", "runs");
 
   return {

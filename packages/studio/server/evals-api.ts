@@ -1,9 +1,9 @@
-import { createReadStream, promises as fs } from "node:fs";
 import { get as httpGet } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve, sep } from "node:path";
-import { sendJson } from "./send-json";
-import { Schema } from "effect"
+import { Data, Effect, Option, Schema } from "effect";
+import { access, readdirEntries, readdirNames, readFileUtf8, realpath, stat } from "./node-fs";
+import { jsonReply, runMiddleware, type HttpReply } from "./send-json";
 
 /**
  * Eval-runs read API for the dev-gated Evals page. Serves the historical run
@@ -76,32 +76,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-// TODO(port:A-FN): readJsonFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function readJsonFile(filePath: string): Promise<unknown> {
-  try {
-    return JSON.parse(await fs.readFile(filePath, "utf8")) as unknown;
-  } catch {
-    return null;
-  }
-}
+/** A request URL with a malformed escape. Answered 400 with the message. */
+class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
 
-// TODO(port:A-FN): readTextFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function readTextFile(filePath: string): Promise<string | null> {
-  try {
-    return await fs.readFile(filePath, "utf8");
-  } catch {
-    return null;
-  }
-}
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-// TODO(port:A-FN): fileExists: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    return (await fs.stat(filePath)).isFile();
-  } catch {
-    return false;
-  }
-}
+/** A run artifact's JSON, or null when it is missing, unreadable, or malformed. */
+const readJsonFile = (filePath: string): Effect.Effect<unknown> =>
+  readFileUtf8(filePath).pipe(
+    Effect.flatMap((raw) => decodeJson(raw)),
+    Effect.orElseSucceed((): unknown => null),
+  );
+
+const readTextFile = (filePath: string): Effect.Effect<string | null> =>
+  readFileUtf8(filePath).pipe(Effect.orElseSucceed((): string | null => null));
+
+const fileExists = (filePath: string): Effect.Effect<boolean> =>
+  stat(filePath).pipe(
+    Effect.map((fileStat) => fileStat.isFile()),
+    Effect.orElseSucceed(() => false),
+  );
+
+const canAccess = (filePath: string): Effect.Effect<boolean> =>
+  access(filePath).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
 
 function stringOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
@@ -123,49 +123,34 @@ function stageSortKey(name: string): number {
   return name === "stage0" ? -1 : Number.parseInt(name.slice(1), 10);
 }
 
-// TODO(port:A-FN): listScenarioDirs: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function listScenarioDirs(runDir: string): Promise<string[]> {
-  let entries;
-  try {
-    entries = await fs.readdir(runDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+const listScenarioDirs = Effect.fn("listScenarioDirs")(function* (runDir: string) {
+  const entries = yield* readdirEntries(runDir).pipe(Effect.option);
+  if (Option.isNone(entries)) return [];
   // A scenario directory is recognized structurally — by the artifacts the
   // runner writes into it — so any scenario naming scheme works.
   const names: string[] = [];
-  for (const entry of entries) {
+  for (const entry of entries.value) {
     if (!entry.isDirectory() || !FILE_SEGMENT_PATTERN.test(entry.name)) continue;
     const markers = ["scenario_result.json", "scenario.log", "sessions.md"];
-    const isScenario = await Promise.all(
-      markers.map((marker) =>
-        fs.access(join(runDir, entry.name, marker)).then(() => true, () => false),
-      ),
-    ).then((results) => results.some(Boolean));
-    if (isScenario) names.push(entry.name);
+    const present = yield* Effect.forEach(markers, (marker) => canAccess(join(runDir, entry.name, marker)), {
+      concurrency: "unbounded",
+    });
+    if (present.some(Boolean)) names.push(entry.name);
   }
   return names.sort((a, b) => a.localeCompare(b));
-}
+});
 
-// TODO(port:A-FN): scenarioManifest: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function scenarioManifest(
-  runDir: string,
-  scenario: string,
-): Promise<EvalScenarioManifest> {
-  let entries: string[] = [];
-  try {
-    entries = await fs.readdir(resolve(runDir, scenario));
-  } catch {
-    // A scenario directory can vanish or be unreadable mid-run; report it empty.
-  }
+const scenarioManifest = Effect.fn("scenarioManifest")(function* (runDir: string, scenario: string) {
+  // A scenario directory can vanish or be unreadable mid-run; report it empty.
+  const entries = yield* readdirNames(resolve(runDir, scenario)).pipe(Effect.orElseSucceed((): string[] => []));
 
   const stagesByName = new Map<string, EvalStage>();
   for (const entry of entries) {
-    const match = entry.match(STAGE_FILE_PATTERN);
-    if (!match) continue;
-    const stage = stagesByName.get(match[1]) ?? { name: match[1], png: false };
-    if (match[2] === "png") stage.png = true;
-    stagesByName.set(match[1], stage);
+    const [, name, extension] = entry.match(STAGE_FILE_PATTERN) ?? [];
+    if (name === undefined) continue;
+    const stage = stagesByName.get(name) ?? { name, png: false };
+    if (extension === "png") stage.png = true;
+    stagesByName.set(name, stage);
   }
   const stages = [...stagesByName.values()].sort(
     (a, b) => stageSortKey(a.name) - stageSortKey(b.name),
@@ -173,11 +158,11 @@ async function scenarioManifest(
 
   const judges: EvalJudge[] = [];
   for (const entry of entries.sort()) {
-    const match = entry.match(JUDGE_FILE_PATTERN);
-    if (!match) continue;
-    const parsed = await readJsonFile(resolve(runDir, scenario, entry));
+    const [, axis] = entry.match(JUDGE_FILE_PATTERN) ?? [];
+    if (axis === undefined) continue;
+    const parsed = yield* readJsonFile(resolve(runDir, scenario, entry));
     judges.push({
-      axis: match[1],
+      axis,
       score:
         isRecord(parsed) && typeof parsed.score === "number" ? parsed.score : null,
       flags:
@@ -187,21 +172,21 @@ async function scenarioManifest(
     });
   }
 
-  return { scenario, stages, judges };
-}
+  const manifest: EvalScenarioManifest = { scenario, stages, judges };
+  return manifest;
+});
 
-// TODO(port:A-FN): summarizeRun: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function summarizeRun(runsDir: string, runId: string): Promise<EvalRunSummary> {
+const summarizeRun = Effect.fn("summarizeRun")(function* (runsDir: string, runId: string) {
   const runDir = resolve(runsDir, runId);
-  const progress = await readJsonFile(resolve(runDir, "run_progress.json"));
-  const hasScorecard = await fileExists(resolve(runDir, "scorecard.json"));
+  const progress = yield* readJsonFile(resolve(runDir, "run_progress.json"));
+  const hasScorecard = yield* fileExists(resolve(runDir, "scorecard.json"));
   const scorecard = hasScorecard
-    ? await readJsonFile(resolve(runDir, "scorecard.json"))
+    ? yield* readJsonFile(resolve(runDir, "scorecard.json"))
     : null;
-  const scenarios = await listScenarioDirs(runDir);
+  const scenarios = yield* listScenarioDirs(runDir);
 
   const progressRecord = isRecord(progress) ? progress : null;
-  return {
+  const summary: EvalRunSummary = {
     run_id: runId,
     status: stringOrNull(progressRecord?.status) ?? "unknown",
     started_at: stringOrNull(progressRecord?.started_at),
@@ -210,14 +195,12 @@ async function summarizeRun(runsDir: string, runId: string): Promise<EvalRunSumm
     has_scorecard: hasScorecard,
     mean_score: scorecardMeanScore(scorecard),
   };
-}
+  return summary;
+});
 
-// TODO(port:A-FN): recordedLiveEvalApiOrigin: convertible: no await or throw in try, no runner in reach, no returned Promise
 /** The run's own eval file API origin, when it recorded one. */
-async function recordedLiveEvalApiOrigin(runDir: string): Promise<string | null> {
-  const identity = await readJsonFile(
-    resolve(runDir, "services", "identity.json"),
-  );
+const recordedLiveEvalApiOrigin = Effect.fn("recordedLiveEvalApiOrigin")(function* (runDir: string) {
+  const identity = yield* readJsonFile(resolve(runDir, "services", "identity.json"));
   if (!isRecord(identity) || !Array.isArray(identity.services)) return null;
   for (const service of identity.services) {
     if (!isRecord(service) || service.name !== "eval file API") continue;
@@ -227,81 +210,71 @@ async function recordedLiveEvalApiOrigin(runDir: string): Promise<string | null>
     }
   }
   return null;
-}
+});
 
 /** True when the live eval file API answers within the timeout. */
-function probeLiveEvalApi(origin: string): Promise<boolean> {
-  return new Promise((resolveProbe) => {
+const probeLiveEvalApi = (origin: string): Effect.Effect<boolean> =>
+  Effect.callback<boolean>((resume) => {
     const request = httpGet(
       origin,
       { timeout: LIVE_PROBE_TIMEOUT_MS },
       (response) => {
         response.resume();
-        resolveProbe(true);
+        resume(Effect.succeed(true));
       },
     );
     request.on("timeout", () => request.destroy());
-    request.on("error", () => resolveProbe(false));
+    request.on("error", () => resume(Effect.succeed(false)));
+    return Effect.sync(() => request.destroy());
   });
-}
 
-// TODO(port:A-FN): handleListRuns: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function handleListRuns(runsDir: string, res: ServerResponse) {
-  let entries;
-  try {
-    entries = await fs.readdir(runsDir, { withFileTypes: true });
-  } catch {
-    sendJson(res, 200, { runs: [] });
-    return;
-  }
+const handleListRuns = Effect.fn("handleListRuns")(function* (runsDir: string) {
+  const entries = yield* readdirEntries(runsDir).pipe(Effect.option);
+  if (Option.isNone(entries)) return jsonReply(200, { runs: [] });
 
   const runs: (EvalRunSummary & { sort_key: string })[] = [];
-  for (const entry of entries) {
+  for (const entry of entries.value) {
     if (!entry.isDirectory() || !RUN_ID_PATTERN.test(entry.name)) continue;
-    const summary = await summarizeRun(runsDir, entry.name);
-    let mtime = "";
-    try {
-      mtime = (await fs.stat(resolve(runsDir, entry.name))).mtime.toISOString();
-    } catch {
-      // Sort keyless runs last; the listing itself should still include them.
-    }
+    const summary = yield* summarizeRun(runsDir, entry.name);
+    // Sort keyless runs last; the listing itself should still include them.
+    const mtime = yield* stat(resolve(runsDir, entry.name)).pipe(
+      Effect.map((runStat) => runStat.mtime.toISOString()),
+      Effect.orElseSucceed(() => ""),
+    );
     runs.push({ ...summary, sort_key: summary.started_at ?? mtime });
   }
   runs.sort((a, b) => b.sort_key.localeCompare(a.sort_key));
-  sendJson(res, 200, {
+  return jsonReply(200, {
     runs: runs.map(({ sort_key: _sortKey, ...summary }) => summary),
   });
-}
+});
 
-// TODO(port:A-FN): handleRunDetail: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function handleRunDetail(runsDir: string, runId: string, res: ServerResponse) {
+const handleRunDetail = Effect.fn("handleRunDetail")(function* (runsDir: string, runId: string) {
   const runDir = resolve(runsDir, runId);
-  try {
-    if (!(await fs.stat(runDir)).isDirectory()) throw new Error("not a directory");
-  } catch {
-    sendJson(res, 404, { error: "Run not found." });
-    return;
-  }
+  const isRunDir = yield* stat(runDir).pipe(
+    Effect.map((runStat) => runStat.isDirectory()),
+    Effect.orElseSucceed(() => false),
+  );
+  if (!isRunDir) return jsonReply(404, { error: "Run not found." });
 
-  const progress = await readJsonFile(resolve(runDir, "run_progress.json"));
-  const scorecard = await readJsonFile(resolve(runDir, "scorecard.json"));
-  const fingerprintMd = await readTextFile(resolve(runDir, "fingerprint.md"));
-  const scenarioIds = await listScenarioDirs(runDir);
-  const scenarios = [];
+  const progress = yield* readJsonFile(resolve(runDir, "run_progress.json"));
+  const scorecard = yield* readJsonFile(resolve(runDir, "scorecard.json"));
+  const fingerprintMd = yield* readTextFile(resolve(runDir, "fingerprint.md"));
+  const scenarioIds = yield* listScenarioDirs(runDir);
+  const scenarios: EvalScenarioManifest[] = [];
   for (const scenario of scenarioIds) {
-    scenarios.push(await scenarioManifest(runDir, scenario));
+    scenarios.push(yield* scenarioManifest(runDir, scenario));
   }
 
   const progressRecord = isRecord(progress) ? progress : null;
   const status = stringOrNull(progressRecord?.status) ?? "unknown";
   let live: { available: boolean; origin: string } | null = null;
   if (status === "running") {
-    const origin =
-      (await recordedLiveEvalApiOrigin(runDir)) ?? LIVE_EVAL_API_ORIGIN;
-    live = { available: await probeLiveEvalApi(origin), origin };
+    const origin = (yield* recordedLiveEvalApiOrigin(runDir)) ?? LIVE_EVAL_API_ORIGIN;
+    live = { available: yield* probeLiveEvalApi(origin), origin };
   }
 
-  sendJson(res, 200, {
+  return jsonReply(200, {
     run_id: runId,
     status,
     progress: progressRecord,
@@ -310,14 +283,14 @@ async function handleRunDetail(runsDir: string, runId: string, res: ServerRespon
     scenarios,
     live,
   });
-}
+});
 
-// TODO(port:A-FN): handleRunFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function handleRunFile(
+const NOT_FOUND = jsonReply(404, { error: "Not found." });
+
+const handleRunFile = Effect.fn("handleRunFile")(function* (
   runsDir: string,
   runId: string,
   segments: string[],
-  res: ServerResponse,
 ) {
   const extension = segments.at(-1)?.match(/(\.[a-z0-9]+)$/)?.[1] ?? "";
   const contentType = FILE_CONTENT_TYPES[extension];
@@ -326,46 +299,79 @@ async function handleRunFile(
     !segments.every((segment) => FILE_SEGMENT_PATTERN.test(segment)) ||
     !contentType
   ) {
-    sendJson(res, 404, { error: "Not found." });
-    return;
+    return NOT_FOUND;
   }
 
   const runDir = resolve(runsDir, runId);
   const filePath = resolve(runDir, ...segments);
   const confinedRoot = runDir.endsWith(sep) ? runDir : `${runDir}${sep}`;
   if (!filePath.startsWith(confinedRoot)) {
-    sendJson(res, 404, { error: "Not found." });
-    return;
+    return NOT_FOUND;
   }
 
   // realpath resolves symlinks, so a link pointing outside the run directory
   // fails this containment check even though the literal path passed above.
-  try {
-    const realPath = await fs.realpath(filePath);
-    const realRoot = `${await fs.realpath(runDir)}${sep}`;
-    if (!realPath.startsWith(realRoot)) {
-      sendJson(res, 404, { error: "Not found." });
-      return;
-    }
-    const stat = await fs.stat(realPath);
-    if (!stat.isFile()) {
-      sendJson(res, 404, { error: "Not found." });
-      return;
-    }
-    res.statusCode = 200;
-    res.setHeader("content-type", contentType);
-    res.setHeader("content-length", stat.size);
-    res.setHeader("cache-control", "no-cache");
-    createReadStream(realPath)
-      .on("error", () => {
-        if (!res.headersSent) sendJson(res, 500, { error: "Read failed." });
-        else res.destroy();
-      })
-      .pipe(res);
-  } catch {
-    sendJson(res, 404, { error: "Not found." });
+  const reply = Effect.gen(function* () {
+    const realPath = yield* realpath(filePath);
+    const realRoot = `${yield* realpath(runDir)}${sep}`;
+    if (!realPath.startsWith(realRoot)) return NOT_FOUND;
+    const fileStat = yield* stat(realPath);
+    if (!fileStat.isFile()) return NOT_FOUND;
+    const streamed: HttpReply = {
+      status: 200,
+      headers: [
+        ["content-type", contentType],
+        ["content-length", fileStat.size],
+        ["cache-control", "no-cache"],
+      ],
+      file: realPath,
+      onError: jsonReply(500, { error: "Read failed." }),
+    };
+    return streamed;
+  });
+  return yield* reply.pipe(Effect.orElseSucceed(() => NOT_FOUND));
+});
+
+const decodeSegment = (segment: string) =>
+  Effect.try({
+    try: () => decodeURIComponent(segment),
+    catch: (cause) => new BadRequest({ message: cause instanceof Error ? cause.message : String(cause) }),
+  });
+
+const handleEvalsRequest = Effect.fn("handleEvalsRequest")(function* (
+  req: IncomingMessage,
+  requestUrl: string,
+  runsDir: string,
+) {
+  const url = new URL(requestUrl, "http://studio.local");
+  const parts = yield* Effect.forEach(url.pathname.split("/").filter(Boolean), decodeSegment);
+
+  if (parts[0] !== "api" || parts[1] !== "evals" || parts[2] !== "runs") {
+    return NOT_FOUND;
   }
-}
+  if (req.method !== "GET") {
+    return jsonReply(405, { error: "Method not allowed." });
+  }
+
+  if (parts.length === 3) {
+    return yield* handleListRuns(runsDir);
+  }
+
+  const runId = parts[3];
+  if (runId === undefined || !RUN_ID_PATTERN.test(runId)) {
+    return NOT_FOUND;
+  }
+
+  if (parts.length === 4) {
+    return yield* handleRunDetail(runsDir, runId);
+  }
+
+  if (parts[4] === "files" && parts.length > 5) {
+    return yield* handleRunFile(runsDir, runId, parts.slice(5));
+  }
+
+  return NOT_FOUND;
+});
 
 export function createEvalsApiHandler(options: {
   runsDir: string;
@@ -377,56 +383,11 @@ export function createEvalsApiHandler(options: {
   const { runsDir } = options;
 
   return (req, res, next) => {
-    if (!req.url?.startsWith("/api/evals")) {
+    const requestUrl = req.url;
+    if (requestUrl === undefined || !requestUrl.startsWith("/api/evals")) {
       next();
       return;
     }
-
-    // TODO(port:A-CALLBACK): callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-    void (async () => {
-      try {
-        const url = new URL(req.url!, "http://studio.local");
-        const parts = url.pathname
-          .split("/")
-          .filter(Boolean)
-          .map((part) => decodeURIComponent(part));
-
-        if (parts[0] !== "api" || parts[1] !== "evals" || parts[2] !== "runs") {
-          sendJson(res, 404, { error: "Not found." });
-          return;
-        }
-        if (req.method !== "GET") {
-          sendJson(res, 405, { error: "Method not allowed." });
-          return;
-        }
-
-        if (parts.length === 3) {
-          await handleListRuns(runsDir, res);
-          return;
-        }
-
-        const runId = parts[3];
-        if (!RUN_ID_PATTERN.test(runId)) {
-          sendJson(res, 404, { error: "Not found." });
-          return;
-        }
-
-        if (parts.length === 4) {
-          await handleRunDetail(runsDir, runId, res);
-          return;
-        }
-
-        if (parts[4] === "files" && parts.length > 5) {
-          await handleRunFile(runsDir, runId, parts.slice(5), res);
-          return;
-        }
-
-        sendJson(res, 404, { error: "Not found." });
-      } catch (error) {
-        sendJson(res, 400, {
-          error: error instanceof Error ? error.message : "Bad request.",
-        });
-      }
-    })();
+    runMiddleware(res, handleEvalsRequest(req, requestUrl, runsDir));
   };
 }
