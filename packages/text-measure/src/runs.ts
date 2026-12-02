@@ -18,9 +18,9 @@
  */
 
 import { measureRunPx } from "./backend.ts";
-import { resolveFont, splitFamilies, type ResolvedFont } from "./font.ts";
+import { resolveFontEffect, splitFamilies, type ResolvedFont } from "./font.ts";
 import {
-  assertNumber,
+  checkNumber,
   blankInsertIndex,
   blankParagraphs,
   ceilLayoutUnit,
@@ -28,15 +28,17 @@ import {
   keepZeroWidthSpacesAtLineStart,
   MAX_EXACT_UNITS,
   pretextMaxWidth,
-  whiteSpaceOf,
+  checkWhiteSpace,
   type WhiteSpace,
 } from "./measure.ts";
-import { pretext } from "./pretext-binding.ts";
+import { pretextEffect } from "./pretext-binding.ts";
 import { applyRunsWidths, type ShapingGroup } from "./pretext-runs.ts";
 import { alignBreakOpportunities } from "./pretext-segments.ts";
 import { countSpacingGraphemes, graphemes } from "./text.ts";
 import type { RunFragment, RunsLine, RunsWrapResult, TextRun, WrapOptions } from "./types.ts";
-import { rejectInput } from "./errors.ts";
+import { Effect } from "effect";
+import { invalidInput, type InvalidInput } from "./errors.ts";
+import { runSyncFacade } from "./lib/sync-facade.ts";
 import { invariant } from "./lib/invariant.ts";
 
 interface Run {
@@ -64,20 +66,23 @@ interface Draft {
   visible: number;
 }
 
-function toRun(input: TextRun, index: number): Run {
-  if (input === null || typeof input !== "object") rejectInput(`text-measure: runs[${index}] must be a TextRun object`);
-  const font = resolveFont(input.font);
-  const pad = (value: unknown, what: string): number => (value === undefined ? 0 : floorLayoutUnit(assertNumber(value, `runs[${index}].${what}`, { min: 0 })));
+const toRun = Effect.fnUntraced(function* (input: TextRun, index: number) {
+  if (input === null || typeof input !== "object") return yield* invalidInput(`text-measure: runs[${index}] must be a TextRun object`);
+  const font = yield* resolveFontEffect(input.font);
+  const pad = (value: unknown, what: string): Effect.Effect<number, InvalidInput> =>
+    value === undefined ? Effect.succeed(0) : checkNumber(value, `runs[${index}].${what}`, { min: 0 }).pipe(Effect.map(floorLayoutUnit));
+  const padStart = yield* pad(input.padStart, "padStart");
+  const padEnd = yield* pad(input.padEnd, "padEnd");
   const family = splitFamilies(typeof input.font.family === "string" ? input.font.family : "").join(",");
   return {
     text: String(input.text),
     font,
     // Chromium shapes adjacent inline items together when their fonts are equal: family list, size, weight, spacing.
     shapingKey: `${family}\u0000${font.size}\u0000${input.font.weight ?? 400}\u0000${font.letterSpacing}`,
-    padStart: pad(input.padStart, "padStart"),
-    padEnd: pad(input.padEnd, "padEnd"),
-  };
-}
+    padStart,
+    padEnd,
+  } satisfies Run;
+});
 
 /**
  * The text Pretext lays out for the concatenated runs (its own
@@ -172,12 +177,22 @@ const EMPTY: RunsWrapResult = { lines: [], lineCount: 0, height: 0, maxLineWidth
  * a box `opts.maxWidth` wide. See README.md ("Mixed runs") for the semantics.
  */
 export function wrapRuns(runs: readonly TextRun[], opts: WrapOptions): RunsWrapResult {
-  if (!Array.isArray(runs)) rejectInput("text-measure: wrapRuns needs an array of TextRun");
-  const inputs = runs.map(toRun);
-  if (opts === null || typeof opts !== "object") rejectInput("text-measure: wrapRuns needs { maxWidth, lineHeight }");
-  const maxWidth = assertNumber(opts.maxWidth, "maxWidth", { min: 0, allowInfinity: true });
-  const lineHeight = assertNumber(opts.lineHeight, "lineHeight", { min: 0 });
-  const whiteSpace = whiteSpaceOf(opts.whiteSpace);
+  return runSyncFacade(
+    Effect.gen(function* () {
+      if (!Array.isArray(runs)) return yield* invalidInput("text-measure: wrapRuns needs an array of TextRun");
+      const inputs = yield* Effect.forEach(runs, toRun);
+      if (opts === null || typeof opts !== "object") return yield* invalidInput("text-measure: wrapRuns needs { maxWidth, lineHeight }");
+      const maxWidth = yield* checkNumber(opts.maxWidth, "maxWidth", { min: 0, allowInfinity: true });
+      const lineHeight = yield* checkNumber(opts.lineHeight, "lineHeight", { min: 0 });
+      const whiteSpace = yield* checkWhiteSpace(opts.whiteSpace);
+      const P = yield* pretextEffect;
+      return wrapChecked(P, inputs, maxWidth, lineHeight, whiteSpace);
+    }),
+  );
+}
+
+/** wrapRuns on checked input. */
+function wrapChecked(P: Effect.Success<typeof pretextEffect>, inputs: Run[], maxWidth: number, lineHeight: number, whiteSpace: WhiteSpace): RunsWrapResult {
 
   const laid = normalize(
     inputs.map((run) => run.text),
@@ -222,7 +237,6 @@ export function wrapRuns(runs: readonly TextRun[], opts: WrapOptions): RunsWrapR
     padAt[last[r]!]! += run.padEnd;
   }
 
-  const P = pretext();
   const base = inputs[laid.runOf[0]!]!.font;
   const prepared = P.prepareWithSegments(text, base.key, nativeSpacing === 0 ? { whiteSpace } : { whiteSpace, letterSpacing: nativeSpacing });
   alignBreakOpportunities(prepared);

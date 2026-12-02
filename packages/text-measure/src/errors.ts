@@ -1,5 +1,5 @@
 /**
- * The failures a caller of text-measure can meet, and the runner of the
+ * The failures a caller of text-measure can meet. lib/sync-facade.ts runs the
  * synchronous public API (measureWidth, wrapText, fitText, wrapRuns).
  */
 
@@ -24,16 +24,7 @@ export class PretextBindError extends Data.TaggedError("PretextBindError")<{
   readonly cause?: unknown;
 }> {}
 
-/**
- * The runner of the synchronous public API. The API stays synchronous and
- * throwing for existing callers, so a typed failure leaves it here: the
- * effect fails with `error`, and Effect.runSync throws it to the caller unchanged.
- */
-export function failSync(error: InvalidInput | PretextBindError): never {
-  return Effect.runSync(Effect.fail(error));
-}
-
-/** Fails the synchronous public API call with InvalidInput (a TypeError) and `message`. */
-export function rejectInput(message: string): never {
-  return failSync(new InvalidInput(message));
+/** Fails with InvalidInput (a TypeError) and `message`. */
+export function invalidInput(message: string): Effect.Effect<never, InvalidInput> {
+  return Effect.fail(new InvalidInput(message));
 }
