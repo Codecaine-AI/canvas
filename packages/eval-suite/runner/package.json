@@ -12,11 +12,13 @@
     "climb": "bun src/cli.ts climb"
   },
   "dependencies": {
-    "@boundaryml/baml": "0.222.0"
+    "@boundaryml/baml": "0.222.0",
+    "@effect/platform-bun": "4.1.6",
+    "effect": "4.1.6"
   },
   "devDependencies": {
     "@types/bun": "1.3.14",
     "@types/node": "24.13.3",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   }
 }
