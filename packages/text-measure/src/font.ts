@@ -5,7 +5,9 @@
 
 import { BUNDLED_FAMILIES, matchFace, paintsAsIs, type BundledFace, type BundledFamily } from "./faces.ts";
 import type { FontSpec } from "./types.ts";
-import { rejectInput } from "./errors.ts";
+import { Effect } from "effect";
+import { invalidInput, type InvalidInput } from "./errors.ts";
+import { runSyncFacade } from "./lib/sync-facade.ts";
 
 export interface ResolvedFont {
   readonly face: BundledFace;
@@ -63,20 +65,30 @@ export function bundledFamilyOf(name: string | undefined): BundledFamily | null 
   return BUNDLED_FAMILIES.find((family) => family.toLowerCase() === lower) ?? null;
 }
 
-function assertFinite(value: unknown, what: string, positive: boolean): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || (positive && value <= 0)) {
-    rejectInput(`text-measure: ${what} must be a ${positive ? "positive " : ""}finite number, got ${String(value)}`);
-  }
-  return value;
+function checkFinite(value: unknown, what: string, positive: boolean): Effect.Effect<number, InvalidInput> {
+  return typeof value === "number" && Number.isFinite(value) && !(positive && value <= 0)
+    ? Effect.succeed(value)
+    : invalidInput(`text-measure: ${what} must be a ${positive ? "positive " : ""}finite number, got ${String(value)}`);
 }
 
 const resolved = new Map<string, ResolvedFont>();
 
+/** Checks `spec` and resolves it to a bundled face, or fails with InvalidInput. */
+export function resolveFontEffect(spec: FontSpec): Effect.Effect<ResolvedFont, InvalidInput> {
+  if (spec === null || typeof spec !== "object") return invalidInput("text-measure: font must be a FontSpec object");
+  return Effect.all([
+    checkFinite(spec.size, "font.size", true),
+    checkFinite(spec.weight ?? 400, "font.weight", true),
+    checkFinite(spec.letterSpacing ?? 0, "font.letterSpacing", false),
+  ]).pipe(Effect.map(([size, weight, letterSpacing]) => buildFont(spec, size, weight, letterSpacing)));
+}
+
+/** resolveFontEffect for synchronous callers: it throws the InvalidInput. */
 export function resolveFont(spec: FontSpec): ResolvedFont {
-  if (spec === null || typeof spec !== "object") rejectInput("text-measure: font must be a FontSpec object");
-  const size = assertFinite(spec.size, "font.size", true);
-  const weight = assertFinite(spec.weight ?? 400, "font.weight", true);
-  const letterSpacing = assertFinite(spec.letterSpacing ?? 0, "font.letterSpacing", false);
+  return runSyncFacade(resolveFontEffect(spec));
+}
+
+function buildFont(spec: FontSpec, size: number, weight: number, letterSpacing: number): ResolvedFont {
   const familyList = typeof spec.family === "string" ? spec.family : "";
   const cacheKey = `${familyList}\u0000${size}\u0000${weight}\u0000${letterSpacing}`;
   const hit = resolved.get(cacheKey);
@@ -103,8 +115,14 @@ export function resolveFont(spec: FontSpec): ResolvedFont {
 
 /** CSS `font` shorthand for painting the spec: "600 17.5px Inter". Weight and family as given. */
 export function fontToCss(spec: FontSpec): string {
-  const size = assertFinite(spec.size, "font.size", true);
-  const weight = assertFinite(spec.weight ?? 400, "font.weight", true);
+  return runSyncFacade(
+    Effect.all([checkFinite(spec.size, "font.size", true), checkFinite(spec.weight ?? 400, "font.weight", true)]).pipe(
+      Effect.map(([size, weight]) => cssFont(spec, size, weight)),
+    ),
+  );
+}
+
+function cssFont(spec: FontSpec, size: number, weight: number): string {
   const raw = typeof spec.family === "string" ? spec.family.trim() : "";
   let family: string;
   if (raw === "") family = "Inter";

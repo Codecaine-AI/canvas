@@ -14,7 +14,8 @@
     "packages/canvas/src/lib/invariant.ts",
     "action-log-preload.ts",
     "happydom.ts",
-    "text-measure-preload.ts"
+    "text-measure-preload.ts",
+    "packages/text-measure/src/lib/sync-facade.ts"
   ],
   "reason": {
     "tools/docs-framework": "A git submodule: the docs-framework repo, not code of this repo.",
@@ -30,6 +31,7 @@
     "packages/canvas/src/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3).",
     "action-log-preload.ts": "A root bun test preload, part of the canvas root unit, which batch 1.2 owns.",
     "happydom.ts": "A root bun test preload, part of the canvas root unit, which batch 1.2 owns.",
-    "text-measure-preload.ts": "A root bun test preload, part of the canvas root unit, which batch 1.2 owns."
+    "text-measure-preload.ts": "A root bun test preload, part of the canvas root unit, which batch 1.2 owns.",
+    "packages/text-measure/src/lib/sync-facade.ts": "The one boundary of the synchronous text-measure API: it runs the Effect with runSyncExit and rethrows the original InvalidInput, so callers see the same error as before."
   }
 }
