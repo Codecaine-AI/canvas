@@ -447,10 +447,50 @@ const ConnectorLayer = <M>(
     );
 };
 
+/**
+ * One object of the object layer, drawn through `h.lazy` like the layers
+ * themselves: it is built again, and its DOM patched, only when one of its
+ * arguments changes. A document change (each frame of a drag, the drop) gives
+ * the object layer a new board, but the reducer keeps the identity of every
+ * object the change leaves alone, so only the dragged objects are drawn again.
+ * `depth` and `container` are the object's own entries of the stage index's
+ * maps (the index is built again on every objects list, so the maps
+ * themselves would never match). The first argument is the object's key
+ * within the stage instance.
+ */
+const ObjectLayerItem = <M>(
+  h: Html.H<M>,
+  _key: string,
+  object: InteractiveCanvasObject,
+  style: CanvasStyle,
+  depth: number,
+  container: CanvasColor | null,
+  selected: boolean,
+  changed: boolean,
+  dropTarget: boolean,
+  compact: boolean | undefined,
+  editable: boolean,
+  hideText: boolean,
+  _measureEpoch: number,
+) =>
+  ObjectShape(h, {
+    object,
+    selected,
+    changed,
+    dropTarget,
+    compact,
+    editable,
+    hideText,
+    style,
+    // An object view reads its own entry only (sectionDepthOf, containerColorOf).
+    sectionDepths: new Map([[object.id, depth]]),
+    containerColors: new Map([[object.id, container]]),
+  }).key(object.id);
+
 /** The object layer: section backdrops (z 0) and every other object (z 2), in paint order. */
 const ObjectLayer = <M>(
   h: Html.H<M>,
-  _key: string,
+  key: string,
   board: InteractiveCanvasDocument,
   style: CanvasStyle,
   selectedObjectIds: readonly string[],
@@ -460,7 +500,7 @@ const ObjectLayer = <M>(
   editable: boolean,
   editingTextObjectId: string | null,
   handToolActive: boolean,
-  _measureEpoch: number,
+  measureEpoch: number,
 ) => {
   const index = stageIndexOf(board.objects);
   const selected = new Set(selectedObjectIds);
@@ -468,18 +508,21 @@ const ObjectLayer = <M>(
   const objects = [];
   for (const object of index.ordered) {
     objects.push(
-      ObjectShape(h, {
+      h.lazy(
+        ObjectLayerItem,
+        `${key}/${object.id}`,
         object,
-        selected: selected.has(object.id),
-        changed: changed.has(object.id),
-        dropTarget: dropTargetId === object.id,
+        style,
+        index.sectionDepths.get(object.id) ?? 1,
+        index.containerColors.get(object.id) ?? null,
+        selected.has(object.id),
+        changed.has(object.id),
+        dropTargetId === object.id,
         compact,
         editable,
-        hideText: editingTextObjectId === object.id,
-        style,
-        sectionDepths: index.sectionDepths,
-        containerColors: index.containerColors,
-      }).key(object.id),
+        editingTextObjectId === object.id,
+        measureEpoch,
+      ),
     );
   }
   return h.div

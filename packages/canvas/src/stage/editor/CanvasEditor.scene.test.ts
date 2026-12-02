@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Component } from "@effect/ui";
+import { Component, View } from "@effect/ui";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { Effect, type Scope } from "effect";
@@ -16,6 +16,11 @@ import {
 } from "./CanvasEditor.ts";
 import { CanvasDock, CanvasDockEvents } from "./components/CanvasDock";
 import { ShapesPanel, ShapesPanelEvents } from "./components/ShapesPanel";
+import {
+  SelectionToolbarLayer,
+  SelectionToolbarLayerEvents,
+  type SelectionToolbarLayerProps,
+} from "./features/selection-toolbar/SelectionToolbarLayer";
 import { TrackHotkeys } from "./hotkey-input";
 
 // Scenes of the editor core: board input arrives as the stage input mount's
@@ -89,6 +94,14 @@ function changedDocument(events: ReadonlyArray<CanvasEditorEvents>): Interactive
   return document;
 }
 
+/** The props the editor gives the selection toolbar layer, or undefined while it draws none. */
+function toolbarProps(s: EditorScene): SelectionToolbarLayerProps | undefined {
+  for (const node of View.nodes(s.view)) {
+    if (node._tag === "Child" && node.component === SelectionToolbarLayer) return node.props as SelectionToolbarLayerProps;
+  }
+  return undefined;
+}
+
 /** Opens the editor: the mount report, the clipboard read and the stage's first measure. */
 function openEditor(props: CanvasEditorProps) {
   return Effect.gen(function* () {
@@ -155,6 +168,37 @@ describe("CanvasEditor", () => {
         expect(cancelled?.objects.find((object) => object.id === "a")?.geometry).toMatchObject({ x: 96, y: 96 });
         s.mounted(TrackStageInput, pointer("move", 500, 500, hit)).mounted(TrackStageInput, pointer("up", 500, 500, hit));
         expect(drainEvents(s)).toEqual([]);
+      }),
+    ));
+
+  test("scene: the selection toolbar's measured size outlives a drag", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        const hit: StageDomHit = { kind: "object", objectId: "a", objectType: "process" };
+        s.mounted(TrackStageInput, pointer("down", 150, 140, hit));
+        drainEvents(s);
+        s.mounted(TrackStageInput, pointer("up", 150, 140, hit));
+        drainEvents(s);
+        // Not measured yet: the layer opens with its default size, and measures.
+        expect(toolbarProps(s)).toBeDefined();
+        expect(toolbarProps(s)?.toolbarSize).toBeUndefined();
+
+        // The layer's measure is the editor's to keep, and no news for the host.
+        s.childEmit(SelectionToolbarLayer, SelectionToolbarLayerEvents.Resized({ width: 300, height: 48 }));
+        expect(drainEvents(s)).toEqual([]);
+        expect(toolbarProps(s)?.toolbarSize).toEqual({ width: 300, height: 48 });
+
+        // A selection drag hides the toolbar. The one that comes back on the
+        // drop opens with the kept size, as the React toolbar did.
+        s.mounted(TrackStageInput, pointer("down", 150, 140, hit));
+        drainEvents(s);
+        s.mounted(TrackStageInput, pointer("move", 310, 300, hit));
+        drainEvents(s);
+        expect(toolbarProps(s)).toBeUndefined();
+        s.mounted(TrackStageInput, pointer("up", 310, 300, hit));
+        drainEvents(s);
+        expect(toolbarProps(s)?.toolbarSize).toEqual({ width: 300, height: 48 });
       }),
     ));
 

@@ -315,6 +315,13 @@ const CanvasEditorModel = Schema.Struct({
   measureEpoch: Schema.Number,
   /** The in-memory canvas clipboard, as this editor last read or wrote it. */
   clipboard: Schema.NullOr(ClipboardSchema),
+  /**
+   * The selection toolbar's last measured size, null until the first measure.
+   * It outlives the toolbar, as the React toolbar hook's size state did: the
+   * toolbar that comes back after a selection drag opens where its size puts
+   * it, and is not measured again.
+   */
+  selectionToolbarSize: Schema.NullOr(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
 });
 type CanvasEditorModel = typeof CanvasEditorModel.Type;
 
@@ -381,6 +388,7 @@ export const CanvasEditorMessage = UiSchema.TaggedEnum({
   RequestedColorInspector: { color: CanvasColorSchema },
   RequestedSectionFitInspector: { sectionId: Schema.String },
   RequestedSelectionToolbar: { request: SelectionToolbarLayerEvents },
+  ResizedSelectionToolbar: { width: Schema.Number, height: Schema.Number },
   RequestedContextMenu: { request: CanvasContextMenuEvents },
 });
 export type CanvasEditorMessage = typeof CanvasEditorMessage.Type;
@@ -1080,6 +1088,9 @@ const transition = (turn: Turn, message: Message): void =>
           return;
       }
     },
+    ResizedSelectionToolbar: ({ width, height }) => {
+      turn.set({ selectionToolbarSize: { width, height } });
+    },
     RequestedContextMenu: ({ request }) => {
       const outcome = canvasContextMenuOutcome(turn.document, turn.model.contextMenu, request, {
         clipboard: turn.model.clipboard,
@@ -1391,8 +1402,11 @@ const canvasEditorView = CanvasEditorDef.view((h, model) => {
 
       toolbar &&
         SelectionToolbarLayer(h, {
-          props: toolbar,
-          onEmit: (request) => Message.RequestedSelectionToolbar({ request }),
+          props: model.selectionToolbarSize ? { ...toolbar, toolbarSize: model.selectionToolbarSize } : toolbar,
+          onEmit: (request) =>
+            request._tag === "Resized"
+              ? Message.ResizedSelectionToolbar({ width: request.width, height: request.height })
+              : Message.RequestedSelectionToolbar({ request }),
         }),
 
       !cameraOnly &&
@@ -1477,6 +1491,7 @@ export const CanvasEditorNoDeps = CanvasEditorDef.make({
       reducedMotion: false,
       measureEpoch: 0,
       clipboard: null,
+      selectionToolbarSize: null,
     };
     return $.set(model).run(ReadCanvasClipboard.make()).emit(editorStateChanged(model));
   },

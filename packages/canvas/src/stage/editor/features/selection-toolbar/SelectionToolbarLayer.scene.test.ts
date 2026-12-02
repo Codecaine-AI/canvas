@@ -34,8 +34,8 @@ const props: SelectionToolbarLayerProps = {
 };
 
 // The toolbar floats 40px above the selection, centred on it: 220 x 48 until measured.
-const measure = (openFlyout: string | null, x = 250, y = 192) =>
-  MeasureSelectionToolbar({ openFlyout, x, y, signature });
+const measure = (openFlyout: string | null, x = 250, y = 192, sized = false) =>
+  MeasureSelectionToolbar({ openFlyout, x, y, signature, sized });
 
 describe("SelectionToolbarLayer", () => {
   test("scene: floats above the selection, and re-centres once the pill is measured", () =>
@@ -44,7 +44,22 @@ describe("SelectionToolbarLayer", () => {
       s.expectMount(measure(null))
         .expect(HtmlLocator.role("menu")).toBeAbsent()
         .mounted(MeasureSelectionToolbar, { _tag: "Resized", width: 300, height: 48 })
+        .emitted(SelectionToolbarLayerEvents.Resized({ width: 300, height: 48 }))
         .expectMount(measure(null, 210, 192));
+    })));
+
+  test("scene: opens with the size its caller kept, and reports only a new size", () =>
+    run(Effect.gen(function* () {
+      // The editor hands back the size of the last measure: the toolbar that
+      // returns after a drag stands centred at once.
+      const s = yield* HtmlScene.make(SelectionToolbarLayer, { ...props, toolbarSize: { width: 300, height: 48 } });
+      s.expectMount(measure(null, 210, 192, true))
+        // The size it has is not news: no message, and nothing for the editor.
+        .mounted(MeasureSelectionToolbar, { _tag: "Resized", width: 300, height: 48 })
+        .expectMount(measure(null, 210, 192, true))
+        .mounted(MeasureSelectionToolbar, { _tag: "Resized", width: 320, height: 48 })
+        .emitted(SelectionToolbarLayerEvents.Resized({ width: 320, height: 48 }))
+        .expectMount(measure(null, 200, 192, true));
     })));
 
   test("scene: a flyout control opens its flyout, a pick requests it and closes the flyout", () =>

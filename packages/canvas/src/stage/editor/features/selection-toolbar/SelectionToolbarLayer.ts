@@ -1,4 +1,4 @@
-import { Mount, UiSchema } from "@effect/ui";
+import { Component, Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Effect, Queue, Schema, Stream } from "effect";
 import {
@@ -40,6 +40,9 @@ import {
  *   - `primaryObject?`, `selectedConnection?`, `primarySectionFitted`: what
  *     the control states and the flyouts show.
  *   - `canvasStyle`: the resolved canvas style (the shape search previews).
+ *   - `toolbarSize?`: the pill's last measured size, when the caller kept
+ *     it. The layer opens with it, and then does not measure the pill when it
+ *     mounts (see `Resized`).
  * - events (React callback -> event):
  *   - toolbar `onAction(action)` for an action that opens no flyout (text,
  *     rename, fit-children) -> `RequestedAction { action }`
@@ -51,11 +54,19 @@ import {
  *     `RequestedSectionBorderStyle { strokeStyle }`
  *   - `setLockForSelection(mode)` -> `RequestedLock { mode }`
  *   - `swapSelectedShape(objectType)` -> `RequestedShapeSwap { objectType }`
+ *   - `Resized { width, height }`: the pill's measured size changed. It has
+ *     no React callback: the React editor kept the size in its toolbar hook
+ *     (`useSelectionToolbar`), which outlived the layer, so a toolbar that
+ *     came back after a selection drag stood at once where its size put it
+ *     and was not measured again. The layer's own Model goes when the layer
+ *     is hidden, so the editor keeps the size and hands it back as
+ *     `toolbarSize`.
  *   Every flyout pick also closes the flyout. `selectionToolbarOutcome`
  *   turns each event into the editor's actions.
  * - slots: none.
  * - Its own state: the open flyout (by action, for one signature), the
- *   hovered flyout item, the measured pill size and the flyout's left offset.
+ *   hovered flyout item, the measured pill size (`toolbarSize`, then the
+ *   React default, until the first measure) and the flyout's left offset.
  * - Hidden (React `hidden` / connector tool): the editor does not render the
  *   layer, which drops any open flyout as the React layer did.
  * - The root carries `data-canvas-chrome="true"` so the stage input mount
@@ -65,6 +76,12 @@ import {
 const LockModeSchema = Schema.UndefinedOr(Schema.Literals(["all", "background"]));
 
 const ShapeTypeSchema = CanvasObjectSchema.fields.type;
+
+const ToolbarSizeSchema = Schema.Struct({ width: Schema.Number, height: Schema.Number });
+type ToolbarSize = typeof ToolbarSizeSchema.Type;
+
+/** The React default, until the first measure. */
+const DEFAULT_TOOLBAR_SIZE: ToolbarSize = { width: 220, height: 48 };
 
 export const SelectionToolbarLayerProps = Schema.Struct({
   signature: Schema.String,
@@ -78,6 +95,7 @@ export const SelectionToolbarLayerProps = Schema.Struct({
   selectedConnection: Schema.optionalKey(CanvasConnectionSchema),
   primarySectionFitted: Schema.Boolean,
   canvasStyle: CanvasStyleSchema,
+  toolbarSize: Schema.optionalKey(ToolbarSizeSchema),
 });
 export type SelectionToolbarLayerProps = typeof SelectionToolbarLayerProps.Type;
 
@@ -86,8 +104,8 @@ const SelectionToolbarLayerModel = Schema.Struct({
   openFlyout: Schema.NullOr(Schema.Struct({ action: Schema.String, signature: Schema.String })),
   /** The flyout menu item under the pointer. */
   hoveredItem: Schema.NullOr(Schema.String),
-  /** The pill's measured size (the React default until the first measure). */
-  toolbarSize: Schema.Struct({ width: Schema.Number, height: Schema.Number }),
+  /** The pill's measured size (the `toolbarSize` prop, then the React default, until the first measure). */
+  toolbarSize: ToolbarSizeSchema,
   /** The flyout's left offset inside the layer, centred on its trigger. */
   flyoutLeft: Schema.Number,
 });
@@ -115,6 +133,7 @@ export const SelectionToolbarLayerEvents = UiSchema.TaggedEnum({
   RequestedSectionBorderStyle: { strokeStyle: Schema.Literals(["solid", "dashed", "none"]) },
   RequestedLock: { mode: LockModeSchema },
   RequestedShapeSwap: { objectType: ShapeTypeSchema },
+  Resized: { width: Schema.Number, height: Schema.Number },
 });
 export type SelectionToolbarLayerEvents = typeof SelectionToolbarLayerEvents.Type;
 
@@ -128,6 +147,12 @@ type MeasureResult =
  * variant), and, while a flyout is open, the flyout's left offset centred on
  * its trigger button and clamped inside the toolbar and the viewport
  * (remeasured on a window resize, a size change and a move).
+ *
+ * `sized` says the layer opened with a size its caller kept. The mount then
+ * does not measure the pill when it starts: that measure runs right after the
+ * commit, where the browser must lay the whole changed page out to answer it.
+ * The ResizeObserver reports the size once the frame is laid out, and the
+ * layer drops a report of the size it already has.
  */
 export const MeasureSelectionToolbar = Mount.makeStream(
   "MeasureSelectionToolbar",
@@ -137,9 +162,10 @@ export const MeasureSelectionToolbar = Mount.makeStream(
       x: Schema.Number,
       y: Schema.Number,
       signature: Schema.String,
+      sized: Schema.Boolean,
     },
   },
-  (node: HTMLDivElement, _first, changes) =>
+  (node: HTMLDivElement, first, changes) =>
     Stream.callback<MeasureResult>((queue) =>
       Effect.gen(function* () {
         const view = node.ownerDocument.defaultView;
@@ -198,7 +224,7 @@ export const MeasureSelectionToolbar = Mount.makeStream(
             flyoutObserver?.disconnect();
           }),
         );
-        measureSize();
+        if (sizeObserver === undefined || !first.sized) measureSize();
         yield* Stream.runForEach(changes, (args) =>
           Effect.sync(() => {
             openFlyout = args.openFlyout;
@@ -234,7 +260,12 @@ const openAction = (model: SelectionToolbarLayerModel, signature: string): strin
   model.openFlyout !== null && model.openFlyout.signature === signature ? model.openFlyout.action : null;
 
 export const SelectionToolbarLayer = SelectionToolbarLayerDef.make({
-  init: () => ({ openFlyout: null, hoveredItem: null, toolbarSize: { width: 220, height: 48 }, flyoutLeft: 0 }),
+  init: ($) => ({
+    openFlyout: null,
+    hoveredItem: null,
+    toolbarSize: $.props.toolbarSize ?? DEFAULT_TOOLBAR_SIZE,
+    flyoutLeft: 0,
+  }),
   update: {
     RequestedActionToolbar: ($, { action }) => {
       if (!toolbarActionOpensFlyout($.props.flyoutKind, action)) {
@@ -272,12 +303,13 @@ export const SelectionToolbarLayer = SelectionToolbarLayerDef.make({
     ResizedToolbar: ($, { width, height }) =>
       $.model.toolbarSize.width === width && $.model.toolbarSize.height === height
         ? $.model
-        : $.evolve({ toolbarSize: { width, height } }),
+        : $.evolve({ toolbarSize: { width, height } }).emit(SelectionToolbarLayerEvents.Resized({ width, height })),
     PlacedFlyout: ($, { left }) => (Math.abs($.model.flyoutLeft - left) < 0.5 ? $.model : $.evolve({ flyoutLeft: left })),
   },
   view: (h, model) => {
     const props = h.props;
-    const position = positionSelectionToolbar(props.anchor, model.toolbarSize, {
+    const size = model.toolbarSize;
+    const position = positionSelectionToolbar(props.anchor, size, {
       width: props.stageWidth,
       height: props.stageHeight,
     });
@@ -293,11 +325,20 @@ export const SelectionToolbarLayer = SelectionToolbarLayerDef.make({
       .attr("data-canvas-chrome", "true")
       .style({ left: `${position.x}px`, top: `${position.y}px` })
       .onMount(
-        MeasureSelectionToolbar({ openFlyout: open, x: position.x, y: position.y, signature: props.signature }).pipe(
+        MeasureSelectionToolbar({
+          openFlyout: open,
+          x: position.x,
+          y: position.y,
+          signature: props.signature,
+          sized: props.toolbarSize !== undefined,
+        }).pipe(
           Mount.map((result) =>
-            result._tag === "Resized"
-              ? SelectionToolbarLayerMessage.ResizedToolbar({ width: result.width, height: result.height })
-              : SelectionToolbarLayerMessage.PlacedFlyout({ left: result.left }),
+            result._tag === "PlacedFlyout"
+              ? SelectionToolbarLayerMessage.PlacedFlyout({ left: result.left })
+              : // The size the layer has is not news: no message, so no turn.
+                result.width === size.width && result.height === size.height
+                ? Component.noop
+                : SelectionToolbarLayerMessage.ResizedToolbar({ width: result.width, height: result.height }),
           ),
         ),
       )

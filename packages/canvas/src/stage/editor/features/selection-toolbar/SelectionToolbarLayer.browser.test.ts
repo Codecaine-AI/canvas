@@ -2,11 +2,14 @@
 // It bundles a page with Bun, serves it on a free local port and drives it in
 // Chromium.
 //
-// It proves: the measured pill re-centres the toolbar above the selection; an
-// open flyout is centred on its trigger button and follows a window resize;
-// real hover shows a control's tooltip; a flyout pick reaches the editor as an
-// event; and unmounting, over many cycles, leaves no DOM nodes, event
-// listeners or ResizeObservers behind.
+// It proves: the measured pill re-centres the toolbar above the selection, and
+// the measure reaches the editor as an event; a layer that opens with the size
+// the editor kept stands centred at once and reports nothing, and the
+// ResizeObserver alone corrects a kept size that is wrong; an open flyout is
+// centred on its trigger button and follows a window resize; real hover shows
+// a control's tooltip; a flyout pick reaches the editor as an event; and
+// unmounting, over many cycles, leaves no DOM nodes, event listeners or
+// ResizeObservers behind.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -92,10 +95,12 @@ import { SelectionToolbarLayer } from ${JSON.stringify(join(here, "SelectionTool
 import { resolveCanvasStyle } from ${JSON.stringify(join(here, "../../../../theme/canvas-style-context.ts"))};
 
 const events = [];
-const props = { ...${JSON.stringify(props)}, canvasStyle: resolveCanvasStyle() };
+const baseProps = { ...${JSON.stringify(props)}, canvasStyle: resolveCanvasStyle() };
+let props = baseProps;
 let mounted;
 globalThis.__t = {
-  mount: async () => {
+  mount: async (toolbarSize) => {
+    props = toolbarSize ? { ...baseProps, toolbarSize } : baseProps;
     const node = document.createElement("div");
     document.getElementById("stage").append(node);
     const scope = Scope.makeUnsafe("sequential");
@@ -181,7 +186,8 @@ afterAll(async () => {
 
 type Counts = { nodes: number; listeners: number; observers: number };
 type Harness = {
-  mount: () => Promise<void>;
+  /** Mounts the layer, with `toolbarSize` when given (the size the editor kept). */
+  mount: (toolbarSize?: { width: number; height: number }) => Promise<void>;
   move: (x: number) => void;
   unmount: () => Promise<void>;
   events: () => unknown[];
@@ -233,8 +239,41 @@ test("the measured pill re-centres above the selection, and a flyout centres on 
 
   await tab.getByRole("menuitem", { name: "Lock all" }).click();
   await settle();
-  expect(await t((h) => h.events())).toEqual([{ _tag: "RequestedLock", mode: "all" }]);
+  // The first measure went to the editor, which keeps it for the layer's next mount.
+  expect(await t((h) => h.events())).toEqual([
+    { _tag: "Resized", width: layer.width, height: layer.height },
+    { _tag: "RequestedLock", mode: "all" },
+  ]);
   expect(await tab.getByRole("menuitem").count()).toBe(0);
+  await t((h) => h.unmount());
+}, 60_000);
+
+/** Mounts the layer with a `toolbarSize`: the size the editor kept. */
+const mountWith = (size: { width: number; height: number }): Promise<void> =>
+  tab.evaluate(`globalThis.__t.mount(${JSON.stringify(size)})`) as Promise<void>;
+
+test("a layer that opens with the kept size stands centred at once; the observer corrects a wrong one", async () => {
+  await t((h) => h.mount());
+  await settle();
+  const measured = await t((h) => h.layer());
+  await t((h) => h.unmount());
+  const kept = { width: measured.width, height: measured.height };
+  const before = (await t((h) => h.events())).length;
+
+  // The toolbar that returns after a drag: its first render places it by the kept size, and it reports nothing.
+  await mountWith(kept);
+  const first = await t((h) => h.layer());
+  expect({ left: first.left, top: first.top }).toEqual({ left: measured.left, top: measured.top });
+  await settle();
+  expect(await t((h) => h.layer())).toEqual(measured);
+  expect((await t((h) => h.events())).length).toBe(before);
+  await t((h) => h.unmount());
+
+  // A kept size from another selection: the mount does not measure, and the ResizeObserver reports the real size.
+  await mountWith({ width: 100, height: 48 });
+  await settle();
+  expect(await t((h) => h.layer())).toEqual(measured);
+  expect((await t((h) => h.events())).slice(before)).toEqual([{ _tag: "Resized", ...kept }]);
   await t((h) => h.unmount());
 }, 60_000);
 

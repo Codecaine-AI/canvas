@@ -356,5 +356,8 @@ export function selectionToolbarOutcome(
       return dispatch(lockSelectionActions(selectedObjects, event.mode));
     case "RequestedShapeSwap":
       return dispatch(swapShapeActions(primaryObject, event.objectType));
+    case "Resized":
+      // No canvas action: the editor keeps the size for the layer's next mount.
+      return NONE;
   }
 }

@@ -62,3 +62,37 @@ test("a pan and a zoom draw the objects once; a selection draws them again", asy
   expect(reads()).toBeGreaterThan(drawn);
   expect(stage.container.querySelector("[data-canvas-object-id='a']")?.getAttribute("data-selected")).toBe("true");
 });
+
+// A drag changes the document on every frame, and the drop changes it once
+// more. The reducer keeps the identity of every object a change leaves alone,
+// and from the second change on the object layer draws only the others again.
+// (Any render with no object change, such as a pan, forgets the objects it
+// did not ask for, so the first change after one draws them all.)
+test("a run of document changes draws again only the objects each one changes", async () => {
+  const { board, reads } = countedBoard();
+  // No connectors: routing one reads the text of both of its ends.
+  const still: InteractiveCanvasDocument = { ...board, connections: [] };
+  const moved = (x: number): InteractiveCanvasDocument => ({
+    ...still,
+    objects: still.objects.map((object) =>
+      object.id === "b" ? { ...object, geometry: { ...object.geometry, x } } : object,
+    ),
+  });
+  const args = { viewport: { x: 0, y: 0, zoom: 1 }, feedback: "none" } as const;
+  const stage = await mountStage({ ...args, document: still });
+  const b = () => stage.container.querySelector<HTMLElement>("[data-canvas-object-id='b']")!;
+
+  await stage.rerender({ ...args, document: moved(340) });
+  expect(b().style.left).toBe("340px");
+  const drawn = reads();
+
+  await stage.rerender({ ...args, document: moved(360) });
+  expect(b().style.left).toBe("360px");
+  expect(reads()).toBe(drawn);
+
+  // What an object is drawn with is part of it: the drop target is drawn again, and marked.
+  await stage.rerender({ ...args, document: moved(380), interactionOverlay: { dropTargetId: "a" } });
+  expect(b().style.left).toBe("380px");
+  expect(reads()).toBeGreaterThan(drawn);
+  expect(stage.container.querySelector("[data-canvas-object-id='a']")?.getAttribute("data-drop-target")).toBe("true");
+});
