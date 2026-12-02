@@ -1,12 +1,13 @@
-import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
+import { Deferred, Effect, Option, Schema, Semaphore } from "effect";
 // Relative import for the same Vite/Electron bundling reason as canvas-file-api.ts.
 import { validateInteractiveCanvasDocument } from "../../canvas/src/state/schema.ts";
 import type {
   CanvasAnnotationIntent,
   InteractiveCanvasAnnotation,
 } from "../../canvas/src/state/schema.ts";
+import { readdirNames, readFile } from "./node-fs";
 
 /** The SSE stream of annotation events. Outside /api/canvases so no board id can shadow it. */
 export const CANVAS_ANNOTATION_EVENTS_ROUTE = "/api/canvas-annotation-events";
@@ -15,7 +16,7 @@ const CANVAS_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const CANVAS_SUFFIX = ".canvas.json";
 const KEEPALIVE_MS = 30_000;
 
-// TODO(port:S-STRUCT) CanvasAnnotationChange stays a TypeScript type: it uses the imported type CanvasAnnotationIntent.
+// A TypeScript type, not a Schema: it uses the canvas package's CanvasAnnotationIntent type.
 /** Which annotation a change touched, the same shape as docs-server's DocsAnnotationChange. */
 export type CanvasAnnotationChange = {
   id: string;
@@ -23,7 +24,7 @@ export type CanvasAnnotationChange = {
   change: "created" | "replied" | "resolved" | "thread";
 };
 
-// TODO(port:S-STRUCT) CanvasAnnotationEvent stays a TypeScript type: it uses CanvasAnnotationChange, which stays a TypeScript type.
+// A TypeScript type, not a Schema: it holds CanvasAnnotationChange.
 export type CanvasAnnotationEvent = {
   /** Absolute path of the board file. */
   path: string;
@@ -58,9 +59,13 @@ export function diffAnnotations(
   return changes;
 }
 
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
 function annotationsOf(contents: string | Buffer): InteractiveCanvasAnnotation[] | null {
+  const raw = decodeJson(contents.toString());
+  if (Option.isNone(raw)) return null;
   try {
-    const validation = validateInteractiveCanvasDocument(JSON.parse(contents.toString()));
+    const validation = validateInteractiveCanvasDocument(raw.value);
     return validation.ok ? (validation.document.annotations ?? []) : null;
   } catch {
     return null;
@@ -81,32 +86,46 @@ export function createCanvasAnnotationEvents(options: { canvasesDir: string }) {
   const known = new Map<string, InteractiveCanvasAnnotation[]>();
   const listeners = new Set<(event: CanvasAnnotationEvent) => void>();
 
-  // Every publish waits for the scan and for the publish before it.
-  // TODO(port:A-CALLBACK): callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-  let queue: Promise<unknown> = (async () => {
-    const entries = await fs.readdir(canvasesDir).catch(() => [] as string[]);
+  // Every publish waits for the scan, and publishes run one at a time in call order.
+  const scanned = Deferred.makeUnsafe<void>();
+  const publishing = Semaphore.makeUnsafe(1);
+
+  const scan = Effect.gen(function* () {
+    const entries = yield* readdirNames(canvasesDir).pipe(Effect.orElseSucceed((): string[] => []));
     for (const name of entries) {
       const canvasId = name.slice(0, -CANVAS_SUFFIX.length);
       if (!name.endsWith(CANVAS_SUFFIX) || !CANVAS_ID_PATTERN.test(canvasId)) continue;
-      const contents = await fs.readFile(resolve(canvasesDir, name)).catch(() => null);
-      const annotations = contents && annotationsOf(contents);
+      const contents = yield* readFile(resolve(canvasesDir, name)).pipe(Effect.option);
+      const annotations = Option.isSome(contents) ? annotationsOf(contents.value) : null;
       if (annotations) known.set(canvasId, annotations);
     }
-  })();
+  });
+  // The scan starts with the hub, so the map holds each board as it was before any later save.
+  Effect.runFork(scan.pipe(Effect.ensuring(Deferred.succeed(scanned, undefined))));
 
+  /** Diffs one saved revision against the last, records it, and tells every listener. */
+  function publishEffect(canvasId: string, contents: string | Buffer): Effect.Effect<CanvasAnnotationEvent[]> {
+    return publishing.withPermits(1)(
+      Deferred.await(scanned).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            const after = annotationsOf(contents);
+            if (!after) return [];
+            const changes = diffAnnotations(known.get(canvasId) ?? [], after);
+            known.set(canvasId, after);
+            const path = resolve(canvasesDir, `${canvasId}${CANVAS_SUFFIX}`);
+            const events = changes.map((annotation) => ({ path, canvasId, annotation }));
+            for (const event of events) for (const listener of listeners) listener(event);
+            return events;
+          }),
+        ),
+      ),
+    );
+  }
+
+  /** publishEffect as a Promise, for the file watcher's callbacks. */
   function publish(canvasId: string, contents: string | Buffer): Promise<CanvasAnnotationEvent[]> {
-    const run = queue.then(() => {
-      const after = annotationsOf(contents);
-      if (!after) return [];
-      const changes = diffAnnotations(known.get(canvasId) ?? [], after);
-      known.set(canvasId, after);
-      const path = resolve(canvasesDir, `${canvasId}${CANVAS_SUFFIX}`);
-      const events = changes.map((annotation) => ({ path, canvasId, annotation }));
-      for (const event of events) for (const listener of listeners) listener(event);
-      return events;
-    });
-    queue = run.catch(() => {});
-    return run;
+    return Effect.runPromise(publishEffect(canvasId, contents));
   }
 
   function subscribe(listener: (event: CanvasAnnotationEvent) => void): () => void {
@@ -134,8 +153,8 @@ export function createCanvasAnnotationEvents(options: { canvasesDir: string }) {
     });
   }
 
-  return { publish, subscribe, handleStream };
+  return { publish, publishEffect, subscribe, handleStream };
 }
 
-// TODO(port:S-ALIAS) CanvasAnnotationEvents stays a TypeScript type: it uses the generic type `ReturnType<typeof createCanvasAnnotationEvents>`.
+// The hub's shape, derived from its factory.
 export type CanvasAnnotationEvents = ReturnType<typeof createCanvasAnnotationEvents>;

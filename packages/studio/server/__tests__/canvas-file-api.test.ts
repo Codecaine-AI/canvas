@@ -131,8 +131,9 @@ describe("canvas file API revisions", () => {
     const stored = readFileSync(join(dir, "board-a.canvas.json"));
     const hash = canvasContentHash(stored);
     expect(JSON.parse(stored.toString("utf8")).objects[0].geometry.x).toBe(positions[winner]);
-    expect(await replies[winner].json()).toMatchObject({ contentHash: hash });
-    expect(await replies[1 - winner].json()).toMatchObject({ currentHash: hash });
+    const [won, lost] = winner === 0 ? replies : [...replies].reverse();
+    expect(await won?.json()).toMatchObject({ contentHash: hash });
+    expect(await lost?.json()).toMatchObject({ currentHash: hash });
   });
 
   it("PUT with a stale If-Match answers 412 and leaves the file alone", async () => {
