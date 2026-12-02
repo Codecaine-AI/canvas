@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
 import { compareBuild } from "../scripts/font-files.ts";
 import { BUNDLED_FACES } from "../src/faces.ts";
 import { FACE_TABLES } from "../src/generated/tables.ts";
@@ -14,7 +15,7 @@ const FONTS_DIR = fileURLToPath(new URL("../fonts", import.meta.url));
 describe("bundled fonts", () => {
   test("every woff2 (painted by browsers) is the same build as its TTF (shaped headless)", () => {
     for (const face of BUNDLED_FACES) {
-      const comparison = compareBuild(FONTS_DIR, face.file);
+      const comparison = Effect.runSync(compareBuild(FONTS_DIR, face.file));
       expect({ file: face.file, sameBuild: comparison.sameBuild, layout: comparison.layout }).toEqual({
         file: face.file,
         sameBuild: true,

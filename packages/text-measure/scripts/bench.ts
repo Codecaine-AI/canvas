@@ -12,16 +12,14 @@
  *   bun canvas/packages/text-measure/scripts/bench.ts
  */
 
-import { readFileSync } from "node:fs";
+import { Console, Effect } from "effect";
 import { harfBuzzStats, useHarfBuzz } from "../src/headless.ts";
 import { fitText, measureWidth, useTableBackend, wrapText, type FontSpec } from "../src/index.ts";
 import { resolveFont } from "../src/font.ts";
+import { invariant } from "../src/lib/invariant.ts";
 import { pretext } from "../src/pretext-binding.ts";
 import { applyContextualWidths } from "../src/pretext-context.ts";
-
-const corpus = JSON.parse(readFileSync(new URL("../test/accuracy/corpus.json", import.meta.url), "utf8")) as Array<{ text: string }>;
-const labels: string[] = [];
-for (let i = 0; labels.length < 1000; i++) labels.push(i < corpus.length ? corpus[i]!.text : `${corpus[i % corpus.length]!.text} (${Math.floor(i / corpus.length) + 1})`);
+import { attempt, readCorpus, runScript, type ScriptError } from "./lib/script.ts";
 
 const font: FontSpec = { family: "Inter", size: 14 };
 const resolved = resolveFont(font);
@@ -32,8 +30,7 @@ const time = (fn: () => void) => {
   return performance.now() - t0;
 };
 
-// TODO(port:A-FN): run: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function run(name: string, flush: () => Promise<void> | void) {
+const run = Effect.fn("bench.run")(function* (labels: readonly string[], name: string, flush: Effect.Effect<void, ScriptError>) {
   const P = pretext();
   const cold: number[] = [];
   const warm: number[] = [];
@@ -43,7 +40,7 @@ async function run(name: string, flush: () => Promise<void> | void) {
   const fit: number[] = [];
   const measure: number[] = [];
   for (let round = 0; round < 7; round++) {
-    await flush();
+    yield* flush;
     let prepared: ReturnType<typeof P.prepareWithSegments>[] = [];
     cold.push(time(() => {
       prepared = labels.map((t) => {
@@ -62,7 +59,8 @@ async function run(name: string, flush: () => Promise<void> | void) {
     const layoutAll = () => {
       let sum = 0;
       for (const p of prepared) sum += P.layout(p, 200, 21).lineCount;
-      if (sum < 0) throw new Error("unreachable");
+      // Keeps the line counts observable so the layout calls are not optimized away.
+      invariant(sum >= 0, "unreachable");
     };
     layout.push(time(layoutAll));
     relayout.push(time(layoutAll));
@@ -71,16 +69,22 @@ async function run(name: string, flush: () => Promise<void> | void) {
     measure.push(time(() => labels.forEach((t) => measureWidth(t, font))));
   }
   const f = (xs: number[]) => median(xs).toFixed(1).padStart(6);
-  console.log(`${name.padEnd(9)} prepare cold ${f(cold)}  warm ${f(warm)}  layout ${f(layout)} / again ${f(relayout)}  wrap ${f(wrap)}  fit ${f(fit)}  measure ${f(measure)}  (first cold ${cold[0]!.toFixed(1)})`);
-}
-
-useTableBackend();
-await run("table", () => useTableBackend());
-await useHarfBuzz();
-// Flushing = switching away and back (clears Pretext's caches; the HarfBuzz LRU stays warm).
-// TODO(port:A-CALLBACK): run callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-await run("harfbuzz", async () => {
-  useTableBackend();
-  await useHarfBuzz();
+  yield* Console.log(`${name.padEnd(9)} prepare cold ${f(cold)}  warm ${f(warm)}  layout ${f(layout)} / again ${f(relayout)}  wrap ${f(wrap)}  fit ${f(fit)}  measure ${f(measure)}  (first cold ${cold[0]!.toFixed(1)})`);
 });
-console.log("harfbuzz cache", JSON.stringify(harfBuzzStats()));
+
+const loadHarfBuzz = attempt("useHarfBuzz", () => useHarfBuzz());
+
+runScript(
+  Effect.gen(function* () {
+    const { entries: corpus } = yield* readCorpus(new URL("../test/accuracy/corpus.json", import.meta.url));
+    const labels: string[] = [];
+    for (let i = 0; labels.length < 1000; i++) labels.push(i < corpus.length ? corpus[i]!.text : `${corpus[i % corpus.length]!.text} (${Math.floor(i / corpus.length) + 1})`);
+
+    useTableBackend();
+    yield* run(labels, "table", Effect.sync(() => useTableBackend()));
+    yield* loadHarfBuzz;
+    // Flushing = switching away and back (clears Pretext's caches; the HarfBuzz LRU stays warm).
+    yield* run(labels, "harfbuzz", Effect.andThen(Effect.sync(() => useTableBackend()), loadHarfBuzz));
+    yield* Console.log("harfbuzz cache", JSON.stringify(harfBuzzStats()));
+  }),
+);

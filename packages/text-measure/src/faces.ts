@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { invariant } from "./lib/invariant.ts";
 
 /**
  * The faces this package bundles and measures with. Every surface whose text
@@ -6,22 +6,26 @@ import { Schema } from "effect"
  * them under the same family names).
  */
 
-export const BundledFamily = Schema.Literals(["Inter", "IBM Plex Mono"])
-export type BundledFamily = typeof BundledFamily.Type
+export type BundledFamily = "Inter" | "IBM Plex Mono";
 
-export const BundledFace = Schema.Struct({
+export interface BundledFace {
   /** Stable id: family slug + weight, e.g. "inter-600". */
-  id: Schema.suspend(() => FaceId),
-  family: BundledFamily,
+  readonly id: FaceId;
+  readonly family: BundledFamily;
   /** CSS font-weight the face paints (its OS/2 usWeightClass). */
-  weight: Schema.Number,
+  readonly weight: number;
   /** File stem under fonts/: `<file>.woff2` (browser) and `<file>.ttf` (headless). */
-  file: Schema.String
-})
-export type BundledFace = typeof BundledFace.Type
+  readonly file: string;
+}
 
-export const FaceId = Schema.Literals(["inter-400", "inter-500", "inter-600", "inter-700", "plex-mono-400", "plex-mono-500", "plex-mono-600"])
-export type FaceId = typeof FaceId.Type
+export type FaceId =
+  | "inter-400"
+  | "inter-500"
+  | "inter-600"
+  | "inter-700"
+  | "plex-mono-400"
+  | "plex-mono-500"
+  | "plex-mono-600";
 
 export const BUNDLED_FACES: readonly BundledFace[] = [
   { id: "inter-400", family: "Inter", weight: 400, file: "Inter-Regular" },
@@ -43,7 +47,7 @@ const FACE_BY_ID = new Map<string, BundledFace>(BUNDLED_FACES.map((face) => [fac
 
 export function faceById(id: FaceId): BundledFace {
   const face = FACE_BY_ID.get(id);
-  if (!face) throw new Error(`unknown bundled face "${id}"`);
+  invariant(face, `unknown bundled face "${id}"`);
   return face;
 }
 

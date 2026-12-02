@@ -9,7 +9,9 @@
     "happydom.ts",
     "text-measure-preload.ts",
     "tools/lib/invariant.ts",
-    "packages/studio/src"
+    "packages/studio/src",
+    "packages/text-measure/src/lib/invariant.ts",
+    "packages/canvas/src/lib/invariant.ts"
   ],
   "reason": {
     "tools/docs-framework": "A git submodule: the docs-framework repo, not code of this repo.",
@@ -20,6 +22,8 @@
     "happydom.ts": "A bun test preload (bunfig.toml): test setup, like the test files the gate leaves out.",
     "text-measure-preload.ts": "A bun test preload (bunfig.toml): test setup, like the test files the gate leaves out.",
     "tools/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3).",
-    "packages/studio/src": "The Studio React app. It stays on React through the server facades until its UI batch (4.2)."
+    "packages/studio/src": "The Studio React app. It stays on React through the server facades until its UI batch (4.2).",
+    "packages/text-measure/src/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3).",
+    "packages/canvas/src/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3)."
   }
 }

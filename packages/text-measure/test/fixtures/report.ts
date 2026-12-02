@@ -3,8 +3,11 @@
 // binding left globalThis.OffscreenCanvas as it found it, and sample results per
 // backend. TM_SENTINEL=1 installs a stand-in OffscreenCanvas first, like a browser's.
 
+import { Config, Effect } from "effect";
+
 const g = globalThis as unknown as Record<string, unknown>;
-if (process.env.TM_SENTINEL === "1") {
+const sentinel = Effect.runSync(Config.String("TM_SENTINEL").pipe(Config.withDefault("")));
+if (sentinel === "1") {
   g.OffscreenCanvas = class SentinelOffscreenCanvas {
     getContext(): null {
       return null;

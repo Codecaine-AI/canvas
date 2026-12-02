@@ -10,32 +10,43 @@ import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Config, Console, Data, Effect } from "effect";
 
 type Core = typeof import("../../src/index.ts");
 type Headless = typeof import("../../src/headless.ts");
 
 const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
-const mode = process.env.TM_COPY === "tree" ? "tree" : "bundle";
-const dir = mkdtempSync(join(tmpdir(), "text-measure-copy-"));
 
-try {
+class FixtureStepFailed extends Data.TaggedError("FixtureStepFailed")<{ readonly message: string; readonly cause?: unknown }> {}
+
+const step = <A>(what: string, run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => new FixtureStepFailed({ message: `${what} failed`, cause }) });
+
+const program = Effect.gen(function* () {
+  const mode = (yield* Config.String("TM_COPY").pipe(Config.withDefault("bundle"))) === "tree" ? "tree" : "bundle";
+  const dir = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(tmpdir(), "text-measure-copy-"))),
+    (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
+  );
+
   let other: Core;
   let src: Headless;
   let sharedPretext: boolean | null = null;
   if (mode === "bundle") {
-    const build = await Bun.build({ entrypoints: [`${PACKAGE}src/index.ts`], target: "bun", format: "esm", outdir: dir });
-    if (!build.success) throw new AggregateError(build.logs, "bundling the core entry failed");
-    other = (await import(build.outputs[0]!.path)) as Core;
-    src = await import("../../src/headless.ts");
+    const build = yield* step("bundling the core entry", () => Bun.build({ entrypoints: [`${PACKAGE}src/index.ts`], target: "bun", format: "esm", outdir: dir }));
+    const output = build.outputs[0];
+    if (!build.success || !output) return yield* new FixtureStepFailed({ message: "bundling the core entry failed", cause: new AggregateError(build.logs) });
+    other = (yield* step("loading the bundled core", () => import(output.path))) as Core;
+    src = yield* step("loading src/headless.ts", () => import("../../src/headless.ts"));
   } else {
     const pretextEntry = Bun.resolveSync("@chenglou/pretext", PACKAGE);
     const nodeModules = pretextEntry.slice(0, pretextEntry.lastIndexOf("/node_modules/") + "/node_modules".length);
     cpSync(`${PACKAGE}src`, join(dir, "src"), { recursive: true });
     symlinkSync(nodeModules, join(dir, "node_modules"));
-    src = await import("../../src/headless.ts");
-    other = (await import(join(dir, "src/index.ts"))) as Core;
-    const ours = await import("../../src/pretext-binding.ts");
-    const theirs = (await import(join(dir, "src/pretext-binding.ts"))) as typeof ours;
+    src = yield* step("loading src/headless.ts", () => import("../../src/headless.ts"));
+    other = (yield* step("loading the copied core", () => import(join(dir, "src/index.ts")))) as Core;
+    const ours = yield* step("loading our binding", () => import("../../src/pretext-binding.ts"));
+    const theirs = (yield* step("loading the copied binding", () => import(join(dir, "src/pretext-binding.ts")))) as typeof ours;
     sharedPretext = ours.pretext() === theirs.pretext();
   }
 
@@ -49,7 +60,7 @@ try {
   other.wrapText(text, font, { maxWidth: 1000, lineHeight: 20 });
   src.wrapText(text, font, { maxWidth: 1000, lineHeight: 20 });
 
-  await src.useHarfBuzz();
+  yield* step("useHarfBuzz", () => src.useHarfBuzz());
   const harfBuzzWidth = src.measureWidth(text, font);
   // Between the two natural widths: one backend fits the text on one line, the other needs two.
   const box = { maxWidth: (tableWidth + harfBuzzWidth) / 2, lineHeight: 20 };
@@ -72,7 +83,8 @@ try {
   src.useTableBackend();
   const afterSrcTable = { otherChanges };
 
-  console.log(JSON.stringify({ mode, sharedPretext, afterHarfBuzz, afterOtherTable, afterSrcTable }));
-} finally {
-  rmSync(dir, { recursive: true, force: true });
-}
+  yield* Console.log(JSON.stringify({ mode, sharedPretext, afterHarfBuzz, afterOtherTable, afterSrcTable }));
+});
+
+// The fixture's one runner; a failure rejects, and Bun exits non-zero with the error.
+await Effect.runPromise(Effect.scoped(program));

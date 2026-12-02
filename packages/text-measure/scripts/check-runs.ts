@@ -22,10 +22,11 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { Console, Effect } from "effect";
 import { chromium } from "playwright";
 import { useHarfBuzz } from "../src/headless.ts";
 import { uncoveredChars, wrapRuns, type RunsWrapResult, type TextRun } from "../src/index.ts";
-import { Schema } from "effect"
+import { attempt, runScript, ScriptError } from "./lib/script.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const ORIGIN = "http://text-measure.test";
@@ -108,13 +109,11 @@ const KNOWN: Record<string, string> = {
   "a\tb **c**\td and `e`\tf": "Chromium skips a tab stop closer than half a space; Pretext's tab stops do not",
 };
 
-const Kind = Schema.Literals(["text", "strong", "code"])
-type Kind = typeof Kind.Type
-const Piece = Schema.Struct({
-  kind: Schema.mutableKey(Kind),
-  text: Schema.mutableKey(Schema.String)
-})
-type Piece = typeof Piece.Type
+type Kind = "text" | "strong" | "code";
+interface Piece {
+  kind: Kind;
+  text: string;
+}
 
 function parse(md: string): Piece[] {
   const out: Piece[] = [];
@@ -141,13 +140,12 @@ function parse(md: string): Piece[] {
   return out;
 }
 
-const Config = Schema.Struct({
-  name: Schema.mutableKey(Schema.String),
-  size: Schema.mutableKey(Schema.Number),
-  weight: Schema.mutableKey(Schema.Number),
-  lineHeight: Schema.mutableKey(Schema.Number)
-})
-type Config = typeof Config.Type
+interface Config {
+  name: string;
+  size: number;
+  weight: number;
+  lineHeight: number;
+}
 
 const CONFIGS: Config[] = [
   { name: "body 24/400", size: 24, weight: 400, lineHeight: 36 },
@@ -181,7 +179,6 @@ strong { font-weight: 700; }
 code { font-family: 'IBM Plex Mono'; font-weight: 400; font-size: .85em; padding: 0 .15em; margin: 0; border: 0; }
 </style></head><body><div id="host"></div></body></html>`;
 
-// TODO(port:S-STRUCT) DomLine stays a TypeScript type: it uses a record key `number`.
 interface DomLine {
   /** [run, offset in run text] of the line's first grapheme (first non-space in normal mode). */
   start: [number, number];
@@ -196,30 +193,33 @@ const startsOf = (r: RunsWrapResult): string => r.lines.map((l) => (l.fragments[
 const quantile = (values: number[], q: number) => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(q * values.length))] ?? 0;
 const over = (values: number[], limit: number) => values.filter((v) => v > limit).length;
 
-await useHarfBuzz();
-const browser = await chromium.launch({ headless: true });
-let exitCode = 0;
-try {
-  const page = await (await browser.newContext({ deviceScaleFactor: 1, locale: "en-US" })).newPage();
-  // TODO(port:A-CALLBACK): route callback: it returns `route.fulfill({ status: 200, contentType: "te...`, which may be a Promise
-  await page.route(`${ORIGIN}/**`, async (route) => {
+const program = Effect.gen(function* () {
+  yield* attempt("useHarfBuzz", () => useHarfBuzz());
+  const browser = yield* Effect.acquireRelease(attempt("launching Chromium", () => chromium.launch({ headless: true })), (browser) =>
+    Effect.promise(() => browser.close()),
+  );
+  let exitCode = 0;
+  const context = yield* attempt("opening a browser context", () => browser.newContext({ deviceScaleFactor: 1, locale: "en-US" }));
+  const page = yield* attempt("opening a page", () => context.newPage());
+  // Playwright calls the route handler with each request; it answers with a Promise.
+  yield* attempt("routing the page", () => page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fonts.css") return route.fulfill({ status: 200, contentType: "text/css", body: readFileSync(`${ROOT}fonts.css`) });
     if (/^\/fonts\/[\w-]+\.woff2$/.test(path)) return route.fulfill({ status: 200, contentType: "font/woff2", body: readFileSync(`${ROOT}${path.slice(1)}`) });
     return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html });
-  });
-  await page.goto(`${ORIGIN}/index.html`);
-  // TODO(port:A-CALLBACK): evaluate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-  const loaded = await page.evaluate(async () => {
+  }));
+  yield* attempt("loading the page", () => page.goto(`${ORIGIN}/index.html`));
+  // The evaluate callbacks run in the page, so they stay plain functions.
+  const loaded = yield* attempt("loading the fonts", () => page.evaluate(async () => {
     const ok: string[] = [];
     for (const face of ["400 16px Inter", "700 16px Inter", "400 16px 'IBM Plex Mono'"]) {
       if ((await document.fonts.load(face)).some((f) => f.status === "loaded")) ok.push(face);
     }
     await document.fonts.ready;
     return ok;
-  });
-  if (loaded.length !== 3) throw new Error(`fonts did not load: ${JSON.stringify(loaded)}`);
-  console.log(`Chromium ${browser.version()}; faces loaded: ${loaded.join(", ")}`);
+  }));
+  if (loaded.length !== 3) return yield* new ScriptError({ message: `fonts did not load: ${JSON.stringify(loaded)}` });
+  yield* Console.log(`Chromium ${browser.version()}; faces loaded: ${loaded.join(", ")}`);
 
   const parsed = ROWS.map(parse);
   const totals = { checks: 0, lineCount: 0, starts: 0, edge: 0, known: 0, unexpected: 0, lines: 0 };
@@ -236,7 +236,7 @@ try {
 
   for (const mode of MODES) {
     for (const config of CONFIGS) {
-      const dom = (await page.evaluate(
+      const dom = (yield* attempt(`laying out ${mode} ${config.name} in the DOM`, () => page.evaluate(
         ({ rows, config, widths, mode }) => {
           const host = document.getElementById("host")!;
           host.textContent = "";
@@ -284,7 +284,7 @@ try {
           });
         },
         { rows: parsed, config, widths: WIDTHS, mode },
-      )) as DomLine[][];
+      ))) as DomLine[][];
 
       const stats = { checks: 0, lineCount: 0, starts: 0, edge: 0, other: 0 };
       let k = 0;
@@ -366,7 +366,7 @@ try {
           }
         }
       });
-      console.log(
+      yield* Console.log(
         `${mode.padEnd(8)} ${config.name.padEnd(12)} ${stats.checks} rows x widths: line-count mismatches ${stats.lineCount}, ` +
           `break-offset mismatches ${stats.starts}; within 1px of an edge ${stats.edge}, not ${stats.other}`,
       );
@@ -378,29 +378,29 @@ try {
   }
 
   const bucket = (limit: number) => flips.filter((f) => f <= limit + 1e-9).length;
-  console.log(
+  yield* Console.log(
     `\nTOTAL ${totals.checks} rows x widths (${ROWS.length} rows, ${CONFIGS.length} fonts, ${WIDTHS.length} widths, ${MODES.length} white-space modes): ` +
       `line-count mismatches ${totals.lineCount}, break-offset mismatches ${totals.starts}`,
   );
-  console.log(
+  yield* Console.log(
     `  within 1px of an edge: ${totals.edge} (flip within 1/64px ${bucket(1 / 64)}, 0.25px ${bucket(0.25)}, 0.5px ${bucket(0.5)}, 1px ${bucket(1)})`,
   );
-  console.log(`  not an edge case: ${totals.known + totals.unexpected} (known limits shared with wrapText ${totals.known}, unexpected ${totals.unexpected})`);
-  for (const [reason, count] of knownByReason) console.log(`    ${count} x ${reason}`);
-  console.log(
+  yield* Console.log(`  not an edge case: ${totals.known + totals.unexpected} (known limits shared with wrapText ${totals.known}, unexpected ${totals.unexpected})`);
+  for (const [reason, count] of knownByReason) yield* Console.log(`    ${count} x ${reason}`);
+  yield* Console.log(
     `geometry where the lines agree (${totals.lines} lines, covered rows): fragment x error p95 ${quantile(xErrors, 0.95).toFixed(4)}px, ` +
       `max ${quantile(xErrors, 1).toFixed(4)}px, ${over(xErrors, 1 / 64 + 1e-3)}/${xErrors.length} over 1/64px; ` +
       `line right edge p95 ${quantile(rightErrors, 0.95).toFixed(4)}px, max ${quantile(rightErrors, 1).toFixed(4)}px, ${over(rightErrors, 1 / 64 + 1e-3)}/${rightErrors.length} over 1/64px`,
   );
   if (VERBOSE) {
-    console.log(`  worst x: ${worstX}\n  worst right edge: ${worstRight}`);
-    console.log(`\nedge cases (${edgeCases.length}):\n  ${edgeCases.join("\n  ")}`);
+    yield* Console.log(`  worst x: ${worstX}\n  worst right edge: ${worstRight}`);
+    yield* Console.log(`\nedge cases (${edgeCases.length}):\n  ${edgeCases.join("\n  ")}`);
   }
   if (unexpected.length) {
-    console.log(`\nUNEXPECTED mismatches (${unexpected.length}):\n  ${unexpected.join("\n  ")}`);
+    yield* Console.log(`\nUNEXPECTED mismatches (${unexpected.length}):\n  ${unexpected.join("\n  ")}`);
     exitCode = 1;
   }
-} finally {
-  await browser.close();
-}
-process.exit(exitCode);
+  return exitCode;
+});
+
+runScript(Effect.scoped(program));

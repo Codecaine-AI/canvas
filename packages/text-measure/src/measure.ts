@@ -12,14 +12,11 @@ import { applyContextualWidths } from "./pretext-context.ts";
 import { alignBreakOpportunities } from "./pretext-segments.ts";
 import { collapseWhitespace, countSpacingGraphemes, hasBidi, hasControlCharacters, hasPreservedTab, stripPreWrapControls } from "./text.ts";
 import type { FitBox, FitOptions, FitResult, FontSpec, TextLine, UnreliableReason, WrapOptions, WrapResult } from "./types.ts";
-import { Schema } from "effect"
+import { rejectInput } from "./errors.ts";
 
-// TODO(port:S-ALIAS) Pretext stays a TypeScript type: it uses the generic type `ReturnType<typeof pretext>`.
 type Pretext = ReturnType<typeof pretext>;
-// TODO(port:S-ALIAS) Prepared stays a TypeScript type: it uses the generic type `ReturnType<Pretext["prepareWithSegments"]>`.
 type Prepared = ReturnType<Pretext["prepareWithSegments"]>;
-export const WhiteSpace = Schema.Literals(["normal", "pre-wrap"])
-export type WhiteSpace = typeof WhiteSpace.Type
+export type WhiteSpace = "normal" | "pre-wrap";
 
 /** Pretext's line-fit epsilon for Chromium and headless (lineFitEpsilon in its engine profile). */
 const FIT_EPSILON = 0.005;
@@ -69,14 +66,14 @@ export function assertNumber(value: unknown, what: string, opts: { min?: number;
     !Number.isNaN(value) &&
     (opts.allowInfinity ? value !== -Infinity : Number.isFinite(value)) &&
     (opts.min === undefined || value >= opts.min);
-  if (!ok) throw new TypeError(`text-measure: ${what} must be a number${opts.min !== undefined ? ` >= ${opts.min}` : ""}, got ${String(value)}`);
+  if (!ok) rejectInput(`text-measure: ${what} must be a number${opts.min !== undefined ? ` >= ${opts.min}` : ""}, got ${String(value)}`);
   return value as number;
 }
 
 export function whiteSpaceOf(value: unknown): WhiteSpace {
   if (value === undefined || value === "normal") return "normal";
   if (value === "pre-wrap") return "pre-wrap";
-  throw new TypeError(`text-measure: whiteSpace must be "normal" or "pre-wrap", got ${String(value)}`);
+  return rejectInput(`text-measure: whiteSpace must be "normal" or "pre-wrap", got ${String(value)}`);
 }
 
 /**
@@ -113,7 +110,6 @@ function visibleLineWidth(line: { text: string; width: number }, font: ResolvedF
   return ceilLayoutUnit(Math.max(0, width));
 }
 
-// TODO(port:S-STRUCT) PreparedText stays a TypeScript type: it uses Prepared, which stays a TypeScript type.
 interface PreparedText {
   prepared: Prepared;
   /** Paragraphs Pretext lays out as no line but Chromium shows as one (see blankParagraphs). */
@@ -148,19 +144,17 @@ export function keepZeroWidthSpacesAtLineStart(prepared: unknown): void {
 }
 
 /** A paragraph Pretext skips: its segments [start, end) (end past its hard break, if any) and the text of its one line. */
-export const BlankParagraph = Schema.Struct({
-  start: Schema.mutableKey(Schema.Number),
-  end: Schema.mutableKey(Schema.Number),
-  text: Schema.mutableKey(Schema.String)
-})
-export type BlankParagraph = typeof BlankParagraph.Type
+export interface BlankParagraph {
+  start: number;
+  end: number;
+  text: string;
+}
 
-const PreparedChunks = Schema.Struct({
-  segments: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  kinds: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  chunks: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Struct({ startSegmentIndex: Schema.mutableKey(Schema.Number), endSegmentIndex: Schema.mutableKey(Schema.Number), consumedEndSegmentIndex: Schema.mutableKey(Schema.Number) }))))
-})
-type PreparedChunks = typeof PreparedChunks.Type
+interface PreparedChunks {
+  segments: string[];
+  kinds: string[];
+  chunks: Array<{ startSegmentIndex: number; endSegmentIndex: number; consumedEndSegmentIndex: number }>;
+}
 
 /**
  * Paragraphs (Pretext's chunks, split at hard breaks) made only of soft
@@ -268,7 +262,7 @@ export function measureWidth(text: string, font: FontSpec): number {
 /** Breaks `text` into lines the way the browser does for a box `opts.maxWidth` wide (Pretext). */
 export function wrapText(text: string, font: FontSpec, opts: WrapOptions): WrapResult {
   const resolved = resolveFont(font);
-  if (opts === null || typeof opts !== "object") throw new TypeError("text-measure: wrapText needs { maxWidth, lineHeight }");
+  if (opts === null || typeof opts !== "object") rejectInput("text-measure: wrapText needs { maxWidth, lineHeight }");
   const maxWidth = assertNumber(opts.maxWidth, "maxWidth", { min: 0, allowInfinity: true });
   const lineHeight = assertNumber(opts.lineHeight, "lineHeight", { min: 0 });
   const whiteSpace = whiteSpaceOf(opts.whiteSpace);
@@ -342,7 +336,7 @@ function softHyphenAtBreak(P: Pretext, prepared: Prepared, widths: readonly numb
  */
 export function fitText(text: string, font: FontSpec, box: FitBox, opts: FitOptions = {}): FitResult {
   const resolved = resolveFont(font);
-  if (box === null || typeof box !== "object") throw new TypeError("text-measure: fitText needs a FitBox");
+  if (box === null || typeof box !== "object") rejectInput("text-measure: fitText needs a FitBox");
   const width = assertNumber(box.width, "box.width", { min: 0, allowInfinity: true });
   const lineHeight = assertNumber(box.lineHeight, "box.lineHeight", { min: 0 });
   const tolerance = assertNumber(opts.tolerance ?? 1, "tolerance", { min: 0 });
