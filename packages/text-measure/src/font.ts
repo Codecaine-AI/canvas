@@ -5,8 +5,8 @@
 
 import { BUNDLED_FAMILIES, matchFace, paintsAsIs, type BundledFace, type BundledFamily } from "./faces.ts";
 import type { FontSpec } from "./types.ts";
+import { rejectInput } from "./errors.ts";
 
-// TODO(port:S-STRUCT) ResolvedFont stays a TypeScript type: it uses the imported type BundledFace.
 export interface ResolvedFont {
   readonly face: BundledFace;
   readonly size: number;
@@ -65,7 +65,7 @@ export function bundledFamilyOf(name: string | undefined): BundledFamily | null 
 
 function assertFinite(value: unknown, what: string, positive: boolean): number {
   if (typeof value !== "number" || !Number.isFinite(value) || (positive && value <= 0)) {
-    throw new TypeError(`text-measure: ${what} must be a ${positive ? "positive " : ""}finite number, got ${String(value)}`);
+    rejectInput(`text-measure: ${what} must be a ${positive ? "positive " : ""}finite number, got ${String(value)}`);
   }
   return value;
 }
@@ -73,7 +73,7 @@ function assertFinite(value: unknown, what: string, positive: boolean): number {
 const resolved = new Map<string, ResolvedFont>();
 
 export function resolveFont(spec: FontSpec): ResolvedFont {
-  if (spec === null || typeof spec !== "object") throw new TypeError("text-measure: font must be a FontSpec object");
+  if (spec === null || typeof spec !== "object") rejectInput("text-measure: font must be a FontSpec object");
   const size = assertFinite(spec.size, "font.size", true);
   const weight = assertFinite(spec.weight ?? 400, "font.weight", true);
   const letterSpacing = assertFinite(spec.letterSpacing ?? 0, "font.letterSpacing", false);
@@ -114,7 +114,6 @@ export function fontToCss(spec: FontSpec): string {
   return `${weight} ${size}px ${family}`;
 }
 
-// TODO(port:S-STRUCT) ParsedFontKey stays a TypeScript type: it uses the imported type BundledFace.
 export interface ParsedFontKey {
   readonly face: BundledFace;
   readonly size: number;

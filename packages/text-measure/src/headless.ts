@@ -8,46 +8,41 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { requestBackend, type MeasureBackend } from "./backend.ts";
+import { Data, Deferred, Effect, Exit } from "effect";
+import { awaitDecision, requestBackend, type MeasureBackend } from "./backend.ts";
+import { InvalidInput } from "./errors.ts";
 import { BUNDLED_FACES, type BundledFace, type FaceId } from "./faces.ts";
 import { FACE_TABLES } from "./generated/tables.ts";
-import { Schema } from "effect"
 
 export * from "./index.ts";
 
 type HarfBuzz = typeof import("harfbuzzjs");
-// TODO(port:S-ALIAS) HbFont stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Font"]>`.
 type HbFont = InstanceType<HarfBuzz["Font"]>;
-// TODO(port:S-ALIAS) HbFace stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Face"]>`.
 type HbFace = InstanceType<HarfBuzz["Face"]>;
-// TODO(port:S-ALIAS) HbBlob stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Blob"]>`.
 type HbBlob = InstanceType<HarfBuzz["Blob"]>;
-// TODO(port:S-ALIAS) HbFeature stays a TypeScript type: it uses the generic type `InstanceType<HarfBuzz["Feature"]>`.
 type HbFeature = InstanceType<HarfBuzz["Feature"]>;
 
-export const UseHarfBuzzOptions = Schema.Struct({
+export interface UseHarfBuzzOptions {
   /** Shaped widths kept in the LRU cache (default 20,000; one entry per face x ligature mode x run). */
-  cacheEntries: Schema.mutableKey(Schema.optionalKey(Schema.Number))
-})
-export type UseHarfBuzzOptions = typeof UseHarfBuzzOptions.Type
+  cacheEntries?: number;
+}
 
-export const HarfBuzzStats = Schema.Struct({
+export interface HarfBuzzStats {
   /** True once the WASM module and every face are loaded. */
-  loaded: Schema.mutableKey(Schema.Boolean),
+  loaded: boolean;
   /** Completed loads; stays 1 however many times useHarfBuzz() is called. */
-  loads: Schema.mutableKey(Schema.Number),
+  loads: number;
   /** hb.shape calls (cache misses; a run longer than 16,384 UTF-16 units takes one per chunk). */
-  shapes: Schema.mutableKey(Schema.Number),
-  cacheEntries: Schema.mutableKey(Schema.Number),
-  cacheLimit: Schema.mutableKey(Schema.Number),
+  shapes: number;
+  cacheEntries: number;
+  cacheLimit: number;
   /** UTF-16 units of the cached keys (runs of at most 4,096 units are cached). */
-  cacheUnits: Schema.mutableKey(Schema.Number),
+  cacheUnits: number;
   /** Bound on cacheUnits. */
-  cacheUnitLimit: Schema.mutableKey(Schema.Number),
+  cacheUnitLimit: number;
   /** Longest text handed to one hb.shape call since the load, in UTF-16 units (at most 16,384). */
-  largestShapedUnits: Schema.mutableKey(Schema.Number)
-})
-export type HarfBuzzStats = typeof HarfBuzzStats.Type
+  largestShapedUnits: number;
+}
 
 /** Longest text shaped in one hb.shape call: HarfBuzz's buffers (WASM memory) grow to the longest run and never shrink. */
 const MAX_SHAPE_UNITS = 16_384;
@@ -128,7 +123,6 @@ function keyUnits(map: Map<string, number>): number {
 }
 
 const cache = new LruCache(DEFAULT_CACHE_ENTRIES, CACHE_UNIT_LIMIT);
-let loading: Promise<MeasureBackend> | null = null;
 let loaded: MeasureBackend | null = null;
 let loads = 0;
 let shapes = 0;
@@ -173,7 +167,6 @@ function chunkEnd(text: string, start: number, max: number): number {
   return unit >= 0xd800 && unit <= 0xdbff ? limit - 1 : limit;
 }
 
-// TODO(port:S-STRUCT) ShapingFace stays a TypeScript type: it uses HbFont, which stays a TypeScript type.
 interface ShapingFace {
   readonly font: HbFont;
   readonly unitsPerEm: number;
@@ -185,10 +178,8 @@ function ttfPath(face: BundledFace): string {
   return fileURLToPath(new URL(`../fonts/${face.file}.ttf`, import.meta.url));
 }
 
-// TODO(port:A-FN): loadBackend: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function loadBackend(): Promise<MeasureBackend> {
-  const hb: HarfBuzz = await import("harfbuzzjs");
-  const files = await Promise.all(BUNDLED_FACES.map((face) => readFile(ttfPath(face))));
+/** The HarfBuzz backend over the loaded module and the bundled TTFs (in BUNDLED_FACES order). */
+function makeBackend(hb: HarfBuzz, files: readonly Uint8Array[]): MeasureBackend {
   const faces = new Map<FaceId, ShapingFace>();
   BUNDLED_FACES.forEach((face, index) => {
     const bytes = files[index]!;
@@ -255,40 +246,75 @@ async function loadBackend(): Promise<MeasureBackend> {
   };
 }
 
-// TODO(port:A-FN): useHarfBuzz: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
+/** harfbuzzjs (the WASM module) or a bundled TTF could not be loaded. The backend stays as it was. */
+export class HarfBuzzLoadError extends Data.TaggedError("HarfBuzzLoadError")<{
+  readonly message: string;
+  readonly cause: unknown;
+}> {}
+
+const loadFailure = (what: string) => (cause: unknown) =>
+  new HarfBuzzLoadError({ message: `text-measure: cannot load ${what}: ${cause instanceof Error ? cause.message : String(cause)}`, cause });
+
+const loadBackend: Effect.Effect<MeasureBackend, HarfBuzzLoadError> = Effect.gen(function* () {
+  const hb: HarfBuzz = yield* Effect.tryPromise({ try: () => import("harfbuzzjs"), catch: loadFailure("harfbuzzjs") });
+  const files = yield* Effect.tryPromise({
+    try: () => Promise.all(BUNDLED_FACES.map((face) => readFile(ttfPath(face)))),
+    catch: loadFailure("the bundled TTFs"),
+  });
+  return yield* Effect.try({ try: () => makeBackend(hb, files), catch: loadFailure("the HarfBuzz faces") });
+});
+
+/** The load in flight or done, shared by every useHarfBuzz() call. A failed load is dropped, so a later call retries. */
+let loading: Deferred.Deferred<MeasureBackend, HarfBuzzLoadError> | null = null;
+
+const sharedLoad: Effect.Effect<MeasureBackend, HarfBuzzLoadError> = Effect.suspend(() => {
+  if (loading) return Deferred.await(loading);
+  const deferred = Deferred.makeUnsafe<MeasureBackend, HarfBuzzLoadError>();
+  loading = deferred;
+  // Uninterruptible: the load always completes the Deferred that the other calls wait on.
+  const load = loadBackend.pipe(
+    Effect.exit,
+    Effect.tap((exit) =>
+      Effect.sync(() => {
+        if (Exit.isSuccess(exit)) loaded = exit.value;
+        else loading = null;
+      }),
+    ),
+    Effect.flatMap((exit) => Deferred.done(deferred, exit)),
+    Effect.uninterruptible,
+  );
+  return Effect.andThen(load, Deferred.await(deferred));
+});
+
+const useHarfBuzzEffect = Effect.fn("useHarfBuzz")(function* (options: UseHarfBuzzOptions) {
+  const { cacheEntries } = options;
+  if (cacheEntries !== undefined) {
+    if (!Number.isInteger(cacheEntries) || cacheEntries < 2) {
+      return yield* Effect.fail(new InvalidInput(`text-measure: cacheEntries must be an integer >= 2, got ${String(cacheEntries)}`));
+    }
+    cache.resize(cacheEntries);
+  }
+  const request = requestBackend();
+  const backend = yield* sharedLoad.pipe(Effect.tapError(() => Effect.sync(() => request.fail())));
+  // Complete after the caller's synchronous code, as an awaited load always did: a
+  // useTableBackend() made right after useHarfBuzz() wins without a switch to HarfBuzz first.
+  yield* Effect.yieldNow;
+  request.complete(backend);
+  yield* awaitDecision(request);
+});
+
 /**
  * Loads harfbuzzjs and the bundled TTFs, then makes HarfBuzz the active
  * backend. Idempotent: concurrent and repeated calls share one load. The last
  * backend request wins: a useTableBackend() or useBrowserFonts() call made
  * while HarfBuzz loads takes precedence over this one, unless that newer
- * request fails. Resolves once the request is decided. Rejects when the WASM
- * module or a font file cannot be loaded (the backend stays as it is), so a
- * later call can retry.
+ * request fails. Resolves once the request is decided. Rejects with a
+ * HarfBuzzLoadError when the WASM module or a font file cannot be loaded (the
+ * backend stays as it is), so a later call can retry, and with an
+ * InvalidInput (a TypeError) for a bad cacheEntries.
  */
-export async function useHarfBuzz(options: UseHarfBuzzOptions = {}): Promise<void> {
-  if (options.cacheEntries !== undefined) {
-    if (!Number.isInteger(options.cacheEntries) || options.cacheEntries < 2) {
-      throw new TypeError(`text-measure: cacheEntries must be an integer >= 2, got ${String(options.cacheEntries)}`);
-    }
-    cache.resize(options.cacheEntries);
-  }
-  const request = requestBackend();
-  let backend: MeasureBackend;
-  try {
-    loading ??= loadBackend().then(
-      (ready) => (loaded = ready),
-      (error: unknown) => {
-        loading = null;
-        throw error;
-      },
-    );
-    backend = await loading;
-  } catch (error) {
-    request.fail();
-    throw error;
-  }
-  request.complete(backend);
-  await request.decided;
+export function useHarfBuzz(options: UseHarfBuzzOptions = {}): Promise<void> {
+  return Effect.runPromise(useHarfBuzzEffect(options));
 }
 
 /** Diagnostics: load count, shaping-cache occupancy and the longest shaped text. */

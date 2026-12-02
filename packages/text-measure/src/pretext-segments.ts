@@ -18,16 +18,13 @@
  */
 
 import { graphemes } from "./text.ts";
-import { Schema } from "effect"
 
-const Chunk = Schema.Struct({
-  startSegmentIndex: Schema.mutableKey(Schema.Number),
-  endSegmentIndex: Schema.mutableKey(Schema.Number),
-  consumedEndSegmentIndex: Schema.mutableKey(Schema.Number)
-})
-type Chunk = typeof Chunk.Type
+interface Chunk {
+  startSegmentIndex: number;
+  endSegmentIndex: number;
+  consumedEndSegmentIndex: number;
+}
 
-// TODO(port:S-STRUCT) PreparedArrays stays a TypeScript type: it uses the generic type `ArrayLike<number>`.
 interface PreparedArrays {
   segments: string[];
   kinds: string[];

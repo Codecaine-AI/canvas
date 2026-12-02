@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { Data, Effect } from "effect";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -10,6 +11,9 @@ export interface FixtureOptions {
   /** Interpreter: "bun" (default) or "node". */
   runtime?: "bun" | "node";
 }
+
+/** A fixture process failed or printed no JSON; the test that ran it fails with this. */
+class FixtureFailed extends Data.TaggedError("FixtureFailed")<{ readonly message: string }> {}
 
 /**
  * Runs test/fixtures/<name> in a fresh process, so process-wide state (the
@@ -23,15 +27,17 @@ export function runFixture<T = Record<string, unknown>>(name: string, options: F
       : [process.execPath, ...(options.happyDom ? ["--preload", `${FIXTURES}happy-dom.ts`] : []), `${FIXTURES}${name}`];
   const result = Bun.spawnSync({ cmd, cwd: PACKAGE_ROOT, env: { ...process.env, ...options.env }, stdout: "pipe", stderr: "pipe" });
   const stdout = result.stdout.toString().trim();
-  if (result.exitCode !== 0) {
-    throw new Error(`fixture ${name} exited ${result.exitCode}\nstdout: ${stdout}\nstderr: ${result.stderr.toString()}`);
-  }
-  const last = stdout.split("\n").at(-1) ?? "";
-  try {
-    return JSON.parse(last) as T;
-  } catch {
-    throw new Error(`fixture ${name} printed no JSON\nstdout: ${stdout}\nstderr: ${result.stderr.toString()}`);
-  }
+  const output = (what: string) => `fixture ${name} ${what}\nstdout: ${stdout}\nstderr: ${result.stderr.toString()}`;
+  // The test's runner: a failed fixture throws its FixtureFailed into the test.
+  return Effect.runSync(
+    result.exitCode !== 0
+      ? Effect.fail(new FixtureFailed({ message: output(`exited ${result.exitCode}`) }))
+      : Effect.try({
+          // The fixture is this package's own code, so its JSON line is the shape the test names.
+          try: () => JSON.parse(stdout.split("\n").at(-1) ?? "") as T,
+          catch: () => new FixtureFailed({ message: output("printed no JSON") }),
+        }),
+  );
 }
 
 export function hasNode(): boolean {

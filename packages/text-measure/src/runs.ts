@@ -36,9 +36,9 @@ import { applyRunsWidths, type ShapingGroup } from "./pretext-runs.ts";
 import { alignBreakOpportunities } from "./pretext-segments.ts";
 import { countSpacingGraphemes, graphemes } from "./text.ts";
 import type { RunFragment, RunsLine, RunsWrapResult, TextRun, WrapOptions } from "./types.ts";
-import { Schema } from "effect"
+import { rejectInput } from "./errors.ts";
+import { invariant } from "./lib/invariant.ts";
 
-// TODO(port:S-STRUCT) Run stays a TypeScript type: it uses the imported type ResolvedFont.
 interface Run {
   readonly text: string;
   readonly font: ResolvedFont;
@@ -50,24 +50,22 @@ interface Run {
 }
 
 /** The laid-out (whitespace-normalized) text and, for every UTF-16 unit, its run and source range in that run's text. */
-const Laid = Schema.Struct({
-  text: Schema.String,
-  runOf: Schema.mutable(Schema.Array(Schema.Number)),
-  src: Schema.mutable(Schema.Array(Schema.Number)),
-  srcEnd: Schema.mutable(Schema.Array(Schema.Number))
-})
-type Laid = typeof Laid.Type
+interface Laid {
+  readonly text: string;
+  readonly runOf: number[];
+  readonly src: number[];
+  readonly srcEnd: number[];
+}
 
-const Draft = Schema.Struct({
-  run: Schema.mutableKey(Schema.Number),
-  text: Schema.mutableKey(Schema.String),
+interface Draft {
+  run: number;
+  text: string;
   /** Length of `text` before the line's trailing spaces. */
-  visible: Schema.mutableKey(Schema.Number)
-})
-type Draft = typeof Draft.Type
+  visible: number;
+}
 
 function toRun(input: TextRun, index: number): Run {
-  if (input === null || typeof input !== "object") throw new TypeError(`text-measure: runs[${index}] must be a TextRun object`);
+  if (input === null || typeof input !== "object") rejectInput(`text-measure: runs[${index}] must be a TextRun object`);
   const font = resolveFont(input.font);
   const pad = (value: unknown, what: string): number => (value === undefined ? 0 : floorLayoutUnit(assertNumber(value, `runs[${index}].${what}`, { min: 0 })));
   const family = splitFamilies(typeof input.font.family === "string" ? input.font.family : "").join(",");
@@ -174,9 +172,9 @@ const EMPTY: RunsWrapResult = { lines: [], lineCount: 0, height: 0, maxLineWidth
  * a box `opts.maxWidth` wide. See README.md ("Mixed runs") for the semantics.
  */
 export function wrapRuns(runs: readonly TextRun[], opts: WrapOptions): RunsWrapResult {
-  if (!Array.isArray(runs)) throw new TypeError("text-measure: wrapRuns needs an array of TextRun");
+  if (!Array.isArray(runs)) rejectInput("text-measure: wrapRuns needs an array of TextRun");
   const inputs = runs.map(toRun);
-  if (opts === null || typeof opts !== "object") throw new TypeError("text-measure: wrapRuns needs { maxWidth, lineHeight }");
+  if (opts === null || typeof opts !== "object") rejectInput("text-measure: wrapRuns needs { maxWidth, lineHeight }");
   const maxWidth = assertNumber(opts.maxWidth, "maxWidth", { min: 0, allowInfinity: true });
   const lineHeight = assertNumber(opts.lineHeight, "lineHeight", { min: 0 });
   const whiteSpace = whiteSpaceOf(opts.whiteSpace);
@@ -229,9 +227,8 @@ export function wrapRuns(runs: readonly TextRun[], opts: WrapOptions): RunsWrapR
   const prepared = P.prepareWithSegments(text, base.key, nativeSpacing === 0 ? { whiteSpace } : { whiteSpace, letterSpacing: nativeSpacing });
   alignBreakOpportunities(prepared);
   const starts = applyRunsWidths(prepared, { text, groupOf, groups, padAt, preparedKey: base.key, contextualBreaks: text.length <= MAX_EXACT_UNITS });
-  if (!starts) {
-    throw new Error("text-measure: wrapRuns cannot use this @chenglou/pretext build (its prepared text is not the shape 0.0.9 has); widths would be wrong, so nothing is guessed");
-  }
+  // The package pins @chenglou/pretext 0.0.9, whose prepared text has the shape applyRunsWidths reads.
+  invariant(starts, "text-measure: wrapRuns cannot use this @chenglou/pretext build (its prepared text is not the shape 0.0.9 has); widths would be wrong, so nothing is guessed");
   keepZeroWidthSpacesAtLineStart(prepared); // as wrapText does, after the widths
   const { kinds, segments } = prepared as unknown as { kinds: string[]; segments: string[] };
   const n = segments.length;
@@ -293,9 +290,7 @@ export function wrapRuns(runs: readonly TextRun[], opts: WrapOptions): RunsWrapR
       else drafts.push({ run, text: "-", visible: 0 });
     }
     const joined = drafts.map((d) => d.text).join("");
-    if (joined !== line.text) {
-      throw new Error(`text-measure: wrapRuns could not map Pretext's line ${JSON.stringify(line.text)} back to the runs (got ${JSON.stringify(joined)})`);
-    }
+    invariant(joined === line.text, `text-measure: wrapRuns could not map Pretext's line ${JSON.stringify(line.text)} back to the runs (got ${JSON.stringify(joined)})`);
 
     // Spaces at the end of the line hang (pre-wrap) or collapse (normal): they take no width.
     let trailing = joined.length - joined.replace(/ +$/, "").length;

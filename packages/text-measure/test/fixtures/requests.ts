@@ -3,13 +3,16 @@
 //   TM_RACE=table    useHarfBuzz(), then useTableBackend() before the load finishes
 //   TM_RACE=browser  useHarfBuzz(), then useBrowserFonts(), which fails (no DOM in Bun)
 
+import { Config, Effect } from "effect";
+
+const race = Effect.runSync(Config.String("TM_RACE").pipe(Config.withDefault("table")));
 const core = await import("../../src/index.ts");
 const { harfBuzzStats, useHarfBuzz } = await import("../../src/headless.ts");
 let changes = 0;
 core.onBackendChange(() => changes++);
 const state = () => ({ backend: core.activeBackend().name, changes, loaded: harfBuzzStats().loaded });
 
-if (process.env.TM_RACE === "browser") {
+if (race === "browser") {
   const { useBrowserFonts } = await import("../../src/browser.ts");
   const harfBuzz = useHarfBuzz();
   const browser = await useBrowserFonts({ timeoutMs: 500 });

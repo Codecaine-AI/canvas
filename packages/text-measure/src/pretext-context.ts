@@ -28,19 +28,17 @@ import { measureRunPx } from "./backend.ts";
 import { isInvisibleGrapheme, isSimpleCoveredRun, isUncoveredGrapheme } from "./coverage.ts";
 import type { ResolvedFont } from "./font.ts";
 import { countSpacingGraphemes, graphemes } from "./text.ts";
-import { Schema } from "effect"
 
-const PreparedArrays = Schema.Struct({
-  segments: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  kinds: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  widths: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  lineEndFitAdvances: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  lineEndPaintAdvances: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  breakableFitAdvances: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.NullOr(Schema.mutable(Schema.Array(Schema.Number)))))),
-  spacingGraphemeCounts: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  letterSpacing: Schema.mutableKey(Schema.Number)
-})
-type PreparedArrays = typeof PreparedArrays.Type
+interface PreparedArrays {
+  segments: string[];
+  kinds: string[];
+  widths: number[];
+  lineEndFitAdvances: number[];
+  lineEndPaintAdvances: number[];
+  breakableFitAdvances: Array<number[] | null>;
+  spacingGraphemeCounts: number[];
+  letterSpacing: number;
+}
 
 /** Longest segment whose break advances use full prefixes; longer ones use pairs (as Pretext does). */
 const MAX_PREFIX_GRAPHEMES = 96;

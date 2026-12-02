@@ -16,7 +16,6 @@ import { isControl, isDefaultIgnorable } from "./text.ts";
 const MISSING = 0xffff;
 const MARK_RE = /^[\p{Mn}\p{Me}]$/u;
 
-// TODO(port:S-STRUCT) DecodedTable stays a TypeScript type: it uses the type Uint16Array, which has no Schema here.
 interface DecodedTable {
   readonly unitsPerEm: number;
   readonly average: number;

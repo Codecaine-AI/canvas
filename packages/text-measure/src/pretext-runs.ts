@@ -26,9 +26,7 @@ import { isSimpleCoveredRun, isUncoveredGrapheme } from "./coverage.ts";
 import type { ResolvedFont } from "./font.ts";
 import { MAX_CONTEXTUAL_SEGMENT_UNITS, withLastAdvance } from "./pretext-context.ts";
 import { countSpacingGraphemes, graphemes } from "./text.ts";
-import { Schema } from "effect"
 
-// TODO(port:S-STRUCT) ShapingGroup stays a TypeScript type: it uses the imported type ResolvedFont.
 /** Runs Chromium shapes as one: same font and letter-spacing, nothing between them that breaks shaping. */
 export interface ShapingGroup {
   readonly font: ResolvedFont;
@@ -36,7 +34,6 @@ export interface ShapingGroup {
   readonly extraSpacing: number;
 }
 
-// TODO(port:S-STRUCT) RunsShaping stays a TypeScript type: it uses the generic type `ArrayLike<number>`.
 export interface RunsShaping {
   /** The text Pretext prepared, whitespace already normalized. */
   readonly text: string;
@@ -55,29 +52,27 @@ export interface RunsShaping {
   readonly contextualBreaks?: boolean;
 }
 
-const PreparedArrays = Schema.Struct({
-  segments: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  kinds: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
-  widths: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  lineEndFitAdvances: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  lineEndPaintAdvances: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  breakableFitAdvances: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.NullOr(Schema.mutable(Schema.Array(Schema.Number)))))),
-  spacingGraphemeCounts: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
-  letterSpacing: Schema.mutableKey(Schema.Number),
-  discretionaryHyphenWidth: Schema.mutableKey(Schema.Number),
-  tabStopAdvance: Schema.mutableKey(Schema.Number)
-})
-type PreparedArrays = typeof PreparedArrays.Type
+interface PreparedArrays {
+  segments: string[];
+  kinds: string[];
+  widths: number[];
+  lineEndFitAdvances: number[];
+  lineEndPaintAdvances: number[];
+  breakableFitAdvances: Array<number[] | null>;
+  spacingGraphemeCounts: number[];
+  letterSpacing: number;
+  discretionaryHyphenWidth: number;
+  tabStopAdvance: number;
+}
 
 /** A stretch of one segment inside one shaping group, with the shaping context it starts in. */
-const Span = Schema.Struct({
-  group: Schema.Number,
-  start: Schema.Number,
-  end: Schema.Number,
-  context: Schema.mutableKey(Schema.String),
-  contextWidth: Schema.mutableKey(Schema.Number)
-})
-type Span = typeof Span.Type
+interface Span {
+  readonly group: number;
+  readonly start: number;
+  readonly end: number;
+  context: string;
+  contextWidth: number;
+}
 
 /** Emoji Pretext measured at 1em (estimateGraphemePx forPretext) and the width pass re-estimates. */
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;

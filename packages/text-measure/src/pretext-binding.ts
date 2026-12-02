@@ -19,10 +19,10 @@
 
 import * as Pretext from "@chenglou/pretext";
 import { measureRunPx, onBackendSwitchInternal } from "./backend.ts";
+import { failSync, PretextBindError } from "./errors.ts";
 import { parseFontKey } from "./font.ts";
 
 type Measurer = (text: string, font: string) => number;
-// TODO(port:S-STRUCT) Slot stays a TypeScript type: it uses Measurer, which stays a TypeScript type.
 interface Slot {
   measure: Measurer;
 }
@@ -100,7 +100,7 @@ function bind(): void {
   try {
     Object.defineProperty(globalThis, "OffscreenCanvas", { value: ShimOffscreenCanvas, configurable: true, writable: true, enumerable: false });
   } catch (cause) {
-    throw new Error("text-measure: cannot install the measuring shim (globalThis.OffscreenCanvas is not configurable)", { cause });
+    failSync(new PretextBindError({ message: "text-measure: cannot install the measuring shim (globalThis.OffscreenCanvas is not configurable)", cause }));
   }
   try {
     // A font string Pretext has never seen, so it must call measureText.
@@ -110,10 +110,13 @@ function bind(): void {
     else delete g.OffscreenCanvas;
   }
   if (measureCalls === before) {
-    throw new Error(
-      "text-measure: @chenglou/pretext created its measuring context before text-measure could bind it, " +
-        "so Pretext would not measure through the active backend. Import @codecaine-ai/text-measure " +
-        "before any other code calls Pretext in this process.",
+    failSync(
+      new PretextBindError({
+        message:
+          "text-measure: @chenglou/pretext created its measuring context before text-measure could bind it, " +
+          "so Pretext would not measure through the active backend. Import @codecaine-ai/text-measure " +
+          "before any other code calls Pretext in this process.",
+      }),
     );
   }
   bound = true;

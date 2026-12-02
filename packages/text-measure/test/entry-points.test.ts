@@ -43,20 +43,20 @@ describe("entry points", () => {
       "./fonts.css": "./fonts.css",
       "./fonts/*": "./fonts/*",
     });
-    expect(pkg.dependencies).toEqual({ "@chenglou/pretext": "0.0.9", harfbuzzjs: "1.6.2" });
+    expect(pkg.dependencies).toEqual({ "@chenglou/pretext": "0.0.9", effect: "4.1.6", harfbuzzjs: "1.6.2" });
   });
 
   test("core and /browser import neither harfbuzzjs nor node:* (browser bundles import them)", () => {
     for (const entry of ["index.ts", "browser.ts"]) {
       const { external } = graph(`${SRC}${entry}`);
-      expect({ entry, external: [...external].sort() }).toEqual({ entry, external: ["@chenglou/pretext"] });
+      expect({ entry, external: [...external].sort() }).toEqual({ entry, external: ["@chenglou/pretext", "effect"] });
     }
   });
 
   test("/headless loads harfbuzzjs lazily (dynamic import) and reads fonts with node:fs", () => {
     const source = readFileSync(`${SRC}headless.ts`, "utf8");
-    expect(source).toContain('await import("harfbuzzjs")');
+    expect(source).toContain('import("harfbuzzjs")');
     expect(source).not.toMatch(/^import[^;]*from\s+["']harfbuzzjs["']/m);
-    expect(graph(`${SRC}headless.ts`).external).toEqual(new Set(["node:fs/promises", "node:url", "@chenglou/pretext", "harfbuzzjs"]));
+    expect(graph(`${SRC}headless.ts`).external).toEqual(new Set(["node:fs/promises", "node:url", "effect", "@chenglou/pretext", "harfbuzzjs"]));
   });
 });
