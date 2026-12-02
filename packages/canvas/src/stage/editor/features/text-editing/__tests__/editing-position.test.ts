@@ -1,0 +1,463 @@
+/**
+ * Editing-position tests (P2, D14): the in-place editor must sit EXACTLY on
+ * the def's text slot — same rect, same typography — for every kind. The
+ * §1.2 mismatch table from OBJECT-DEF-OVERHAUL.md is the test matrix: every
+ * kind that used to get the full-bbox textarea (✗ rows) now gets a
+ * slot-positioned editor, and the at-rest renderer consumes the SAME resolved
+ * slot, so mid-edit and at-rest text are pixel-identical (caret aside).
+ */
+import { afterEach, describe, expect, it } from "bun:test";
+import { objectDefFor } from "../../../../../objects/object-def";
+import {
+  resolveObjectBorderWidth,
+  textSlotClampLineCount,
+} from "../../../../../objects/object-shell";
+import {
+  BELOW_BAND_GAP_PX,
+  resolveTextSlot,
+  slotLineHeightPx,
+} from "../../../../../objects/text-slots";
+import { FIGJAM_CANVAS_STYLE } from "../../../../../theme/canvas-style";
+import type { InteractiveCanvasObject } from "../../../../../state/schema";
+import { measureWidth } from "../../../../../theme/text-measure";
+import { mountOverlay, unmountOverlays } from "./overlay-host";
+
+/** The figjam caption font these fixtures render in: Inter Bold 15 (the measured band width). */
+const FIGJAM_NAME_FONT = { family: "Inter", size: 15, weight: 700 };
+
+function makeObject(partial: Partial<InteractiveCanvasObject> & Pick<InteractiveCanvasObject, "id" | "type">): InteractiveCanvasObject {
+  return {
+    text: "Hello text",
+    parentId: null,
+    geometry: { x: 100, y: 200, width: 220, height: 140 },
+    ...partial,
+  } as InteractiveCanvasObject;
+}
+
+/** The editor under the figjam style, alone (each call is a fresh host). */
+async function renderEditor(object: InteractiveCanvasObject, zoom = 1, value?: string) {
+  const view = await mountOverlay({ target: object, style: FIGJAM_CANVAS_STYLE, zoom, value });
+  const editor = view.overlay.querySelector<HTMLElement>("[data-canvas-text-editor]");
+  expect(editor).not.toBeNull();
+  return { view, editor: editor! };
+}
+
+function webkitLineClamp(element: HTMLElement): string {
+  return (
+    element.style.getPropertyValue("-webkit-line-clamp") ||
+    (element.style as CSSStyleDeclaration & { webkitLineClamp?: string }).webkitLineClamp ||
+    ""
+  );
+}
+
+function cssPx(value: string): number {
+  expect(value.endsWith("px")).toBe(true);
+  return Number.parseFloat(value);
+}
+
+/** Editor wrapper rect must equal object position + the def's resolved slot rect. */
+async function expectEditorOnSlot(object: InteractiveCanvasObject, zoom = 1) {
+  const def = objectDefFor(object);
+  expect(def?.textSlot).toBeDefined();
+  const resolved = resolveTextSlot(def!.textSlot!, object, zoom, { canvasStyle: FIGJAM_CANVAS_STYLE });
+  const { editor } = await renderEditor(object, zoom);
+  // Compared as numbers: CSS serializes lengths to 6 decimals, and measured
+  // widths centered under a glyph land on 1/128px.
+  expect(cssPx(editor.style.left)).toBeCloseTo(object.geometry.x + resolved.rect.x, 5);
+  expect(cssPx(editor.style.top)).toBeCloseTo(object.geometry.y + resolved.rect.y, 5);
+  expect(cssPx(editor.style.width)).toBeCloseTo(resolved.rect.width, 5);
+  expect(cssPx(editor.style.height)).toBeCloseTo(resolved.rect.height, 5);
+  return { editor, resolved };
+}
+
+/** The at-rest slot/chip must land at the same world rect the editor uses. */
+async function expectAtRestMatchesEditor(object: InteractiveCanvasObject) {
+  const def = objectDefFor(object);
+  const resolved = resolveTextSlot(def!.textSlot!, object, 1, { canvasStyle: FIGJAM_CANVAS_STYLE });
+  const effectiveButtonBorderWidth = resolveObjectBorderWidth(
+    object,
+    def!.colorRole,
+    def!.buttonBorder,
+    undefined,
+    FIGJAM_CANVAS_STYLE,
+  );
+  // A section's at-rest chip draws on the stage (CanvasStage), any other
+  // object's slot inside its ObjectShape.
+  const view = await mountOverlay({
+    target: object,
+    style: FIGJAM_CANVAS_STYLE,
+    atRest: object.type === "section" ? "stage" : "shape",
+  });
+  const slot = view.atRest!.querySelector<HTMLElement>(
+    object.type === "section" ? "[data-canvas-section-title-chip]" : "[data-canvas-text-slot]",
+  );
+  expect(slot).not.toBeNull();
+  const atRestWorldLeft =
+    object.type === "section"
+      ? cssPx(slot!.style.left)
+      : object.geometry.x + effectiveButtonBorderWidth + cssPx(slot!.style.left);
+  const atRestWorldTop =
+    object.type === "section"
+      ? cssPx(slot!.style.top)
+      : object.geometry.y + effectiveButtonBorderWidth + cssPx(slot!.style.top);
+  expect(atRestWorldLeft).toBeCloseTo(object.geometry.x + resolved.rect.x, 6);
+  expect(atRestWorldTop).toBeCloseTo(object.geometry.y + resolved.rect.y, 6);
+  if (object.type !== "section") {
+    expect(slot!.style.width).toBe(`${resolved.rect.width}px`);
+    expect(slot!.style.height).toBe(`${resolved.rect.height}px`);
+  }
+  return { view, slot: slot!, effectiveButtonBorderWidth };
+}
+
+/** Editor control typography must equal the slot typography (D14: no visual jump). */
+async function expectEditorTypography(object: InteractiveCanvasObject) {
+  const def = objectDefFor(object);
+  const { typography } = resolveTextSlot(def!.textSlot!, object, 1, { canvasStyle: FIGJAM_CANVAS_STYLE });
+  const { editor } = await renderEditor(object);
+  const control = def?.textEditing.markdown
+    ? editor.querySelector<HTMLElement>('[role="textbox"][aria-label="Object text"]')
+    : editor.querySelector<HTMLElement>('textarea[aria-label="Object text"]');
+  expect(control).not.toBeNull();
+  if (def?.textEditing.markdown) {
+    expect(editor.querySelector("textarea")).toBeNull();
+  } else {
+    expect(control?.tagName).toBe("TEXTAREA");
+  }
+  expect(control!.style.fontSize).toBe(`${typography.fontSizePx}px`);
+  expect(String(control!.style.fontWeight)).toBe(String(typography.fontWeight));
+  expect(control!.style.textAlign).toBe(typography.textAlign);
+  expect(control!.style.background).toBe("transparent");
+  expect(control!.style.border).toContain("none");
+  expect(control!.style.overflowWrap).toBe("break-word");
+}
+
+afterEach(async () => {
+  await unmountOverlays();
+});
+
+describe("editing position: editor rect === slot rect (per §1.2 kind)", () => {
+  it("effective button border width follows the rendered button policy", async () => {
+    const cases: Array<{
+      label: string;
+      object: InteractiveCanvasObject;
+      expected: number;
+    }> = [
+      {
+        label: "painted soft shape",
+        object: makeObject({ id: "bw-process", type: "process", style: { shape: "rounded-rect" } }),
+        // FIGJAM_CANVAS_STYLE.shapeBorderWidthPx
+        expected: 2,
+      },
+      {
+        label: "painted shape custom stroke width",
+        object: makeObject({
+          id: "bw-custom",
+          type: "process",
+          style: { shape: "rounded-rect", strokeWidth: 8 },
+        }),
+        expected: 8,
+      },
+      {
+        label: "painted bold shape pick (palette rework: every pick paints a border)",
+        object: makeObject({
+          id: "bw-bold",
+          type: "process",
+          color: "red",
+          style: { shape: "rounded-rect" },
+        }),
+        expected: 2,
+      },
+      {
+        label: "suppressed SVG silhouette shape",
+        object: makeObject({ id: "bw-ellipse", type: "ellipse", style: { shape: "ellipse" } }),
+        expected: 0,
+      },
+      {
+        label: "sticky role",
+        object: makeObject({ id: "bw-sticky", type: "sticky", style: { shape: "note" } }),
+        expected: 0,
+      },
+      {
+        label: "section solid frame",
+        object: makeObject({ id: "bw-section", type: "section", style: { shape: "section" } }),
+        // FIGJAM_CANVAS_STYLE.sectionBorderWidthPx
+        expected: 1.5,
+      },
+      {
+        label: "section dashed frame paints outside the button border",
+        object: makeObject({
+          id: "bw-section-dashed",
+          type: "section",
+          style: { shape: "section", strokeStyle: "dashed" },
+        }),
+        expected: 0,
+      },
+    ];
+
+    for (const { label, object, expected } of cases) {
+      const def = objectDefFor(object);
+      expect(def).toBeDefined();
+      expect({
+        label,
+        width: resolveObjectBorderWidth(object, def!.colorRole, def!.buttonBorder, undefined, FIGJAM_CANVAS_STYLE),
+      }).toEqual({ label, width: expected });
+    }
+  });
+
+  it("generic shape (process / rounded-rect): center slot, not the full bbox", async () => {
+    const object = makeObject({ id: "p1", type: "process", style: { shape: "rounded-rect" } });
+    const { resolved } = await expectEditorOnSlot(object);
+    // Center preset = content box (bbox minus the 14/12 trim inset).
+    expect(resolved.rect).toEqual({ x: 14, y: 12, width: 220 - 28, height: 140 - 24 });
+    const { slot, effectiveButtonBorderWidth } = await expectAtRestMatchesEditor(object);
+    expect(effectiveButtonBorderWidth).toBe(2);
+    // The 14/12 slot inset minus the 2px button border (padding-edge origin).
+    expect(slot.style.left).toBe("12px");
+    expect(slot.style.top).toBe("10px");
+    await expectEditorTypography(object);
+  });
+
+  it("silhouette-aware center slots use analytic safe rects", async () => {
+    const cases: Array<{ object: InteractiveCanvasObject; expected: ReturnType<typeof resolveTextSlot>["rect"] }> = [
+      {
+        object: makeObject({
+          id: "ellipse-center",
+          type: "ellipse",
+          geometry: { x: 0, y: 0, width: 160, height: 120 },
+          style: { shape: "ellipse" },
+        }),
+        expected: {
+          x: (160 - 160 * 0.68) / 2,
+          y: (120 - 120 * 0.68) / 2,
+          width: 160 * 0.68,
+          height: 120 * 0.68,
+        },
+      },
+      {
+        object: makeObject({
+          id: "decision-center",
+          type: "decision",
+          geometry: { x: 0, y: 0, width: 160, height: 112 },
+          style: { shape: "diamond" },
+        }),
+        expected: { x: 46, y: 34, width: 68, height: 44 },
+      },
+      {
+        object: makeObject({
+          id: "triangle-up-center",
+          type: "triangle",
+          geometry: { x: 0, y: 0, width: 140, height: 120 },
+          style: { shape: "triangle" },
+        }),
+        expected: { x: 35, y: 120 * 0.52, width: 70, height: 120 * 0.9 - 120 * 0.52 },
+      },
+      {
+        object: makeObject({
+          id: "triangle-down-center",
+          type: "triangle",
+          direction: "down",
+          geometry: { x: 0, y: 0, width: 140, height: 120 },
+          style: { shape: "triangle" },
+        }),
+        expected: { x: 35, y: 12, width: 70, height: 120 * 0.48 - 120 * 0.1 },
+      },
+    ];
+
+    for (const { object, expected } of cases) {
+      const def = objectDefFor(object);
+      expect(def?.textSlot).toBeDefined();
+      expect(resolveTextSlot(def!.textSlot!, object).rect).toEqual(expected);
+    }
+  });
+
+  it("generic shape center slot keeps the rect centered while text grows symmetrically", async () => {
+    const oneLine = makeObject({
+      id: "p-center",
+      type: "process",
+      geometry: { x: 100, y: 200, width: 220, height: 140 },
+      style: { shape: "rounded-rect" },
+    });
+    const threeLines = { ...oneLine, text: "a\nb\nc" };
+    const def = objectDefFor(oneLine);
+    expect(def?.textSlot).toBeDefined();
+    const oneLineResolved = resolveTextSlot(def!.textSlot!, oneLine);
+    const threeLineResolved = resolveTextSlot(def!.textSlot!, threeLines);
+    expect(threeLineResolved.rect).toEqual(oneLineResolved.rect);
+    expect(oneLineResolved.rect.y + oneLineResolved.rect.height / 2).toBe(
+      oneLine.geometry.height / 2,
+    );
+
+    const { editor } = await renderEditor(threeLines);
+    expect(editor.style.justifyContent).toBe("center");
+    const textarea = editor.querySelector("textarea")!;
+    expect(textarea.style.height).not.toBe("100%");
+
+    const { slot } = await expectAtRestMatchesEditor(oneLine);
+    expect(slot.getAttribute("data-canvas-text-slot")).toBe("center");
+    expect(slot.style.justifyContent).toBe("center");
+  });
+
+  it("generic shape center text clamps to the inset box with ellipsis", async () => {
+    const object = makeObject({
+      id: "p-center-clamp",
+      type: "process",
+      text: "a\nb\nc",
+      geometry: { x: 100, y: 200, width: 220, height: 42 },
+      style: { shape: "rounded-rect" },
+    });
+    const { slot } = await expectAtRestMatchesEditor(object);
+    const label = slot.querySelector<HTMLElement>(".interactive-canvas-object-label");
+    expect(label).not.toBeNull();
+    expect(slot.style.height).toBe("18px");
+    expect(slot.style.overflow).toBe("hidden");
+    expect(label!.style.overflow).toBe("hidden");
+    expect(webkitLineClamp(label!)).toBe("1");
+    expect(label!.style.textOverflow).toBe("ellipsis");
+  });
+
+  it("arrow-shape: text rect excludes the head (right-pointing)", async () => {
+    const object = makeObject({
+      id: "a1",
+      type: "arrow-shape",
+      direction: "right",
+      geometry: { x: 50, y: 60, width: 361, height: 100 },
+      style: { shape: "arrow-shape" },
+    });
+    const { resolved } = await expectEditorOnSlot(object);
+    // Body = content width minus the 38% head, anchored at the tail side.
+    expect(resolved.rect.x).toBe(14);
+    expect(resolved.rect.y).toBe(24);
+    expect(resolved.rect.width).toBeCloseTo((361 - 28) * 0.62, 6);
+    expect(resolved.rect.height).toBe(52);
+    await expectAtRestMatchesEditor(object);
+  });
+
+  it("arrow-shape: left-pointing anchors the text rect at the tail (right) side", async () => {
+    const object = makeObject({
+      id: "a2",
+      type: "arrow-shape",
+      direction: "left",
+      geometry: { x: 50, y: 60, width: 361, height: 100 },
+      style: { shape: "arrow-shape" },
+    });
+    const { resolved } = await expectEditorOnSlot(object);
+    expect(resolved.rect.x).toBeCloseTo(14 + (361 - 28) * 0.38, 6);
+    expect(resolved.rect.y).toBe(24);
+    expect(resolved.rect.height).toBe(52);
+    await expectAtRestMatchesEditor(object);
+  });
+
+  it.each([
+    ["human", "pe1", { x: 10, y: 20, width: 120, height: 140 }],
+    ["message", "ch1", { x: 10, y: 20, width: 180, height: 110 }],
+    ["config", "i1", { x: 0, y: 0, width: 120, height: 120 }],
+  ] as const)("%s icon: below-glyph band grows downward from a pinned glyph area", async (icon, id, geometry) => {
+    const object = makeObject({
+      id,
+      type: "icon",
+      icon,
+      geometry: { ...geometry },
+      style: { shape: "icon" },
+    });
+    const { editor, resolved } = await expectEditorOnSlot(object);
+    const expectedWidth = measureWidth("Hello text", FIGJAM_NAME_FONT);
+    expect(resolved.rect).toEqual({
+      x: (geometry.width - expectedWidth) / 2,
+      y: geometry.height + BELOW_BAND_GAP_PX,
+      width: expectedWidth,
+      height: 18,
+    });
+    expect(editor.style.justifyContent).toBe("flex-start");
+    expect(editor.style.overflow).toBe("hidden");
+    const { slot } = await expectAtRestMatchesEditor(object);
+    expect(slot.style.justifyContent).toBe("flex-start");
+    expect(slot.style.overflow).toBe("visible");
+    const label = slot.querySelector<HTMLElement>(".interactive-canvas-object-label");
+    expect(label).not.toBeNull();
+    expect(label!.style.overflowWrap).toBe("break-word");
+    expect(label!.style.overflow).toBe("visible");
+    expect(webkitLineClamp(label!)).toBe("");
+  });
+
+  it("human icon: below-glyph editor draft grows downward and recenters to draft width", async () => {
+    const object = makeObject({
+      id: "pe-draft",
+      type: "icon",
+      icon: "human",
+      geometry: { x: 10, y: 20, width: 120, height: 140 },
+      style: { shape: "icon" },
+    });
+    const { slot } = await expectAtRestMatchesEditor(object);
+    const { editor } = await renderEditor(object, 1, "a\nb\nc");
+    expect(editor.style.top).toBe(`${object.geometry.y + object.geometry.height + BELOW_BAND_GAP_PX}px`);
+    expect(editor.style.left).not.toBe(`${object.geometry.x + Number.parseFloat(slot.style.left)}px`);
+    expect(editor.style.height).toBe("54px");
+    expect(editor.style.justifyContent).toBe("flex-start");
+    expect(editor.style.overflow).toBe("hidden");
+  });
+
+  it("sticky: inset body area (not the full bbox), top-anchored, live markdown editor preserves source", async () => {
+    const object = makeObject({
+      id: "s1",
+      type: "sticky",
+      text: "# Heading\n- bullet",
+      geometry: { x: 80, y: 100, width: 240, height: 220 },
+      style: { shape: "note" },
+    });
+    const { editor, resolved } = await expectEditorOnSlot(object);
+    expect(resolved.rect).toEqual({ x: 21, y: 28, width: 240 - 42, height: 220 - 28 - 21 });
+    expect(editor.style.justifyContent).toBe("flex-start");
+    const markdownEditor = editor.querySelector<HTMLElement>('[role="textbox"][aria-label="Object text"]');
+    expect(markdownEditor).not.toBeNull();
+    expect(markdownEditor!.getAttribute("aria-multiline")).toBe("true");
+    expect(editor.querySelector("textarea")).toBeNull();
+    // The editor decorates markdown live, but the serialized draft remains the
+    // exact raw source string that use-text-editing owns.
+    expect(markdownEditor!.getAttribute("data-sticky-markdown-source")).toBe("# Heading\n- bullet");
+    const { slot } = await expectAtRestMatchesEditor(object);
+    expect(slot.style.overflow).toBe("hidden");
+    const label = slot.querySelector<HTMLElement>(".interactive-canvas-object-label");
+    const lineHeightPx = slotLineHeightPx(resolved.typography);
+    const clampLines = textSlotClampLineCount(resolved.rect.height, lineHeightPx);
+    expect(label?.style.maxHeight).toBe(`${clampLines * lineHeightPx}px`);
+    expect(webkitLineClamp(label!)).toBe(String(clampLines));
+    expect(label?.style.getPropertyValue("-webkit-box-orient")).toBe("vertical");
+    expect(label?.style.textOverflow).toBe("ellipsis");
+    await expectEditorTypography(object);
+  });
+
+  it("section: chip-exact input at the title-chip slot", async () => {
+    const object = makeObject({
+      id: "se1",
+      type: "section",
+      text: "My Section",
+      color: "gray",
+      geometry: { x: 40, y: 40, width: 480, height: 360 },
+      style: { shape: "section" },
+    });
+    const { editor, resolved } = await expectEditorOnSlot(object);
+    expect(resolved.rect.x).toBe(3);
+    expect(resolved.rect.y).toBe(3);
+    expect(resolved.rect.height).toBe(27);
+    expect(editor.getAttribute("data-canvas-section-title-editor")).toBe("se1");
+    const { slot, effectiveButtonBorderWidth } = await expectAtRestMatchesEditor(object);
+    expect(effectiveButtonBorderWidth).toBe(1.5);
+    expect(slot.style.left).toBe("43px");
+    expect(slot.style.top).toBe("43px");
+  });
+
+  it("section: chip editor counter-scales when zoomed out, like the chip", async () => {
+    const object = makeObject({
+      id: "se2",
+      type: "section",
+      text: "My Section",
+      color: "gray",
+      geometry: { x: 40, y: 40, width: 480, height: 360 },
+      style: { shape: "section" },
+    });
+    const { editor, resolved } = await expectEditorOnSlot(object, 0.25);
+    expect(resolved.scale).toBeGreaterThan(1);
+    expect(editor.style.transform).toBe(`scale(${resolved.scale})`);
+  });
+
+});

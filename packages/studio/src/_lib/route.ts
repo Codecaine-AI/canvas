@@ -1,15 +1,18 @@
+import { Schema } from "effect";
 import { normalizeProjectServerOrigin } from "@/shared/docs-server";
 
-export type Route =
-  | { name: "list" }
-  | { name: "gallery" }
+export const Route = Schema.Union([
+  Schema.Struct({ name: Schema.Literal("list") }),
+  Schema.Struct({ name: Schema.Literal("gallery") }),
   /** The eval-suite run gallery (dev-pages flag only). */
-  | { name: "evals" }
-  | { name: "canvas"; id: string }
+  Schema.Struct({ name: Schema.Literal("evals") }),
+  Schema.Struct({ name: Schema.Literal("canvas"), id: Schema.String }),
   /** A linked docs project's board, addressed by docs-root-relative src. */
-  | { name: "project"; src: string; server?: string }
-  | { name: "view"; id: string; view?: string }
-  | { name: "embed"; id: string; view?: string };
+  Schema.Struct({ name: Schema.Literal("project"), src: Schema.String, server: Schema.optional(Schema.String) }),
+  Schema.Struct({ name: Schema.Literal("view"), id: Schema.String, view: Schema.optional(Schema.String) }),
+  Schema.Struct({ name: Schema.Literal("embed"), id: Schema.String, view: Schema.optional(Schema.String) }),
+]);
+export type Route = typeof Route.Type;
 
 export function parseRoute(pathname: string, search = ""): Route {
   if (pathname === "/gallery" || pathname === "/gallery/") {
@@ -21,7 +24,7 @@ export function parseRoute(pathname: string, search = ""): Route {
   const match = pathname.match(/^\/(canvas|view|embed)\/([^/]+)\/?$/);
   if (match) {
     const name = match[1] as "canvas" | "view" | "embed";
-    const id = decodeURIComponent(match[2]);
+    const id = decodeURIComponent(match[2] ?? "");
     if (name === "canvas") return { name, id };
     const requestedView = new URLSearchParams(search).get("view")?.trim();
     return { name, id, view: requestedView || undefined };

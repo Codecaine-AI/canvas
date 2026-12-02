@@ -8,18 +8,18 @@ export type EvalRunSummary = {
   mean_score: number | null;
 };
 
-export type EvalStage = {
+type EvalStage = {
   name: string;
   png: boolean;
 };
 
-export type EvalJudge = {
+type EvalJudge = {
   axis: string;
   score: number | null;
   flags: string[];
 };
 
-export type EvalScenarioManifest = {
+type EvalScenarioManifest = {
   scenario: string;
   stages: EvalStage[];
   judges: EvalJudge[];
@@ -33,7 +33,7 @@ export type ScorecardScenario = {
   flags?: string[];
 };
 
-export type Scorecard = {
+type Scorecard = {
   status?: string;
   fingerprint?: Record<string, string>;
   sessions?: Record<string, number>;
@@ -42,12 +42,12 @@ export type Scorecard = {
   means?: { scores?: Record<string, number | null>; flags?: string[] };
 };
 
-export type RunProgressScenario = {
+type RunProgressScenario = {
   status?: string;
   stages_done?: string[];
 };
 
-export type RunProgress = {
+type RunProgress = {
   status?: string;
   started_at?: string | null;
   finished_at?: string | null;

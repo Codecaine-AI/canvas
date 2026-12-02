@@ -41,13 +41,7 @@ export type { ExportPngOptions, ExportSvgOptions } from "./render/download";
 export * from "./interaction/clipboard";
 export * from "./theme/tokens";
 export * from "./theme/canvas-style";
-export {
-  CanvasStyleProvider,
-  useCanvasStyle,
-  useResolvedCanvasStyle,
-  canvasStyleCssVariables,
-} from "./theme/canvas-style-context";
-export type { CanvasStyleProviderProps } from "./theme/canvas-style-context";
+export { canvasStyleCssVariables } from "./theme/canvas-style-context";
 export * from "./state/geometry";
 export * from "./interaction/interaction";
 export {
@@ -83,8 +77,10 @@ export type {
 } from "./connectors/types";
 export * from "./connectors/routing";
 export * from "./stage/editor/features/snapping/snapping";
-export * from "./stage/editor/InteractiveCanvasEditor";
-export * from "./stage/viewer/InteractiveCanvasViewer";
+export * from "./stage/editor/CanvasEditor";
+export * from "./stage/viewer/CanvasViewer";
+// The React mount entry for React hosts (docs-workbench): InteractiveCanvasViewer and CanvasMount.
+export * from "./react";
 export * from "./state/schema";
 export { OBJECT_TYPE_DEFAULTS, objectTypeDefaults } from "./state/schema/object-defaults";
 export { objectDefForType } from "./objects/object-def";
@@ -98,7 +94,8 @@ export {
   textPlacementName,
 } from "./objects/text-slots";
 export type { TextPlacement } from "./objects/text-slots";
-export * from "./navigation/use-canvas-viewport";
+export * from "./navigation/canvas-viewport";
+export { TextMeasureBackend } from "./stage/text-measure-backend";
 export * from "./stage/viewport";
 export { renderDocumentToSvg } from "./render/static-svg";
 export {

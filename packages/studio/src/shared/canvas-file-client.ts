@@ -15,6 +15,8 @@ import type {
   CanvasStyleOverrides,
   CanvasStyleSettings,
 } from "@codecaine-ai/canvas/style";
+import { Data, Effect } from "effect";
+import { readJson, readJsonOr, request, statusError, StudioHttpError } from "./http";
 
 export type LoadedCanvas = {
   canvas: InteractiveCanvasDocument;
@@ -23,60 +25,54 @@ export type LoadedCanvas = {
 };
 
 /** 412 — the file changed on disk since the client's last load or save. */
-export class CanvasSaveConflictError extends Error {
-  currentHash: string | null;
-
-  constructor(currentHash: string | null) {
-    super("Canvas changed on disk since it was loaded.");
-    this.name = "CanvasSaveConflictError";
-    this.currentHash = currentHash;
-  }
-}
+export class CanvasSaveConflictError extends Data.TaggedError("CanvasSaveConflictError")<{
+  readonly currentHash: string | null;
+}> {}
 
 function canvasUrl(id: string): string {
   return `/api/canvases/${encodeURIComponent(id)}`;
 }
 
-/** Resolves null on 404. */
-export async function fetchCanvas(id: string): Promise<LoadedCanvas | null> {
-  const response = await fetch(canvasUrl(id), { cache: "no-store" });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  const payload = (await response.json()) as {
-    canvas: InteractiveCanvasDocument;
-    contentHash?: string;
-  };
-  return { canvas: payload.canvas, contentHash: payload.contentHash ?? null };
-}
+/** Succeeds with null on 404. */
+export const fetchCanvas = (id: string): Effect.Effect<LoadedCanvas | null, StudioHttpError> =>
+  Effect.gen(function* () {
+    const response = yield* request(canvasUrl(id), { cache: "no-store" });
+    if (response.status === 404) return null;
+    if (!response.ok) return yield* Effect.fail(statusError(response));
+    const payload = yield* readJson<{ canvas: InteractiveCanvasDocument; contentHash?: string }>(response);
+    return { canvas: payload.canvas, contentHash: payload.contentHash ?? null };
+  });
 
 /**
  * PUT the document. With `baseHash` the server only writes if the file is
  * still that revision; `force` drops the check (the "Keep mine" path).
- * Resolves the new content hash.
+ * Succeeds with the new content hash.
  */
-export async function putCanvas(
+export const putCanvas = (
   id: string,
   document: InteractiveCanvasDocument,
-  options: { baseHash?: string | null; force?: boolean; keepalive?: boolean } = {},
-): Promise<string | null> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (options.baseHash && !options.force) headers["if-match"] = `"${options.baseHash}"`;
-  const response = await fetch(canvasUrl(id), {
-    method: "PUT",
-    headers,
-    body: JSON.stringify({ canvas: document }),
-    keepalive: options.keepalive,
+  options: { baseHash?: string | null | undefined; force?: boolean | undefined; keepalive?: boolean | undefined } = {},
+): Effect.Effect<string | null, CanvasSaveConflictError | StudioHttpError> =>
+  Effect.gen(function* () {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (options.baseHash && !options.force) headers["if-match"] = `"${options.baseHash}"`;
+    const init: RequestInit = { method: "PUT", headers, body: JSON.stringify({ canvas: document }) };
+    if (options.keepalive !== undefined) init.keepalive = options.keepalive;
+    const response = yield* request(canvasUrl(id), init);
+    if (response.status === 412) {
+      const payload = yield* readJsonOr<{ currentHash?: string | null }>(response, {});
+      return yield* Effect.fail(new CanvasSaveConflictError({ currentHash: payload.currentHash ?? null }));
+    }
+    if (!response.ok) {
+      return yield* Effect.fail(
+        response.status === 409
+          ? new StudioHttpError({ message: "409 Conflict", status: 409 })
+          : statusError(response),
+      );
+    }
+    const payload = yield* readJsonOr<{ contentHash?: string }>(response, {});
+    return payload.contentHash ?? null;
   });
-  if (response.status === 412) {
-    const payload = (await response.json().catch(() => ({}))) as { currentHash?: string | null };
-    throw new CanvasSaveConflictError(payload.currentHash ?? null);
-  }
-  if (!response.ok) {
-    throw new Error(response.status === 409 ? "409 Conflict" : `${response.status} ${response.statusText}`);
-  }
-  const payload = (await response.json().catch(() => ({}))) as { contentHash?: string };
-  return payload.contentHash ?? null;
-}
 
 /**
  * Workspace-wide canvas style settings (server/canvas-file-api.ts):
@@ -98,36 +94,38 @@ export type CanvasStyleState = {
 };
 
 /** The settings file changed since the save's `baseHash`; `current` is what it holds now. */
-export class CanvasStyleConflictError extends Error {
-  constructor(readonly current: CanvasStyleState) {
-    super("canvas-style.json changed since it was loaded");
-  }
-}
+export class CanvasStyleConflictError extends Data.TaggedError("CanvasStyleConflictError")<{
+  readonly current: CanvasStyleState;
+}> {}
 
 const CANVAS_STYLE_URL = "/api/canvas-style";
 
-export async function fetchCanvasStyle(): Promise<CanvasStyleState> {
-  const response = await fetch(CANVAS_STYLE_URL, { cache: "no-store" });
-  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  return (await response.json()) as CanvasStyleState;
-}
+export const fetchCanvasStyle: Effect.Effect<CanvasStyleState, StudioHttpError> = Effect.gen(function* () {
+  const response = yield* request(CANVAS_STYLE_URL, { cache: "no-store" });
+  if (!response.ok) return yield* Effect.fail(statusError(response));
+  return yield* readJson<CanvasStyleState>(response);
+});
 
 /**
  * PUT the whole settings document, built on the file revision `baseHash`;
- * resolves the server's normalized copy, or rejects with
+ * succeeds with the server's normalized copy, or fails with
  * CanvasStyleConflictError when the file has changed since.
  */
-export async function putCanvasStyle(
+export const putCanvasStyle = (
   settings: CanvasStyleSettings,
-  options: { baseHash: string | null; keepalive?: boolean },
-): Promise<CanvasStyleState> {
-  const response = await fetch(CANVAS_STYLE_URL, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ settings, baseHash: options.baseHash }),
-    keepalive: options.keepalive,
+  options: { baseHash: string | null; keepalive?: boolean | undefined },
+): Effect.Effect<CanvasStyleState, CanvasStyleConflictError | StudioHttpError> =>
+  Effect.gen(function* () {
+    const init: RequestInit = {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ settings, baseHash: options.baseHash }),
+    };
+    if (options.keepalive !== undefined) init.keepalive = options.keepalive;
+    const response = yield* request(CANVAS_STYLE_URL, init);
+    if (response.status === 409) {
+      return yield* Effect.fail(new CanvasStyleConflictError({ current: yield* readJson<CanvasStyleState>(response) }));
+    }
+    if (!response.ok) return yield* Effect.fail(statusError(response));
+    return yield* readJson<CanvasStyleState>(response);
   });
-  if (response.status === 409) throw new CanvasStyleConflictError((await response.json()) as CanvasStyleState);
-  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  return (await response.json()) as CanvasStyleState;
-}

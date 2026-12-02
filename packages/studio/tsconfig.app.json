@@ -1,27 +1,16 @@
 {
-  // The Studio React app (UI batch 4.2). tsconfig.json holds the Node side.
+  // The Studio web app (Effect UI, UI batch 4.2). tsconfig.json holds the Node side.
+  "extends": "../../preset/tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2017",
-    "lib": ["dom", "dom.iterable", "esnext"],
-    "allowJs": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "esModuleInterop": true,
-    "module": "esnext",
-    "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
+    // The canvas package's React mount entry (src/react/*.tsx) is in the program through its index.
     "jsx": "react-jsx",
-    "types": ["vite/client", "node"],
+    "types": ["vite/client", "node", "bun"],
     "paths": {
       "@/*": ["./src/*"]
     }
   },
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.tsx"
-  ],
+  "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "dist-electron"]
 }

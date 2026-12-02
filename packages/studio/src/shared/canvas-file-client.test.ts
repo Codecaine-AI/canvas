@@ -2,8 +2,9 @@
 
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { InteractiveCanvasDocument } from "@codecaine-ai/canvas";
+import { Effect } from "effect";
 
-import { CanvasSaveConflictError, putCanvas } from "./canvas-file-client";
+import { putCanvas } from "./canvas-file-client";
 
 const originalFetch = globalThis.fetch;
 const document = { id: "board-a" } as InteractiveCanvasDocument;
@@ -27,20 +28,20 @@ afterEach(() => {
 describe("putCanvas", () => {
   it("sends If-Match and resolves the new hash", async () => {
     const fetchMock = mockFetch(200, { id: "board-a", contentHash: "new" });
-    await expect(putCanvas("board-a", document, { baseHash: "old" })).resolves.toBe("new");
+    await expect(Effect.runPromise(putCanvas("board-a", document, { baseHash: "old" }))).resolves.toBe("new");
     expect(sentHeaders(fetchMock)["if-match"]).toBe('"old"');
   });
 
   it("maps 412 to CanvasSaveConflictError with the current hash", async () => {
     mockFetch(412, { error: "changed", currentHash: "disk" });
-    const error = await putCanvas("board-a", document, { baseHash: "old" }).catch((e) => e);
-    expect(error).toBeInstanceOf(CanvasSaveConflictError);
-    expect((error as CanvasSaveConflictError).currentHash).toBe("disk");
+    const error = await Effect.runPromise(Effect.flip(putCanvas("board-a", document, { baseHash: "old" })));
+    expect(error._tag).toBe("CanvasSaveConflictError");
+    expect(error._tag === "CanvasSaveConflictError" ? error.currentHash : undefined).toBe("disk");
   });
 
   it("force drops the If-Match header", async () => {
     const fetchMock = mockFetch(200, { id: "board-a", contentHash: "new" });
-    await putCanvas("board-a", document, { baseHash: "old", force: true });
+    await Effect.runPromise(putCanvas("board-a", document, { baseHash: "old", force: true }));
     expect(sentHeaders(fetchMock)["if-match"]).toBeUndefined();
   });
 });

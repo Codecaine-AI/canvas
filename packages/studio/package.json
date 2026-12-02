@@ -16,21 +16,13 @@
     "@codecaine-ai/canvas": "workspace:*",
     "@codecaine-ai/design-system": "workspace:*",
     "@codecaine-ai/text-measure": "workspace:*",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "effect": "4.1.6",
-    "radix-ui": "^1.4.3",
-    "react": "^19",
-    "react-dom": "^19",
-    "tailwind-merge": "^3.4.0"
+    "@effect/ui": "file:../../.mirror/effect-ui-0.0.0-9a74c82.tgz",
+    "effect": "4.1.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/bun": "latest",
     "@types/node": "^24",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "@vitejs/plugin-react": "^5.1.2",
     "electron": "^43.1.0",
     "esbuild": "^0.28.1",
     "tailwindcss": "^4",

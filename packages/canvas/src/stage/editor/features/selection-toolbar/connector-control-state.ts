@@ -1,5 +1,3 @@
-"use client";
-
 import type { SelectionToolbarActionId, ToolbarControlState } from "./SelectionToolbar";
 import type {
   CanvasArrowDirection,

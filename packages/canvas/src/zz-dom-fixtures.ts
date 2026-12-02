@@ -4,6 +4,12 @@
  * fixture canvases + 4 synthetic docs), renders it through CanvasStage under
  * three prop profiles, and structurally compares captures.
  *
+ * The stage is the Effect UI one, drawn by the stage test harness and written
+ * by the server renderer (stage/__tests__/canvas-stage-test-utils.ts
+ * renderStageHtml). The baselines were captured from the React stage with
+ * react-dom/server, before the flip to Effect UI, and are not recaptured: a
+ * fresh capture that matches them proves the flip kept the stage's DOM.
+ *
  * Everything here is deterministic: no Date.now, no randomness, fixture
  * files are loaded in sorted order.
  */
@@ -11,11 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createElement } from "react";
-import type { PointerEvent as ReactPointerEvent, MouseEvent as ReactMouseEvent } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { InteractionFeedbackScreen } from "./stage/editor/pipeline/InteractionFeedback";
-import { CanvasStage, type CanvasStageProps } from "./stage/CanvasStage";
+import { renderStageHtml, type StageTestArgs } from "./stage/__tests__/canvas-stage-test-utils";
 import { canvasThemePreset, FIGJAM_CANVAS_STYLE, type CanvasStyle, type CanvasThemeId } from "./theme/canvas-style";
 import { defaultGeometryFor, shapeForType } from "./state/schema/object-defaults";
 import {
@@ -98,7 +100,7 @@ export function loadFixtureDocuments(canvasesDir?: string): {
   entries: CorpusEntry[];
   failures: FixtureLoadFailure[];
 } {
-  const dir = canvasesDir ?? process.env.ZZ_CANVASES_DIR ?? defaultCanvasesDir();
+  const dir = canvasesDir ?? defaultCanvasesDir();
   const entries: CorpusEntry[] = [];
   const failures: FixtureLoadFailure[] = [];
   const files = readdirSync(dir)
@@ -548,12 +550,25 @@ export type ProfileName = (typeof PROFILE_NAMES)[number];
 /** { [docName]: { [profile]: html } } */
 export type Capture = Record<string, Record<string, string>>;
 
-function stageProps(document: InteractiveCanvasDocument, profile: ProfileName): CanvasStageProps {
+/**
+ * The arrow marker scope's instance id in the baselines: React's `useId()`
+ * gave the first stage of a static render `_R_0_`. Pinned here, so the marker
+ * ids of a fresh capture are the baseline's.
+ */
+const BASELINE_INSTANCE_ID = "_R_0_";
+
+function stageArgs(document: InteractiveCanvasDocument, profile: ProfileName): StageTestArgs {
   if (profile === "viewer") {
-    return { document, viewport: { x: 0, y: 0, zoom: 1 } };
+    return { document, viewport: { x: 0, y: 0, zoom: 1 }, feedback: "none", instanceId: BASELINE_INSTANCE_ID };
   }
   if (profile === "compact") {
-    return { document, viewport: { x: 0, y: 0, zoom: 2 }, compact: true };
+    return {
+      document,
+      viewport: { x: 0, y: 0, zoom: 2 },
+      compact: true,
+      feedback: "none",
+      instanceId: BASELINE_INSTANCE_ID,
+    };
   }
   // editor
   const ids = document.objects.map((object) => object.id);
@@ -568,44 +583,37 @@ function stageProps(document: InteractiveCanvasDocument, profile: ProfileName): 
     changedObjectIds,
     selectedConnectionId: document.connections[0]?.id ?? null,
     editingTextObjectId: ids[2] ?? null,
-    dropTargetId: interactionOverlay.dropTargetId,
+    // The stage's drop target, and the screen feedback's: the React profile
+    // passed `dropTargetId` to the stage and the same overlay to
+    // InteractionFeedbackScreen.
+    interactionOverlay,
     activeTool: "select",
-    overlay: createElement(InteractionFeedbackScreen, {
-      document,
-      viewport,
-      selectedObjectIds,
-      interactionOverlay,
-      activeTool: "select",
-      interactionEnabled: true,
-    }),
-    onObjectSelect: (_objectId: string) => {},
-    onStagePointerEvent: (_event: ReactPointerEvent<HTMLElement>) => {},
-    onObjectContextMenu: (
-      _event: ReactMouseEvent<HTMLElement>,
-      _object: InteractiveCanvasObject,
-    ) => {},
-    onConnectionDoubleClick: (_connectionId: string) => {},
+    // The React profile wired select and pointer handlers, which stamped
+    // `data-editable` on every object and enabled the screen feedback.
+    editable: true,
+    interactionEnabled: true,
+    feedback: "screen",
+    instanceId: BASELINE_INSTANCE_ID,
   };
 }
 
+/** The stage's markup for one document under one profile (the server renderer's string). */
 export function renderProfileHtml(
   document: InteractiveCanvasDocument,
   profile: ProfileName,
   canvasStyle?: CanvasStyle,
-): string {
-  const props = stageProps(document, profile);
-  return renderToStaticMarkup(
-    createElement(CanvasStage, canvasStyle ? { ...props, canvasStyle } : props),
-  );
+): Promise<string> {
+  const args = stageArgs(document, profile);
+  return renderStageHtml(canvasStyle ? { ...args, canvasStyle } : args);
 }
 
-export function captureCorpus(corpus: Corpus): Capture {
+export async function captureCorpus(corpus: Corpus): Promise<Capture> {
   const capture: Capture = {};
   for (const entry of corpus.entries) {
     const perProfile: Record<string, string> = {};
     for (const profile of PROFILE_NAMES) {
       // Explicit figjam: the figjam gate pins figjam, not whatever theme is the default.
-      perProfile[profile] = renderProfileHtml(entry.document, profile, FIGJAM_CANVAS_STYLE);
+      perProfile[profile] = await renderProfileHtml(entry.document, profile, FIGJAM_CANVAS_STYLE);
     }
     capture[entry.name] = perProfile;
   }
@@ -646,7 +654,7 @@ export function buildThemedCorpus(canvasesDir?: string): Corpus {
   };
 }
 
-export function captureThemedCorpus(corpus: Corpus): Capture {
+export async function captureThemedCorpus(corpus: Corpus): Promise<Capture> {
   const capture: Capture = {};
   for (const entry of corpus.entries) {
     const perProfile: Record<string, string> = {};
@@ -656,7 +664,7 @@ export function captureThemedCorpus(corpus: Corpus): Capture {
     for (const theme of themes) {
       const canvasStyle = canvasThemePreset(theme);
       for (const profile of profiles) {
-        perProfile[`${profile}@${theme}`] = renderProfileHtml(entry.document, profile, canvasStyle);
+        perProfile[`${profile}@${theme}`] = await renderProfileHtml(entry.document, profile, canvasStyle);
       }
     }
     capture[entry.name] = perProfile;
@@ -809,8 +817,25 @@ function compareCss(cssA: string, cssB: string, context: string, result: Compare
   }
 }
 
-export function compareHtml(a: string, b: string, context: string): CompareResult {
+/**
+ * The one serialization difference between the two renderers that wrote the
+ * captures, taken out before a comparison. React's static markup (the
+ * baselines) writes an attribute whose value is the empty string as
+ * `name=""`; the Effect UI server renderer (a fresh capture) writes the same
+ * attribute as a bare `name`. HTML parses both to one attribute with the
+ * empty value (`data-canvas-icon-shape-body`), so the DOM is the same.
+ * Nothing else is normalized: attribute order, style declarations and their
+ * order, text and entities compare byte for byte.
+ */
+export function normalizeEmptyAttributes(html: string): string {
+  return html.replace(/ ([A-Za-z_:][-\w:.]*)=""/g, " $1");
+}
+
+export function compareHtml(rawA: string, rawB: string, context: string): CompareResult {
   const result: CompareResult = { equal: true, failures: [], warnings: [] };
+  const a = normalizeEmptyAttributes(rawA);
+  const b = normalizeEmptyAttributes(rawB);
+  if (a === b) return result;
   const partsA = splitOnStyle(a, `${context} [A]`, result.failures);
   const partsB = splitOnStyle(b, `${context} [B]`, result.failures);
   if (partsA && partsB) {
@@ -845,7 +870,7 @@ export function compareCaptures(a: Capture, b: Capture): CompareResult {
       const sub = compareHtml(htmlA, htmlB, `${docName}/${profile}`);
       result.failures.push(...sub.failures);
       result.warnings.push(...sub.warnings);
-      if (sub.equal && sub.warnings.length === 0) {
+      if (sub.equal && sub.warnings.length === 0 && normalizeEmptyAttributes(htmlA) !== normalizeEmptyAttributes(htmlB)) {
         // Not byte-identical yet structurally clean — only possible via
         // comment/whitespace changes inside the style block; surface it.
         result.warnings.push(

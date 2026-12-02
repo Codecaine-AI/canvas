@@ -49,10 +49,11 @@ the manifest are pruned on each run.
 ## Outputs
 
 The generator owns `packages/canvas/src/ui/icons/nucleo/` — it rewrites every
-`.tsx`/`.ts` it emits there and manages the vendored `svg/` subdir. It writes:
+`.ts` it emits there (removing any stale `.tsx`) and manages the vendored `svg/` subdir. It writes:
 
-- `packages/canvas/src/ui/icons/nucleo/<kebab>-icon.tsx` — one React trim
-  component per icon (e.g. `alert-triangle-icon.tsx` for `AlertTriangleIcon`).
+- `packages/canvas/src/ui/icons/nucleo/<kebab>-icon.ts` — one Effect UI trim
+  icon view function per icon (e.g. `alert-triangle-icon.ts` for
+  `AlertTriangleIcon(h, props?)`, which returns the `h.svg` builder).
 - `packages/canvas/src/ui/icons/nucleo/index.ts` — a barrel re-exporting every
   component and the shared `IconProps` type.
 - `packages/canvas/src/objects/shapes/icon/icon-glyph-data.generated.ts` — a

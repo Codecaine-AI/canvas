@@ -1,17 +1,12 @@
-import type { AnchorHTMLAttributes, ElementType, ReactNode } from 'react';
-
-/** Props every nav link receives. A router adapter maps `href` to its own prop. */
-export type ShellLinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & { href: string };
-
-/** Renders nav links: `'a'` by default, or a router link adapter. */
-export type ShellLinkComponent = ElementType<ShellLinkProps>;
+/** The icons a top-level nav row can carry. */
+export type NavIconName = "workflow" | "shapes" | "check";
 
 export type NavItemConfig = {
   id: string;
   label: string;
   href: string;
   /** Required in practice for top-level items: the collapsed rail shows only icons. */
-  icon?: ReactNode;
+  icon?: NavIconName;
   /** The exact current page: `aria-current="page"`. Set by `resolveNav`. */
   current?: boolean;
   /** Holds the current page below it: `data-active="true"`. Set by `resolveNav`. */

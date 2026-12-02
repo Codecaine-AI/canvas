@@ -4,15 +4,22 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
-  "trustedDependencies": ["electron", "esbuild"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "trustedDependencies": [
+    "electron",
+    "esbuild"
+  ],
   "scripts": {
+    "mirror": "gh release download effect-ui-9a74c82 -R Codecaine-AI/stack-port -D .mirror --skip-existing -p \"effect-ui-0.0.0-*\" && shasum -a 256 -c mirror.sha256",
     "docs": "bun tools/docs-framework/packages/docs-cli/src/index.ts",
     "test": "bun test packages/canvas/src",
     "typecheck": "bun run typecheck:text-measure && bun run typecheck:canvas && bun run typecheck:studio && bun run typecheck:canvas-mcp",
     "typecheck:text-measure": "bunx --bun tsc -p packages/text-measure/tsconfig.json --noEmit",
-    "typecheck:canvas": "bunx --bun tsc -p packages/canvas/tsconfig.json --noEmit",
-    "typecheck:studio": "bunx --bun tsc -p packages/studio/tsconfig.json --noEmit && bunx --bun tsc -p packages/studio/tsconfig.app.json --noEmit",
+    "typecheck:canvas": "cd packages/canvas && bunx --bun tsc -p tsconfig.json --noEmit",
+    "typecheck:studio": "cd packages/studio && bunx --bun tsc -p tsconfig.json --noEmit && bunx --bun tsc -p tsconfig.app.json --noEmit",
     "typecheck:canvas-mcp": "bunx --bun tsc -p packages/canvas-mcp/tsconfig.json --noEmit",
     "dev:studio": "bun run --cwd packages/studio dev"
   },

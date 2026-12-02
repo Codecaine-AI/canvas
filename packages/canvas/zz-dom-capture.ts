@@ -1,7 +1,12 @@
 /**
  * zz-dom-capture — renders the DOM-equivalence corpus through CanvasStage
- * (react-dom/server renderToStaticMarkup) under three prop profiles and
- * writes { [docName]: { [profile]: html } } to a JSON file.
+ * (the Effect UI stage, written by the server renderer) under three prop
+ * profiles and writes { [docName]: { [profile]: html } } to a JSON file.
+ *
+ * The committed baselines were captured from the React stage, before the
+ * flip to Effect UI, and the gate compares the Effect UI stage with them. A
+ * capture taken now is the Effect UI stage's own markup: recapture a
+ * baseline only when rendering changes on purpose.
  *
  * Usage:
  *   bun packages/canvas/zz-dom-capture.ts <out.json>
@@ -63,14 +68,16 @@ function runCompare(pathA: string, pathB: string): number {
   return failures.normal.length > 0 ? 1 : 0;
 }
 
-function runCapture(outPath: string, themed = false): number {
-  const corpus = themed ? buildThemedCorpus() : buildCorpus();
+async function runCapture(outPath: string, themed = false): Promise<number> {
+  // ZZ_CANVASES_DIR is read here, at the script's edge: the fixtures module takes the directory as an argument.
+  const canvasesDir = process.env.ZZ_CANVASES_DIR;
+  const corpus = themed ? buildThemedCorpus(canvasesDir) : buildCorpus(canvasesDir);
   if (corpus.failures.length > 0) {
     console.warn(`Fixture load/validation failures (${corpus.failures.length}):`);
     for (const failure of corpus.failures) console.warn(`  - ${failure.file}: ${failure.message}`);
     return 1;
   }
-  const capture = themed ? captureThemedCorpus(corpus) : captureCorpus(corpus);
+  const capture = themed ? await captureThemedCorpus(corpus) : await captureCorpus(corpus);
   writeFileSync(outPath, JSON.stringify(capture, null, 1));
   console.log(
     `Captured ${corpus.entries.length} documents${themed ? " (themed profiles)" : " x 3 profiles"} (${corpus.entries.filter((e) => e.adversarial).length} adversarial) -> ${outPath}`,
@@ -78,7 +85,7 @@ function runCapture(outPath: string, themed = false): number {
   return 0;
 }
 
-function main(): number {
+async function main(): Promise<number> {
   const args = process.argv.slice(2);
   if (args[0] === "--compare") {
     const [, pathA, pathB] = args;
@@ -110,4 +117,4 @@ if (!activeBackend().exact) {
   console.error(`zz-dom-capture: text-measure is on the ${activeBackend().name} backend, not HarfBuzz`);
   process.exit(1);
 }
-process.exit(main());
+process.exit(await main());

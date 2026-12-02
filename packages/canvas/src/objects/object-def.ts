@@ -1,13 +1,12 @@
-"use client";
-
-import type { ComponentType, MouseEvent as ReactMouseEvent } from "react";
-import type { CanvasBounds } from "../state/geometry";
+import type { Html } from "@effect/ui/html";
 import type {
+  CanvasColor,
   CanvasObjectStyle,
   InteractiveCanvasObject,
   InteractiveCanvasObjectType,
 } from "../state/schema";
 import type { ObjectTypeDefaults } from "../state/schema/object-defaults";
+import type { CanvasStyle } from "../theme/canvas-style";
 import type { OutlineSpec } from "./geometry";
 import type { TextSlot } from "./text-slots";
 import { connectorDef } from "../connectors/def";
@@ -28,7 +27,7 @@ import { iconDef } from "./shapes/icon/def";
  * registry"). An ObjectDef is the behavior contract for one KIND of thing
  * that behaves differently on the canvas — section and sticky are first-class
  * specials; the ~40 uniform shapes share ONE behavior and get their ObjectDef
- * generated from a ShapeDef via `objects/shapes/base.tsx`.
+ * generated from a ShapeDef via `objects/shapes/base.ts`.
  *
  * Every field is CONSUMED from the registry: `render`, `css`, the className
  * carried by the stage path, `handles`/`dragCapture` (stage/editor/pipeline/core.ts,
@@ -45,42 +44,70 @@ import { iconDef } from "./shapes/icon/def";
  * below — ObjectDef carries no connector stub fields.
  */
 
-/** Props every object renderer receives — mirrors stage/ObjectShape's public props. */
-export interface ObjectRenderProps {
-  object: InteractiveCanvasObject;
-  selected: boolean;
-  changed: boolean;
-  dropTarget?: boolean;
-  compact?: boolean;
-  bounds: CanvasBounds;
-  /** Shows the grab-cursor affordance; defaults to true when any select/pointer handler is wired. */
-  editable?: boolean;
-  /** Current viewport zoom — used to counter-scale zoom-invariant trim (the section title chip). */
-  zoom?: number;
-  /** True while this object's text is being edited in place (D14) — hides the at-rest text so the editor is the only visible copy. */
-  hideText?: boolean;
+/**
+ * What every object view function receives — the args of stage/ObjectShape.
+ *
+ * Ported from the React `ObjectRenderProps`: the click and context-menu
+ * callbacks are gone (the stage input mount resolves a hit from the
+ * `data-canvas-object-id` / `data-canvas-section-title-chip` attributes the
+ * views carry), and the three React contexts are explicit args (CONTRACT 3):
+ * `style`, `sectionDepths` and `containerColors`.
+ */
+export interface ObjectRenderArgs {
+  readonly object: InteractiveCanvasObject;
+  readonly selected: boolean;
+  readonly changed: boolean;
+  readonly dropTarget?: boolean | undefined;
+  readonly compact?: boolean | undefined;
   /**
-   * Sections only: nesting depth (1 = top-level; state/section-depth.ts) — the
-   * layer-cake fill deepens with it. CanvasStage computes it once per
-   * document; absent = 1.
+   * Stamps `data-editable="true"` (the grab-cursor affordance). The React
+   * default was "true when a select handler is wired"; with no handlers left,
+   * the caller passes it (absent = false).
    */
-  sectionDepth?: number;
-  onObjectSelect?: (objectId: string) => void;
-  onObjectContextMenu?: (
-    event: ReactMouseEvent<HTMLElement>,
-    object: InteractiveCanvasObject,
-    bounds: CanvasBounds,
-  ) => void;
+  readonly editable?: boolean | undefined;
+  /** Current viewport zoom — used to counter-scale zoom-invariant trim (the section title chip). */
+  readonly zoom?: number | undefined;
+  /** True while this object's text is being edited in place (D14) — hides the at-rest text so the editor is the only visible copy. */
+  readonly hideText?: boolean | undefined;
+  /** The RESOLVED canvas style (resolveCanvasStyle in theme/canvas-style-context.ts). */
+  readonly style: CanvasStyle;
+  /**
+   * Section nesting depth per object id (state/section-depth.ts
+   * sectionDepthMap; 1 = top-level, an absent id = 1) — the layer-cake
+   * section fill deepens with it.
+   */
+  readonly sectionDepths: ReadonlyMap<string, number>;
+  /**
+   * The color of the section each object sits in (state/section-depth.ts
+   * sectionContainerColorMap; an absent id = outside every section).
+   */
+  readonly containerColors: ReadonlyMap<string, CanvasColor | null>;
+}
+
+/** The node every object view returns: its outer `<button>`, so a caller can `.key(...)` it. */
+export type ObjectNode<M> = Html.Element<M, never, Html.EventsOf<"button">, HTMLButtonElement, "button">;
+
+/** An object kind's world-layer view function. */
+type ObjectRender = <M>(h: Html.H<M>, args: ObjectRenderArgs) => ObjectNode<M>;
+
+/** Section nesting depth of `objectId` (1 = top-level, or an unknown id). */
+export function sectionDepthOf(args: Pick<ObjectRenderArgs, "sectionDepths">, objectId: string): number {
+  return args.sectionDepths.get(objectId) ?? 1;
+}
+
+/** The color of the section `objectId` sits in — null outside every section. */
+export function containerColorOf(args: Pick<ObjectRenderArgs, "containerColors">, objectId: string): CanvasColor | null {
+  return args.containerColors.get(objectId) ?? null;
 }
 
 /** Resize-handle set: full 8-handle compass, corner-only (sections), or none. */
-export type ObjectHandles = "all" | "corners" | "none";
+type ObjectHandles = "all" | "corners" | "none";
 
 /**
  * What a drag of this object carries along: persisted `parentId` descendants
  * (sections — membership is auto-managed on drop), or nothing.
  */
-export type ObjectDragCapture = "descendants" | "none";
+type ObjectDragCapture = "descendants" | "none";
 
 /**
  * In-place text editing (D14). The old per-field target ("label" /
@@ -92,7 +119,7 @@ export type ObjectDragCapture = "descendants" | "none";
  * `markdown` is intentionally opt-in, because only sticky owns the closed D18
  * grammar and the source-offset decoration machinery needed for live preview.
  */
-export interface TextEditingSpec {
+interface TextEditingSpec {
   editable: boolean;
   markdown?: boolean;
 }
@@ -147,8 +174,8 @@ export type ObjectButtonBorderPolicy = "painted" | "suppressed";
 export interface ObjectDef {
   /** Registry key — the object `type` (every registered def's kind is an InteractiveCanvasObjectType). */
   kind: string;
-  /** The object's world-layer renderer (receives the same props as stage/ObjectShape). */
-  render: ComponentType<ObjectRenderProps>;
+  /** The object's world-layer view function (receives the same args as stage/ObjectShape). */
+  render: ObjectRender;
   /**
    * This kind's global-CSS rules, moved verbatim from CanvasStage's embedded
    * style block. CanvasStage composes its style tag as: shared base block
@@ -184,7 +211,7 @@ export interface ObjectDef {
    * — objects/text-slots.ts preset library). Absent = the kind renders no
    * object text at all.
    */
-  textSlot?: TextSlot;
+  textSlot?: TextSlot | undefined;
   textEditing: TextEditingSpec;
   /** This kind's selection toolbar (step 5): data-only control list. */
   toolbar?: ToolbarSpec;
@@ -226,7 +253,7 @@ export function renderShapeFor(object: InteractiveCanvasObject): RenderObjectSha
  * through a registered def; the `undefined` fallback in `objectDefFor` only
  * fires for a render shape with no registered def (today solely an explicit
  * `style.shape: "section"` on a non-section object), reproducing the old
- * generic default trim (see stage/ObjectShape.tsx).
+ * generic default trim (see stage/ObjectShape.ts).
  *
  * Two keys mirror the two dispatch mechanisms ObjectShape actually uses:
  *  - `section` is dispatched on `object.type` (the ONLY type the legacy

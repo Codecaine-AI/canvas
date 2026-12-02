@@ -1,12 +1,38 @@
-import { describe, expect, it } from "bun:test";
-import { createElement } from "react";
-import { FIGJAM_CANVAS_STYLE, renderFigjam } from "../../theme/__tests__/figjam";
+import { afterEach, describe, expect, it } from "bun:test";
+import type { View } from "@effect/ui";
+import { BrowserHost, Html } from "@effect/ui/html";
+import { Effect, Exit, Schema, Scope } from "effect";
+import { FIGJAM_CANVAS_STYLE } from "../../theme/canvas-style";
 import { resolveObjectRoleColors } from "../object-shell";
 import { objectDefForType } from "../object-def";
 import { OBJECT_TEXT_COLOR } from "../text-slots";
 import { ObjectShape } from "../../stage/ObjectShape";
-import type { CanvasObjectColor, InteractiveCanvasObject } from "../../state/schema";
+import type { CanvasColor, InteractiveCanvasObject } from "../../state/schema";
 import { resolveSectionColors, resolveShapeColors, resolveStickyFill } from "../../theme/palette";
+
+/** Draws a view function inside a tiny root component on the test DOM (happy-dom). */
+async function renderView(view: (h: Html.H<never>) => View.Content<never>): Promise<HTMLElement> {
+  const Harness = Html.component({ name: "Harness", model: Schema.Null, message: Schema.Never }).make({
+    init: () => null,
+    update: {},
+    view: (h) => view(h),
+  });
+  const node = document.createElement("div");
+  document.body.append(node);
+  const scope = Scope.makeUnsafe("sequential");
+  await Effect.runPromise(BrowserHost.mountEffect(Harness, {}, node, { head: false }).pipe(Scope.provide(scope)));
+  mounted.push({ node, scope });
+  return node;
+}
+
+const mounted: Array<{ node: HTMLElement; scope: Scope.Closeable }> = [];
+
+afterEach(async () => {
+  for (const { node, scope } of mounted.splice(0)) {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+    node.remove();
+  }
+});
 
 /**
  * P1 role resolution (OBJECT-DEF-OVERHAUL.md §3.2/§3.5, D8/D12/D17): one
@@ -51,7 +77,7 @@ describe("resolveObjectRoleColors: sticky role", () => {
   });
 });
 
-function makeStickyObject(color: CanvasObjectColor): InteractiveCanvasObject {
+function makeStickyObject(color: CanvasColor): InteractiveCanvasObject {
   return {
     id: `sticky-${color}`,
     type: "sticky",
@@ -63,24 +89,27 @@ function makeStickyObject(color: CanvasObjectColor): InteractiveCanvasObject {
   } as InteractiveCanvasObject;
 }
 
-function expectRenderedStickyColor(color: CanvasObjectColor) {
-  const view = renderFigjam(
-    createElement(ObjectShape, {
+async function expectRenderedStickyColor(color: CanvasColor) {
+  // Rendered under the figjam style explicitly (the default theme is schematic-light).
+  const container = await renderView((h) =>
+    ObjectShape(h, {
       object: makeStickyObject(color),
       selected: false,
       changed: false,
-      bounds: { minX: 0, minY: 0, maxX: 2000, maxY: 2000 },
+      style: FIGJAM_CANVAS_STYLE,
+      sectionDepths: new Map(),
+      containerColors: new Map(),
     }),
   );
-  const button = view.container.querySelector<HTMLButtonElement>("button");
+  const button = container.querySelector<HTMLButtonElement>("button");
   expect(button).not.toBeNull();
   expect(button!.style.borderWidth).toBe("0px");
   expect(button!.style.background).toBe(resolveStickyFill(color));
 }
 
 describe("ObjectShape sticky rendering", () => {
-  it("renders sticky picks through the sticky role table", () => {
-    expectRenderedStickyColor("blue");
+  it("renders sticky picks through the sticky role table", async () => {
+    await expectRenderedStickyColor("blue");
   });
 });
 

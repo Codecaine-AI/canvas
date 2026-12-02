@@ -7,7 +7,7 @@
 import { describe, expect, it } from "bun:test";
 import { sectionTitleChipWorldRect } from "../../../../../objects/section/title-chip-geometry";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../../../../state/schema";
-import { resolveContextMenuTarget } from "../use-canvas-context-menu";
+import { resolveContextMenuTarget } from "../context-menu-model";
 
 const diamond: InteractiveCanvasObject = {
   id: "diamond",
