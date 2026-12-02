@@ -194,6 +194,7 @@ function replyInThread(
   };
 }
 
+// TODO(port:A-CALLBACK): invoke: it returns `runtime.annotate({ objectId: params.objectId,...`, which may be a Promise
 export const annotate = defineWorkflowTool({
   name: "annotate",
   label: "Annotate",

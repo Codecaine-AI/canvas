@@ -38,6 +38,7 @@ export interface UseBrowserFontsOptions {
   faces?: readonly (FaceId | BundledFamily)[];
 }
 
+// TODO(port:S-STRUCT) BrowserFontsResult stays a TypeScript type: it uses the imported type BackendName.
 export interface BrowserFontsResult {
   /** The backend active when the call settles: "canvas" on success. */
   backend: BackendName;
@@ -45,6 +46,7 @@ export interface BrowserFontsResult {
   reason?: string;
 }
 
+// TODO(port:S-ALIAS) Context2D stays a TypeScript type: it uses the type CanvasRenderingContext2D, which has no Schema here.
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /** Static URLs so bundlers can see and copy every font file. */
@@ -181,6 +183,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<
   });
 }
 
+// TODO(port:A-FN): loadFace: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function loadFace(face: BundledFace, options: UseBrowserFontsOptions, timeoutMs: number): Promise<void> {
   const descriptor = fontString(face, 16);
   // Faces declared by the page (fonts.css) load through the CSS font loading API.
@@ -227,6 +230,7 @@ function loadShared(face: BundledFace, options: UseBrowserFontsOptions, timeoutM
   return promise;
 }
 
+// TODO(port:A-FN): load: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** The canvas backend covering `faces` (and every face loaded before), or why it cannot be used. */
 async function load(faces: readonly BundledFace[], options: UseBrowserFontsOptions): Promise<MeasureBackend | string> {
   if (typeof document === "undefined" || typeof FontFace === "undefined" || !document.fonts || typeof document.fonts.load !== "function") {
@@ -255,6 +259,7 @@ async function load(faces: readonly BundledFace[], options: UseBrowserFontsOptio
   return canvas;
 }
 
+// TODO(port:A-FN): useBrowserFonts: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Loads the bundled faces (all, or `options.faces`) and switches to the
  * canvas backend for them. Resolves with `{ backend: "canvas" }`, or with the

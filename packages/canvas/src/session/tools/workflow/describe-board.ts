@@ -106,6 +106,7 @@ export function toolDescribeBoard(
   };
 }
 
+// TODO(port:A-CALLBACK): invoke: it returns `runtime.describeBoard({ title: params.title, ...`, which may be a Promise
 export const describeBoard = defineWorkflowTool({
   name: "describe_board",
   label: "Describe board",

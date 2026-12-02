@@ -63,6 +63,7 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
+// TODO(port:A-FN): exportSectionAsSvg: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function exportSectionAsSvg(
   document: InteractiveCanvasDocument,
   sectionId: string,
@@ -73,6 +74,7 @@ async function exportSectionAsSvg(
   downloadBlob(blob, sectionExportFilename(document, sectionId, "svg"));
 }
 
+// TODO(port:A-FN): exportSectionAsPng: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function exportSectionAsPng(
   document: InteractiveCanvasDocument,
   sectionId: string,
@@ -100,6 +102,7 @@ async function exportSectionAsPng(
   }
 }
 
+// TODO(port:A-FN): exportCanvasSection: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function exportCanvasSection(
   document: InteractiveCanvasDocument,
   sectionId: string,

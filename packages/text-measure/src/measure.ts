@@ -12,10 +12,14 @@ import { applyContextualWidths } from "./pretext-context.ts";
 import { alignBreakOpportunities } from "./pretext-segments.ts";
 import { collapseWhitespace, countSpacingGraphemes, hasBidi, hasControlCharacters, hasPreservedTab, stripPreWrapControls } from "./text.ts";
 import type { FitBox, FitOptions, FitResult, FontSpec, TextLine, UnreliableReason, WrapOptions, WrapResult } from "./types.ts";
+import { Schema } from "effect"
 
+// TODO(port:S-ALIAS) Pretext stays a TypeScript type: it uses the generic type `ReturnType<typeof pretext>`.
 type Pretext = ReturnType<typeof pretext>;
+// TODO(port:S-ALIAS) Prepared stays a TypeScript type: it uses the generic type `ReturnType<Pretext["prepareWithSegments"]>`.
 type Prepared = ReturnType<Pretext["prepareWithSegments"]>;
-export type WhiteSpace = "normal" | "pre-wrap";
+export const WhiteSpace = Schema.Literals(["normal", "pre-wrap"])
+export type WhiteSpace = typeof WhiteSpace.Type
 
 /** Pretext's line-fit epsilon for Chromium and headless (lineFitEpsilon in its engine profile). */
 const FIT_EPSILON = 0.005;
@@ -109,6 +113,7 @@ function visibleLineWidth(line: { text: string; width: number }, font: ResolvedF
   return ceilLayoutUnit(Math.max(0, width));
 }
 
+// TODO(port:S-STRUCT) PreparedText stays a TypeScript type: it uses Prepared, which stays a TypeScript type.
 interface PreparedText {
   prepared: Prepared;
   /** Paragraphs Pretext lays out as no line but Chromium shows as one (see blankParagraphs). */
@@ -143,17 +148,19 @@ export function keepZeroWidthSpacesAtLineStart(prepared: unknown): void {
 }
 
 /** A paragraph Pretext skips: its segments [start, end) (end past its hard break, if any) and the text of its one line. */
-export interface BlankParagraph {
-  start: number;
-  end: number;
-  text: string;
-}
+export const BlankParagraph = Schema.Struct({
+  start: Schema.mutableKey(Schema.Number),
+  end: Schema.mutableKey(Schema.Number),
+  text: Schema.mutableKey(Schema.String)
+})
+export type BlankParagraph = typeof BlankParagraph.Type
 
-interface PreparedChunks {
-  segments: string[];
-  kinds: string[];
-  chunks: Array<{ startSegmentIndex: number; endSegmentIndex: number; consumedEndSegmentIndex: number }>;
-}
+const PreparedChunks = Schema.Struct({
+  segments: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
+  kinds: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
+  chunks: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Struct({ startSegmentIndex: Schema.mutableKey(Schema.Number), endSegmentIndex: Schema.mutableKey(Schema.Number), consumedEndSegmentIndex: Schema.mutableKey(Schema.Number) }))))
+})
+type PreparedChunks = typeof PreparedChunks.Type
 
 /**
  * Paragraphs (Pretext's chunks, split at hard breaks) made only of soft

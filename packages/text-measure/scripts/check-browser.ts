@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
+import { Schema } from "effect"
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const ORIGIN = "http://text-measure.test";
@@ -24,7 +25,8 @@ if (!build.success) throw new Error(build.logs.map(String).join("\n"));
 const bundle = await build.outputs[0]!.text();
 const corpus = JSON.parse(readFileSync(`${ROOT}test/accuracy/corpus.json`, "utf8")) as Array<{ text: string }>;
 
-type Variant = "css" | "fontface" | "shadowed" | "offline" | "subset";
+const Variant = Schema.Literals(["css", "fontface", "shadowed", "offline", "subset"])
+type Variant = typeof Variant.Type
 
 function html(variant: Variant): string {
   const head =
@@ -40,6 +42,7 @@ function html(variant: Variant): string {
 
 const fontRequests = new Map<Page, string[]>();
 
+// TODO(port:A-FN): openPage: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function openPage(variant: Variant): Promise<Page> {
   const page = await context.newPage();
   const requested: string[] = [];
@@ -48,6 +51,7 @@ async function openPage(variant: Variant): Promise<Page> {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/fonts/")) requested.push(path);
   });
+  // TODO(port:A-CALLBACK): route callback: it returns `route.fulfill({ status: 200, contentType: "te...`, which may be a Promise
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/src/check.js") return route.fulfill({ status: 200, contentType: "text/javascript", body: bundle });
@@ -75,6 +79,7 @@ try {
   {
     // faces filter: only Inter is loaded; IBM Plex Mono stays on the table backend's widths and is not reliable.
     const page = await openPage("subset");
+    // TODO(port:A-CALLBACK): evaluate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     const result = await page.evaluate(async () => {
       const tm = (globalThis as unknown as { tm: typeof import("../src/browser.ts") }).tm;
       const plex = { family: "IBM Plex Mono", size: 14 };
@@ -108,6 +113,7 @@ try {
   }
   for (const variant of ["css", "fontface", "shadowed", "offline"] as const) {
     const page = await openPage(variant);
+    // TODO(port:A-CALLBACK): evaluate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     const result = await page.evaluate(async () => {
       const tm = (globalThis as unknown as { tm: typeof import("../src/browser.ts") }).tm;
       const native = globalThis.OffscreenCanvas;
@@ -141,6 +147,7 @@ try {
     if (variant !== "css") await page.close();
     else {
       // Canvas backend vs the DOM on the corpus.
+      // TODO(port:A-CALLBACK): evaluate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
       const report = await page.evaluate(
         async ({ texts }) => {
           const tm = (globalThis as unknown as { tm: typeof import("../src/browser.ts") }).tm;

@@ -12,6 +12,7 @@ import { isInvisibleGrapheme, isSimpleCoveredRun, isUncoveredGrapheme } from "./
 import { graphemes, isControl, isEmojiGrapheme, isWideGrapheme } from "./text.ts";
 import { FACE_TABLES } from "./generated/tables.ts";
 import type { ActiveBackend, BackendName } from "./types.ts";
+import { Schema } from "effect"
 
 /**
  * A measuring backend. Backends are shared by every copy of the package in
@@ -45,7 +46,8 @@ export interface MeasureBackend {
 }
 
 /** How a backend request was decided. */
-export type RequestOutcome = "applied" | "superseded" | "withdrawn";
+export const RequestOutcome = Schema.Literals(["applied", "superseded", "withdrawn"])
+export type RequestOutcome = typeof RequestOutcome.Type
 
 /** One useTableBackend() / useHarfBuzz() / useBrowserFonts() call, kept in the registry until decided. */
 interface BackendRequest {

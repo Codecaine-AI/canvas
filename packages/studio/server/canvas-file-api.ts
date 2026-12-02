@@ -59,6 +59,7 @@ let exactTextMeasure: Promise<void> | null = null;
  * renderer), it warns once and previews keep the approximate table backend.
  */
 function ensureExactTextMeasure(): Promise<void> {
+  // TODO(port:A-CALLBACK): callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   exactTextMeasure ??= (async () => {
     let failure = "HarfBuzz loaded into a copy of text-measure that the renderer does not use";
     try {
@@ -103,6 +104,7 @@ const fontFaceBytes = new Map<string, Promise<Uint8Array | null>>();
 function loadFontFace(face: BundledFace): Promise<Uint8Array | null> {
   let pending = fontFaceBytes.get(face.file);
   if (!pending) {
+    // TODO(port:A-CALLBACK): callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     pending = (async () => {
       const path = textMeasureFontPath(`${face.file}.woff2`);
       if (!path) return null;
@@ -146,6 +148,7 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
   });
 }
 
+// TODO(port:A-FN): writeFileAtomic: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Write via a temp file in the same directory plus rename — atomic on the
  * same filesystem, so a crash mid-write can never leave a half-written
@@ -165,6 +168,7 @@ async function writeFileAtomic(filePath: string, contents: string): Promise<void
 /** Studio's workspace-wide canvas style settings (see canvas-style.ts). */
 export const CANVAS_STYLE_ROUTE = "/api/canvas-style";
 
+// TODO(port:S-STRUCT) CanvasStyleState stays a TypeScript type: it uses the imported type CanvasStyleSettings.
 /** What GET and PUT /api/canvas-style answer. */
 export type CanvasStyleState = {
   /** The normalized settings document — exactly what the file stores. */
@@ -190,6 +194,7 @@ export function canvasStyleState(settings: CanvasStyleSettings, hash: string | n
   };
 }
 
+// TODO(port:A-FN): readCanvasStyleFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readCanvasStyleFile(canvasesDir: string): Promise<{ settings: CanvasStyleSettings; hash: string | null }> {
   let bytes: Buffer;
   try {
@@ -206,6 +211,7 @@ async function readCanvasStyleFile(canvasesDir: string): Promise<{ settings: Can
   return { settings: normalizeCanvasStyleSettings(raw), hash: canvasContentHash(bytes) };
 }
 
+// TODO(port:A-FN): readCanvasStyleState: convertible: no await or throw in try, no runner in reach, no returned Promise
 /**
  * Reads `<canvasesDir>/canvas-style.json`. A missing, unreadable, or
  * malformed file resolves to the defaults (schematic-light, no overrides); unknown keys
@@ -220,6 +226,7 @@ export async function readCanvasStyleState(canvasesDir: string): Promise<CanvasS
 /** Each Studio file's revision check and write run together, across handler instances. */
 const pendingWrites = new Map<string, Promise<void>>();
 
+// TODO(port:A-FN): withFileWrite: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function withFileWrite(filePath: string, write: () => Promise<void>): Promise<void> {
   const previous = pendingWrites.get(filePath) ?? Promise.resolve();
   const current = previous.then(write, write);
@@ -231,6 +238,7 @@ async function withFileWrite(filePath: string, write: () => Promise<void>): Prom
   }
 }
 
+// TODO(port:A-FN): handleCanvasStyleRequest: convertible: no await or throw in try, no runner in reach, no returned Promise
 /**
  * GET  /api/canvas-style                -> { settings, style, overrides, hash }
  * PUT  /api/canvas-style { settings }   -> { settings, style, overrides, hash }
@@ -272,6 +280,7 @@ async function handleCanvasStyleRequest(
     return;
   }
   const filePath = resolve(options.canvasesDir, CANVAS_STYLE_FILENAME);
+  // TODO(port:A-CALLBACK): withFileWrite callback: it sits inside a ported function, and a runner must not run inside an Effect
   await withFileWrite(filePath, async () => {
     const current = await readCanvasStyleFile(options.canvasesDir);
     if (baseHash !== undefined && baseHash !== current.hash) {
@@ -342,6 +351,7 @@ function etagMatches(header: string | undefined, etag: string): boolean {
     .some((candidate) => candidate === etag || candidate === `W/${etag}`);
 }
 
+// TODO(port:A-FN): handleThreadRequest: it uses `saveCanvas` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 /**
  * PUT /api/canvases/:id/annotations/:annotationId/thread { thread: { id, title? } | null }
  *   -> { id, annotation, contentHash } | 400/404/412/422
@@ -369,6 +379,7 @@ async function handleThreadRequest(
     sendJson(res, 400, { error: "Expected body { thread }, where thread is { id, title? } or null." });
     return;
   }
+  // TODO(port:A-CALLBACK): withFileWrite callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   await withFileWrite(target.filePath, async () => {
     let raw: Buffer;
     try {
@@ -443,6 +454,7 @@ export function createCanvasFileApiHandler(options: {
   const { canvasesDir, onCanvasWrite, onCanvasStyleWrite } = options;
   const annotationEvents = options.annotationEvents ?? createCanvasAnnotationEvents({ canvasesDir });
 
+  // TODO(port:A-CALLBACK): saveCanvas: convertible: no await or throw in try, no runner in reach, no returned Promise
   /**
    * Writes a validated board in Studio's format and publishes its annotation changes.
    * An `outside` write is not recorded as Studio's own, so the watcher notifies open tabs.
@@ -481,6 +493,7 @@ export function createCanvasFileApiHandler(options: {
       return;
     }
 
+    // TODO(port:A-CALLBACK): callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     void (async () => {
       try {
         const url = new URL(req.url!, "http://studio.local");
@@ -541,6 +554,7 @@ export function createCanvasFileApiHandler(options: {
               return;
             }
             const boardId = body.id;
+            // TODO(port:A-CALLBACK): withFileWrite callback: it uses `saveCanvas` where the rule cannot yield an Effect, and a runner must not run inside an Effect
             await withFileWrite(filePath, async () => {
               if (existsSync(filePath)) {
                 sendJson(res, 409, { error: "Canvas already exists." });
@@ -679,6 +693,7 @@ export function createCanvasFileApiHandler(options: {
             sendJson(res, 422, { error: "Invalid canvas document.", issues: validation.issues });
             return;
           }
+          // TODO(port:A-CALLBACK): withFileWrite callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
           await withFileWrite(filePath, async () => {
             // Optimistic concurrency: with If-Match, the write only lands when
             // the file on disk is still the revision the client loaded. Without
@@ -708,6 +723,7 @@ export function createCanvasFileApiHandler(options: {
         }
 
         if (req.method === "DELETE") {
+          // TODO(port:A-CALLBACK): withFileWrite callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
           await withFileWrite(filePath, async () => {
             try {
               await fs.unlink(filePath);

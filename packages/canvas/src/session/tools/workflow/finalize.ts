@@ -109,6 +109,7 @@ export function toolFinalize(
   };
 }
 
+// TODO(port:A-CALLBACK): invoke: it returns `runtime.finalize(params.outcome, params.message)`, which may be a Promise
 export const finalize = defineWorkflowTool({
   name: "finalize",
   label: "Finalize run",

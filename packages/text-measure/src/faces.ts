@@ -1,29 +1,27 @@
+import { Schema } from "effect"
+
 /**
  * The faces this package bundles and measures with. Every surface whose text
  * must match the measurements paints with one of these (fonts.css declares
  * them under the same family names).
  */
 
-export type BundledFamily = "Inter" | "IBM Plex Mono";
+export const BundledFamily = Schema.Literals(["Inter", "IBM Plex Mono"])
+export type BundledFamily = typeof BundledFamily.Type
 
-export interface BundledFace {
+export const BundledFace = Schema.Struct({
   /** Stable id: family slug + weight, e.g. "inter-600". */
-  readonly id: FaceId;
-  readonly family: BundledFamily;
+  id: Schema.suspend(() => FaceId),
+  family: BundledFamily,
   /** CSS font-weight the face paints (its OS/2 usWeightClass). */
-  readonly weight: number;
+  weight: Schema.Number,
   /** File stem under fonts/: `<file>.woff2` (browser) and `<file>.ttf` (headless). */
-  readonly file: string;
-}
+  file: Schema.String
+})
+export type BundledFace = typeof BundledFace.Type
 
-export type FaceId =
-  | "inter-400"
-  | "inter-500"
-  | "inter-600"
-  | "inter-700"
-  | "plex-mono-400"
-  | "plex-mono-500"
-  | "plex-mono-600";
+export const FaceId = Schema.Literals(["inter-400", "inter-500", "inter-600", "inter-700", "plex-mono-400", "plex-mono-500", "plex-mono-600"])
+export type FaceId = typeof FaceId.Type
 
 export const BUNDLED_FACES: readonly BundledFace[] = [
   { id: "inter-400", family: "Inter", weight: 400, file: "Inter-Regular" },
