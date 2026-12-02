@@ -131,14 +131,17 @@ function assertIdentifiers(runId: string, scenario: string): asserts scenario is
   }
 }
 
+// TODO(port:A-FN): readText: it returns `readFile(path, "utf8")`, which may be a Promise
 async function readText(path: string): Promise<string> {
   return readFile(path, "utf8");
 }
 
+// TODO(port:A-FN): readTextIfPresent: it returns `existsSync(path) ? readText(path) : null`, which may be a Promise
 async function readTextIfPresent(path: string): Promise<string | null> {
   return existsSync(path) ? readText(path) : null;
 }
 
+// TODO(port:A-FN): readJsonIfPresent: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readJsonIfPresent(path: string): Promise<unknown | null> {
   const text = await readTextIfPresent(path);
   if (text === null) return null;
@@ -206,6 +209,7 @@ function finalStageFromSessions(markdown: string): StageId | null {
   return stage && isStageId(stage) ? stage : null;
 }
 
+// TODO(port:A-FN): readSystemScenario: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readSystemScenario(scenario: ScenarioId): Promise<{
   brief: string;
   edits: SystemEditSpec[];
@@ -245,6 +249,7 @@ async function readSystemScenario(scenario: ScenarioId): Promise<{
   return { brief, edits };
 }
 
+// TODO(port:A-FN): loadRubrics: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function loadRubrics(): Promise<Record<AxisCode, string>> {
   const paths: Record<AxisCode, string> = {
     sf: resolve(SYSTEM_AXES_ROOT, "system-fidelity.md"),
@@ -254,6 +259,7 @@ async function loadRubrics(): Promise<Record<AxisCode, string>> {
     sd: resolve(SYSTEM_AXES_ROOT, "scope-discipline.md"),
     ph: resolve(SYSTEM_AXES_ROOT, "process-health.md"),
   };
+  // TODO(port:A-CALLBACK): map callback: it sits inside a ported function, and a runner must not run inside an Effect
   return Object.fromEntries(
     await Promise.all(
       (Object.entries(paths) as Array<[AxisCode, string]>).map(async ([axis, path]) => [
@@ -302,6 +308,7 @@ function missingPath(path: string, description: string, missing: string[]): void
   if (!existsSync(path)) missing.push(`missing ${description}`);
 }
 
+// TODO(port:A-FN): buildPromptHygieneInput: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function buildPromptHygieneInput(options: {
   runId: string;
   scenario: ScenarioId;
@@ -369,6 +376,7 @@ export function buildSystemFidelityScorerPayload(
   return formatPayload({ ...parsed, blind_reconstruction: reconstruction });
 }
 
+// TODO(port:A-FN): gatherScenarioJudgeInputs: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function gatherScenarioJudgeInputs(
   options: GatherJudgeInputOptions,
 ): Promise<GatheredJudgeInputs> {

@@ -105,6 +105,7 @@ export function drawerArgs(dir: string, prompt: string, settingsPath: string): s
   ];
 }
 
+// TODO(port:A-FN): drawOne: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function drawOne(options: {
   brief: string;
   round: number;
@@ -175,6 +176,7 @@ async function drawOne(options: {
   return record;
 }
 
+// TODO(port:A-FN): runDraw: it uses `drawOne` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function runDraw(argv: string[]): Promise<void> {
   const flags = parseFlags(argv, ["--round", "--set", "--briefs", "--climb-root", "--settings", "--timeout-min"]);
   const round = roundNumber(flags.get("--round"));

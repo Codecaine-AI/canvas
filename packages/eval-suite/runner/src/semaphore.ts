@@ -19,6 +19,7 @@ export class Semaphore {
     return this.#waiters.length;
   }
 
+  // TODO(port:A-CALLBACK): acquire: convertible: no await or throw in try, no runner in reach, no returned Promise
   async acquire(): Promise<() => void> {
     if (this.#available > 0) {
       this.#available -= 1;
@@ -28,6 +29,7 @@ export class Semaphore {
     return this.#release;
   }
 
+  // TODO(port:A-CALLBACK): run: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async run<T>(task: () => Promise<T>): Promise<T> {
     const release = await this.acquire();
     try {

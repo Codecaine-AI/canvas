@@ -205,6 +205,7 @@ const UNITS: readonly ManifestUnit[] = [
   },
 ];
 
+// TODO(port:A-FN): guidanceManifest: convertible: no await or throw in try, no runner in reach, no returned Promise
 /** The full manifest, as frozen literals. */
 export async function guidanceManifest(): Promise<ManifestUnit[]> {
   return UNITS.map(unit => ({ ...unit }));

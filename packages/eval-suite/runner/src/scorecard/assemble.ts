@@ -138,6 +138,7 @@ export interface ScorecardResult {
   jsonPath: string;
 }
 
+// TODO(port:A-FN): assembleScorecard: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function assembleScorecard(
   options: AssembleScorecardOptions,
 ): Promise<ScorecardResult> {
@@ -323,6 +324,7 @@ export async function assembleScorecard(
   return { markdown, json, markdownPath, jsonPath };
 }
 
+// TODO(port:A-FN): readScenarios: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readScenarios(
   runDir: string,
   progress: ProgressSummary,
@@ -344,6 +346,7 @@ function compareScenarioIds(left: string, right: string): number {
   return left.localeCompare(right, "en", { numeric: true });
 }
 
+// TODO(port:A-FN): readAxes: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readAxes(axesDir: string): Promise<AxisDefinition[]> {
   const entries = await readdir(axesDir, { withFileTypes: true });
   const axes: AxisDefinition[] = [];
@@ -384,6 +387,7 @@ async function readAxes(axesDir: string): Promise<AxisDefinition[]> {
   return axes;
 }
 
+// TODO(port:A-FN): readProgress: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readProgress(path: string, runId: string): Promise<ProgressSummary> {
   const parsed = asRecord(JSON.parse(await readFile(path, "utf8")), path);
   const progressRunId = stringValue(parsed.run_id);
@@ -494,6 +498,7 @@ function incrementOutcome(counts: SessionCounts, value: unknown): void {
   }
 }
 
+// TODO(port:A-FN): readFingerprint: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function readFingerprint(path: string): Promise<FingerprintSummary> {
   const markdown = await readFile(path, "utf8");
   const exactLine = markdown.match(/^SUT:\s*(.+)$/m)?.[1]?.trim();
@@ -599,6 +604,7 @@ function normalizedHash(value: string): string {
   );
 }
 
+// TODO(port:A-FN): readJudgeIfPresent: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readJudgeIfPresent(
   path: string,
   expected: { runId: string; scenario: string; axis: string },
@@ -656,6 +662,7 @@ async function readJudgeIfPresent(
   return { score: rawScore, verdict: parsed.verdict, flags };
 }
 
+// TODO(port:A-FN): findPreviousRunId: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function findPreviousRunId(
   runsDir: string,
   runId: string,
@@ -673,6 +680,7 @@ async function findPreviousRunId(
   return undefined;
 }
 
+// TODO(port:A-FN): readPreviousIfPresent: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readPreviousIfPresent(
   runsDir: string,
   runId: string,
@@ -1225,6 +1233,7 @@ function isErrno(error: unknown, code: string): boolean {
   );
 }
 
+// TODO(port:A-FN): pathIsFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function pathIsFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
@@ -1236,6 +1245,7 @@ async function pathIsFile(path: string): Promise<boolean> {
   }
 }
 
+// TODO(port:A-FN): writeAtomic: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function writeAtomic(path: string, contents: string): Promise<void> {
   const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(temporaryPath, contents, "utf8");

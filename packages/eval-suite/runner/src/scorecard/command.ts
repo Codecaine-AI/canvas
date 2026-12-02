@@ -20,6 +20,7 @@ function canonicalizeRunId(raw: string): string {
   return `${match[1]}-${match[2].toLowerCase()}`;
 }
 
+// TODO(port:A-FN): runScorecardCommand: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function runScorecardCommand(
   argv: string[],
 ): Promise<ScorecardResult> {

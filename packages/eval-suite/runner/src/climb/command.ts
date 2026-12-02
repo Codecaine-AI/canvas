@@ -3,6 +3,7 @@ import { runDraw } from "./draw.ts";
 import { runRender } from "./render.ts";
 import { runScore } from "./score.ts";
 
+// TODO(port:A-FN): runClimb: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function runClimb(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   if (command === "draw") await runDraw(rest);

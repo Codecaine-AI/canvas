@@ -88,6 +88,7 @@ function parseJudgeArgs(argv: string[]): JudgeArgs {
   return { runId, scenario, concurrency, client };
 }
 
+// TODO(port:A-FN): scenariosForRun: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function scenariosForRun(runId: string, requested?: string): Promise<string[]> {
   const runDir = resolve(RUNS_ROOT, runId);
   if (!existsSync(runDir)) throw new Error(`Run directory does not exist: ${runDir}`);
@@ -124,6 +125,7 @@ async function scenariosForRun(runId: string, requested?: string): Promise<strin
   return recordedScenarios;
 }
 
+// TODO(port:A-FN): runJudgeCommand: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function runJudgeCommand(argv: string[]): Promise<void> {
   const args = parseJudgeArgs(argv);
   const scenarios = await scenariosForRun(args.runId, args.scenario);
@@ -148,11 +150,13 @@ async function runJudgeCommand(argv: string[]): Promise<void> {
   }
 }
 
+// TODO(port:A-FN): runScorecardStub: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function runScorecardStub(argv: string[]): Promise<void> {
   const module = await import("./scorecard/command.ts");
   await module.runScorecardSubcommand(argv);
 }
 
+// TODO(port:A-FN): main: it awaits inside the operand of another await
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const [subcommand, ...rest] = argv;
   if (subcommand === "judge") await runJudgeCommand(rest);

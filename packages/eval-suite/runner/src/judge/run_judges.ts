@@ -512,19 +512,23 @@ function normalizeScopeDisciplineEdit(
   };
 }
 
+// TODO(port:A-FN): loadBamlImages: it returns `Promise.all(images.map(async (image) => { con...`, which may be a Promise
 export async function loadBamlImages(images: JudgeImageInput[]): Promise<BamlImage[]> {
+  // TODO(port:A-CALLBACK): map callback: it returns `Image.fromBase64("image/png", bytes.toString(...`, which may be a Promise
   return Promise.all(images.map(async (image) => {
     const bytes = await readFile(image.path);
     return Image.fromBase64("image/png", bytes.toString("base64"));
   }));
 }
 
+// TODO(port:A-FN): atomicWrite: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function atomicWrite(path: string, contents: string): Promise<void> {
   const temporary = resolve(dirname(path), `.${randomUUID()}.tmp`);
   await writeFile(temporary, contents, "utf8");
   await rename(temporary, path);
 }
 
+// TODO(port:A-FN): writeEnvelope: it uses `atomicWrite` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 async function writeEnvelope(scenarioDir: string, envelope: AnyJudgeEnvelope): Promise<void> {
   await Promise.all([
     atomicWrite(
@@ -598,6 +602,7 @@ export class JudgeRunner {
     this.registry = runtimeClientRegistry(this.client);
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#callWithValidation: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async #callWithValidation<T>(params: {
     label: string;
     initial: (collector: Collector) => Promise<T>;
@@ -642,9 +647,11 @@ export class JudgeRunner {
     };
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#recordJudgeFingerprint: it returns `pending`, which may be a Promise
   async #recordJudgeFingerprint(runDir: string): Promise<void> {
     const existing = this.#fingerprintWrites.get(runDir);
     if (existing) return existing;
+    // TODO(port:A-CALLBACK): callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     const pending = (async () => {
       const path = resolve(runDir, "fingerprint.md");
       if (!existsSync(path)) return;
@@ -659,6 +666,7 @@ export class JudgeRunner {
     return pending;
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#runAtAxisBoundary: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async #runAtAxisBoundary(
     axis: AxisCode,
     runId: string,
@@ -684,6 +692,7 @@ export class JudgeRunner {
     }
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#runRd: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async #runRd(
     runId: string,
     scenario: ScenarioId,
@@ -741,6 +750,7 @@ export class JudgeRunner {
     return envelope;
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#runCf: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async #runCf(
     runId: string,
     scenario: ScenarioId,
@@ -798,6 +808,7 @@ export class JudgeRunner {
     return envelope;
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#runSf: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async #runSf(
     runId: string,
     scenario: ScenarioId,
@@ -889,6 +900,7 @@ export class JudgeRunner {
     return envelope;
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#runRc: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async #runRc(
     runId: string,
     scenario: ScenarioId,
@@ -946,6 +958,7 @@ export class JudgeRunner {
     return envelope;
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#runSd: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async #runSd(
     runId: string,
     scenario: ScenarioId,
@@ -967,6 +980,7 @@ export class JudgeRunner {
       await writeEnvelope(scenarioDir, envelope);
       return envelope;
     }
+    // TODO(port:A-CALLBACK): map callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     const results = await Promise.all(inputs.scope_discipline_edits.map(async (input) => {
       const images = await loadBamlImages(input.images);
       const result = await this.#callWithValidation({
@@ -1051,6 +1065,7 @@ export class JudgeRunner {
     return envelope;
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.#runPh: it uses `writeEnvelope` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async #runPh(
     runId: string,
     scenario: ScenarioId,
@@ -1107,6 +1122,7 @@ export class JudgeRunner {
     return envelope;
   }
 
+  // TODO(port:A-CALLBACK): JudgeRunner.runScenario: it returns `Promise.all(tasks)`, which may be a Promise
   async runScenario(options: RunScenarioJudgeOptions): Promise<AnyJudgeEnvelope[]> {
     const inputs = await gatherScenarioJudgeInputs({
       runId: options.runId,

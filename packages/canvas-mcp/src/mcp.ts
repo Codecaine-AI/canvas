@@ -65,8 +65,11 @@ export function createCanvasMcpServer(options: CanvasServiceOptions): Server {
     { name: "canvas", version },
     { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
   );
+  // TODO(port:A-CALLBACK): setRequestHandler callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: service.listTools() }));
+  // TODO(port:A-CALLBACK): setRequestHandler callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: service.listResources() }));
+  // TODO(port:A-CALLBACK): setRequestHandler callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const contents = await service.readResource(request.params.uri);
     if (!contents) throw new Error(`Unknown resource: ${request.params.uri}. resources/list names the canvas resources.`);
@@ -77,6 +80,7 @@ export function createCanvasMcpServer(options: CanvasServiceOptions): Server {
   let log: ActionLog | undefined;
   const warn = (error: unknown) =>
     console.error(`canvas-mcp: action log write failed: ${error instanceof Error ? error.message : String(error)}`);
+  // TODO(port:A-CALLBACK): setRequestHandler callback: it reads `arguments`
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name } = request.params;
     const args = request.params.arguments ?? {};
@@ -105,6 +109,7 @@ export function createCanvasMcpServer(options: CanvasServiceOptions): Server {
   return server;
 }
 
+// TODO(port:A-FN): startMcp: it uses `createCanvasMcpServer` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 /**
  * Serve the canvas tools over stdio until the client disconnects. Loads
  * text-measure's exact HarfBuzz backend first (lints, text fit and renders

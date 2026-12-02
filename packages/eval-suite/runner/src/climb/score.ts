@@ -212,6 +212,7 @@ export function prTable(climbRoot: string, sets: BriefSets, round: number): stri
   ].join("\n");
 }
 
+// TODO(port:A-FN): runScore: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function runScore(argv: string[]): Promise<void> {
   const flags = parseFlags(argv, ["--round", "--stage", "--climb-root", "--sets"]);
   const round = roundNumber(flags.get("--round"));

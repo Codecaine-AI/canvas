@@ -758,6 +758,7 @@ function tarballUrl(pin: PackagePin): string {
 /** One verified package's vendored files, held in memory until every package verifies. */
 type StagedPackage = { key: PackageKey; files: Map<string, Buffer> };
 
+// TODO(port:A-FN): stagePackage: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Download one pinned tarball, verify its sha512, and extract the license
  * file plus every SVG the manifest names. Records problems and returns null
@@ -882,6 +883,7 @@ function versionsNote(manifest: Manifest): string {
 // Main
 // ---------------------------------------------------------------------------
 
+// TODO(port:A-FN): main: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function main(): Promise<void> {
   const errors: string[] = [];
   if (process.argv.includes("--vendor")) {

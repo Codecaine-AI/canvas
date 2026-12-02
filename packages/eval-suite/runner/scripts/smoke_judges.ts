@@ -132,6 +132,7 @@ const EMPTY_SYSTEM_RECONSTRUCTION: SystemReconstruction = {
   uncertain: [],
 };
 
+// TODO(port:A-FN): images: it returns `input.skip_reason ? [] : loadBamlImages(input...`, which may be a Promise
 async function images(input: PreparedJudgeInput) {
   return input.skip_reason ? [] : loadBamlImages(input.images);
 }
@@ -150,6 +151,7 @@ function inputSummary(input: PreparedJudgeInput) {
   };
 }
 
+// TODO(port:A-FN): main: it awaits inside the operand of another await
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const inputs = await gatherScenarioJudgeInputs({

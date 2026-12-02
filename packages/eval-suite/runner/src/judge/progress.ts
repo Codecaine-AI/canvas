@@ -11,6 +11,7 @@ export interface JudgeProgressResult {
   runStatus: string;
 }
 
+// TODO(port:A-FN): reconcileJudgeProgress: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function reconcileJudgeProgress(options: {
   runDir: string;
   runId: string;
@@ -63,11 +64,13 @@ export async function reconcileJudgeProgress(options: {
   };
 }
 
+// TODO(port:A-FN): hasCompleteVerdictSet: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function hasCompleteVerdictSet(
   runDir: string,
   runId: string,
   scenario: string,
 ): Promise<boolean> {
+  // TODO(port:A-CALLBACK): map callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   return (await Promise.all(AXIS_CODES.map(async (axis) => {
     const path = resolve(runDir, scenario, `judge-${axis}.json`);
     let source: string;
@@ -107,6 +110,7 @@ function asRecord(value: unknown, source: string): JsonRecord {
   return value as JsonRecord;
 }
 
+// TODO(port:A-FN): writeAtomic: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function writeAtomic(path: string, contents: string): Promise<void> {
   const temporaryPath = resolve(dirname(path), `.${randomUUID()}.tmp`);
   await writeFile(temporaryPath, contents, "utf8");

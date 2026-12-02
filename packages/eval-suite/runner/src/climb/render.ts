@@ -43,6 +43,7 @@ interface Views { BOARD_VIEW_WIDTH: number }
 
 interface CanvasModules { toolkit: Toolkit; lints: Lints; render: Render; rasterize: Rasterize; views: Views }
 
+// TODO(port:A-FN): loadCanvas: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function loadCanvas(root: string): Promise<CanvasModules> {
   const packages = resolve(root, "packages");
   const headless = (await import(resolve(packages, "text-measure/src/headless.ts"))) as Headless;
@@ -150,6 +151,7 @@ function countBy<T>(items: T[], key: (item: T) => string): Record<string, number
   return counts;
 }
 
+// TODO(port:A-FN): runRender: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function runRender(argv: string[]): Promise<void> {
   const flags = parseFlags(argv, ["--round", "--lint-root", "--climb-root", "--view-width"]);
   const viewWidthFlag = flags.get("--view-width");

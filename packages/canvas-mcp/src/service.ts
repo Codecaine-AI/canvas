@@ -570,6 +570,7 @@ export function createCanvasService(options: CanvasServiceOptions) {
     return text(JSON.stringify(index));
   }
 
+  // TODO(port:A-CALLBACK): toolkit: convertible: no await or throw in try, no runner in reach, no returned Promise
   async function toolkit(name: string, args: Record<string, unknown>): Promise<CanvasToolResult> {
     // The board this edit runs on: a canvas_open in flight can replace `active` during the await.
     const file = active;
@@ -591,6 +592,8 @@ export function createCanvasService(options: CanvasServiceOptions) {
     return { ...toolResult(content, result.isError), _meta: { canvasId: file.canvasId } };
   }
 
+  // TODO(port:A-CALLBACK): readResource: convertible: no await or throw in try, no runner in reach, no returned Promise
+  // TODO(port:A-CALLBACK): call: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   return {
     /** Server tools first, then the toolkit roster in the agent's registration order. */
     listTools(): CanvasToolDeclaration[] {
