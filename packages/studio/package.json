@@ -20,6 +20,8 @@
     "effect": "4.1.6"
   },
   "devDependencies": {
+    "@effect/ui-devtools": "file:../../.mirror/effect-ui-devtools-0.0.0-9a74c82.tgz",
+    "@effect/ui-kit": "file:../../.mirror/effect-ui-kit-0.0.0-9a74c82.tgz",
     "@tailwindcss/postcss": "^4",
     "@types/bun": "latest",
     "@types/node": "^24",
