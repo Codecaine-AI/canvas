@@ -58,10 +58,16 @@ function collectSelfAndAncestors(document: InteractiveCanvasDocument, objectId: 
   return ids;
 }
 
+function numAt(numbers: readonly number[], index: number): number {
+  const value = numbers[index];
+  if (value === undefined) throw new Error("expected a number at index " + index);
+  return value;
+}
+
 /** True if `path`'s first rendered point (`M x y`) sits CONNECTOR_END_GAP_PX short of `anchor`, collinear with `neighbor`. */
 function pathStartsNearAnchor(path: string, anchor: { x: number; y: number }): boolean {
   const numbers = [...path.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
-  const renderedStart = { x: numbers[0], y: numbers[1] };
+  const renderedStart = { x: numAt(numbers, 0), y: numAt(numbers, 1) };
   const gap = Math.hypot(renderedStart.x - anchor.x, renderedStart.y - anchor.y);
   return Math.abs(gap - CONNECTOR_END_GAP_PX) < 0.5;
 }
@@ -69,7 +75,7 @@ function pathStartsNearAnchor(path: string, anchor: { x: number; y: number }): b
 /** True if `path`'s last rendered point sits CONNECTOR_END_GAP_PX short of `anchor`. */
 function pathEndsNearAnchor(path: string, anchor: { x: number; y: number }): boolean {
   const numbers = [...path.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
-  const renderedEnd = { x: numbers[numbers.length - 2], y: numbers[numbers.length - 1] };
+  const renderedEnd = { x: numAt(numbers, numbers.length - 2), y: numAt(numbers, numbers.length - 1) };
   const gap = Math.hypot(renderedEnd.x - anchor.x, renderedEnd.y - anchor.y);
   return Math.abs(gap - CONNECTOR_END_GAP_PX) < 0.5;
 }

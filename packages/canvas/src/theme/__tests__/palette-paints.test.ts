@@ -646,6 +646,7 @@ describe("schematic shapes, icons, stickies, connectors", () => {
       expect(oklabLightness(note.fill) - oklabLightness(resolveShapePaint(nodeColor, LIGHT).fill)).toBeGreaterThanOrEqual(0.03);
     }
     expect(contrastRatio(note.text, note.fill)).toBeGreaterThanOrEqual(4.5);
+    if (note.border === null) throw new Error("expected a note border");
     expect(contrastRatio(note.border, note.fill)).toBeGreaterThanOrEqual(1.2);
   });
 

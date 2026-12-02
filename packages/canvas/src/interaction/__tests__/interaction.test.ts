@@ -28,14 +28,14 @@ function makeObject(overrides: Partial<InteractiveCanvasObject> & { id: string }
 }
 
 function makeDocument(
-  objects: InteractiveCanvasObject[],
+  objects: readonly InteractiveCanvasObject[],
   connections: InteractiveCanvasConnection[] = [],
 ): InteractiveCanvasDocument {
   return {
     schemaVersion: 1,
     id: "test-doc",
     mode: "diagram",
-    objects,
+    objects: [...objects],
     connections,
   };
 }
@@ -116,6 +116,7 @@ function expectOrthogonalPolyline(points: ReadonlyArray<{ x: number; y: number }
   for (let index = 1; index < points.length; index += 1) {
     const previous = points[index - 1];
     const current = points[index];
+    if (previous === undefined || current === undefined) throw new Error("expected adjacent polyline points");
     const dx = Math.abs(current.x - previous.x);
     const dy = Math.abs(current.y - previous.y);
     expect(dx <= 0.01 || dy <= 0.01).toBe(true);
@@ -315,7 +316,7 @@ describe("interaction: connector-endpoint-drag (3.2.2)", () => {
 
   it("clears stored waypoints when releasing a waypointed endpoint onto a different object", () => {
     const baseDocument = endpointDoc();
-    const document = {
+    const document: InteractiveCanvasDocument = {
       ...baseDocument,
       connections: [
         {
@@ -338,7 +339,7 @@ describe("interaction: connector-endpoint-drag (3.2.2)", () => {
       {
         type: "canvas.updateConnection",
         connectionId: "c1",
-        patch: { to: { objectId: "c", anchor: expect.any(String) }, waypoints: undefined },
+        patch: { to: { objectId: "c", anchor: expect.any(String) } },
       },
     ]);
   });
@@ -638,7 +639,7 @@ describe("interaction: connector-bend-drag", () => {
       {
         type: "canvas.updateConnection",
         connectionId: "c1",
-        patch: { waypoints: undefined },
+        patch: {},
       },
     ]);
   });
@@ -719,7 +720,7 @@ describe("interaction: connector-create from edge ports (3.3.2)", () => {
     const icon = makeObject({
       id: "icon-a",
       type: "icon",
-      icon: "person",
+      icon: "agent",
       text: "Interviewee Response",
       geometry: { x: 10, y: 20, width: 87, height: 87 },
     });

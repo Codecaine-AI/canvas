@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import ts from "typescript";
+// TypeScript 7 (the pin) has no JS compiler API, so the layer check reads imports with TypeScript 5.
+import ts from "typescript-compiler-api";
 
 /**
  * Layout law for packages/canvas/src.
@@ -10,6 +11,8 @@ import ts from "typescript";
  * Layer diagram (lower layers may never import higher layers):
  *
  *   ui (orthogonal; imports no first-party code outside ui/)
+ *   lib (foundation; every layer may import it, and it imports no first-party
+ *        code: the repo-local copies of shared packages such as invariant)
  *   theme -> state -> objects -> interaction (kernel) -> connectors -> stage core -> navigation
  *                                                                                           \
  *                                                                                            -> stage/viewer
@@ -116,8 +119,9 @@ function importEdges(filePath: string): ImportEdge[] {
 // Every layout rule checks the same source tree.
 const sourceImportEdges = sourceFiles(SRC_ROOT).flatMap(importEdges);
 
+/** First-party edges between layers. lib/ is a foundation every layer may use, so its edges are left out. */
 function firstPartyEdges(): ImportEdge[] {
-  return sourceImportEdges.filter((edge) => edge.target !== null);
+  return sourceImportEdges.filter((edge) => edge.target !== null && !edge.target.startsWith("lib/"));
 }
 
 function edgesFromDir(dir: string): ImportEdge[] {
@@ -187,6 +191,14 @@ describe("import boundaries", () => {
     }
   });
 
+  test("lib/ is a foundation: it imports no first-party code", () => {
+    expect(
+      formatEdges(
+        sourceImportEdges.filter((edge) => edge.importer.startsWith("lib/") && edge.target !== null),
+      ),
+    ).toEqual([]);
+  });
+
   test("ui/ is orthogonal: first-party imports stay inside ui/", () => {
     expect(
       formatEdges(edgesFromDir("ui").filter((edge) => !targetStartsWith(edge, ["ui/"]))),
@@ -221,6 +233,7 @@ describe("import boundaries", () => {
     expect(
       formatEdges(sourceImportEdges.filter((edge) => edge.importer === "theme/canvas-style.ts")),
     ).toEqual([
+      "theme/canvas-style.ts -> ../lib/invariant",
       "theme/canvas-style.ts -> ../state/schema/colors",
       "theme/canvas-style.ts -> ./color-math",
       "theme/canvas-style.ts -> @codecaine-ai/design-system",

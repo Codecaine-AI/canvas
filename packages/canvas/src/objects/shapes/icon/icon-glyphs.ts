@@ -4,6 +4,7 @@ import { CANVAS_ICON_GLYPHS, type CanvasIconGlyph } from "../../../state/schema/
 import { BRAND_ICON_COLORS, BRAND_ICON_GLYPH_ELEMENTS } from "./icon-glyph-data-brands.generated";
 import { TABLER_ICON_GLYPH_ELEMENTS } from "./icon-glyph-data-tabler.generated";
 import { GENERATED_ICON_GLYPH_ELEMENTS } from "./icon-glyph-data.generated";
+import { invariant } from "../../../lib/invariant";
 
 /**
  * Icon glyph registry for the `icon` object type (FigJam parity — see
@@ -321,11 +322,7 @@ function isBrandIconGlyphId(id: IconGlyphId): id is BrandIconGlyphId {
  */
 function generatedGlyph(table: Record<string, GeneratedGlyph>, id: IconGlyphId): GeneratedGlyph {
   const generated = table[id];
-  if (!generated) {
-    throw new Error(
-      `icon-glyphs: no generated glyph data for "${id}" — add it to tools/dev-icons/manifest.json and re-run \`bun tools/dev-icons/generate.ts\``,
-    );
-  }
+  invariant(generated, `icon-glyphs: no generated glyph data for "${id}" — add it to tools/dev-icons/manifest.json and re-run \`bun tools/dev-icons/generate.ts\``);
   return generated;
 }
 
@@ -339,11 +336,7 @@ function glyphDefinition(id: IconGlyphId, source: IconGlyphSource, generated: Ge
     ({ label, category } = GENERIC_GLYPH_META[id]);
   }
   const brandColor = isBrandIconGlyphId(id) ? BRAND_ICON_COLORS[id] : undefined;
-  if (isBrandIconGlyphId(id) && !brandColor) {
-    throw new Error(
-      `icon-glyphs: no brand color for "${id}" — add its Simple Icons "hex" to tools/dev-icons/manifest.json and re-run \`bun tools/dev-icons/generate.ts\``,
-    );
-  }
+  invariant(!isBrandIconGlyphId(id) || Boolean(brandColor), `icon-glyphs: no brand color for "${id}" — add its Simple Icons "hex" to tools/dev-icons/manifest.json and re-run \`bun tools/dev-icons/generate.ts\``);
   return {
     id,
     label,

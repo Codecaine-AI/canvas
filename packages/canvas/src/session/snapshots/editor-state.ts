@@ -19,7 +19,7 @@ export interface EditorStateSnapshot {
   frame: AgentRect;
   selection: Array<{ id: string; type: string; text: string }>;
   boundaryArrowCount: number;
-  viewport?: AgentSessionViewport;
+  viewport?: AgentSessionViewport | undefined;
 }
 
 function rect(r: AgentRect): string {

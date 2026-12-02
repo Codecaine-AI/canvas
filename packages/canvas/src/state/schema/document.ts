@@ -15,16 +15,16 @@ export type CanvasViewport = {
 export type InteractiveCanvasDocument = {
   schemaVersion: 1;
   id: string;
-  title?: string;
+  title?: string | undefined;
   /** Markdown describing what the board represents, its pieces, and how it reads. */
-  description?: string;
+  description?: string | undefined;
   mode: InteractiveCanvasMode;
-  viewport?: CanvasViewport;
+  viewport?: CanvasViewport | undefined;
   size?: {
     width: number;
     height: number;
-  };
+  } | undefined;
   objects: InteractiveCanvasObject[];
   connections: InteractiveCanvasConnection[];
-  annotations?: InteractiveCanvasAnnotation[];
+  annotations?: InteractiveCanvasAnnotation[] | undefined;
 };

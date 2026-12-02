@@ -41,8 +41,8 @@ import { defineWorkflowTool } from "./workflow-tool";
 
 /** What `annotate` was sent. A null `objectId` or `thread` counts as absent. */
 export interface AnnotateFields {
-  objectId?: string | null;
-  thread?: string | null;
+  objectId?: string | null | undefined;
+  thread?: string | null | undefined;
   body: string;
 }
 
@@ -194,7 +194,7 @@ function replyInThread(
   };
 }
 
-// TODO(port:A-CALLBACK): invoke: it returns `runtime.annotate({ objectId: params.objectId,...`, which may be a Promise
+// `invoke` is async only for the WorkflowTool contract; the runtime call is sync, so there is no I/O to port.
 export const annotate = defineWorkflowTool({
   name: "annotate",
   label: "Annotate",

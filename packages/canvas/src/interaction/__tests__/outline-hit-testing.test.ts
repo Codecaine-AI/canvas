@@ -40,12 +40,12 @@ const shortSection: InteractiveCanvasObject = {
   geometry: { x: 0, y: 0, width: 100, height: 20 },
 };
 
-function doc(objects: InteractiveCanvasObject[]): InteractiveCanvasDocument {
+function doc(objects: readonly InteractiveCanvasObject[]): InteractiveCanvasDocument {
   return {
     schemaVersion: 1,
     id: "outline-hit-doc",
     mode: "diagram",
-    objects,
+    objects: [...objects],
     connections: [],
   };
 }
@@ -89,7 +89,7 @@ describe("hitTestObjects (D16)", () => {
     const person: InteractiveCanvasObject = {
       id: "person",
       type: "icon",
-      icon: "person",
+      icon: "agent",
       text: "Adapt Question Based on Interview History",
       geometry: { x: 10, y: 20, width: 120, height: 140 },
       style: { shape: "icon" },

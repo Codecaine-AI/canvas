@@ -14,7 +14,7 @@ export type CanvasArrowDirection = "none" | "forward" | "back" | "both";
 
 export type CanvasConnectionEndpoint = {
   objectId: string;
-  anchor?: Anchor | "center";
+  anchor?: Anchor | "center" | undefined;
   /**
    * Relative anchor point on the endpoint object's bounds, as
    * [0..1, 0..1] fractions of (width, height) from the top-left corner.
@@ -22,29 +22,29 @@ export type CanvasConnectionEndpoint = {
    * precise anchor than the coarse `anchor` side; when absent, routing
    * falls back to `anchor` / auto-picked sides.
    */
-  position?: [number, number];
+  position?: [number, number] | undefined;
 };
 
 export type InteractiveCanvasConnection = {
   id: string;
   from: CanvasConnectionEndpoint;
   to: CanvasConnectionEndpoint;
-  label?: string;
-  style?: CanvasConnectionStyle;
-  arrow?: CanvasArrowDirection;
+  label?: string | undefined;
+  style?: CanvasConnectionStyle | undefined;
+  arrow?: CanvasArrowDirection | undefined;
    /**
    * Stroke color pick for this connector (P1, OBJECT-DEF-OVERHAUL.md D1/D12)
    * — a swatch id from the closed 10-id roster, resolved to a stroke hex via
    * palette.ts's connector role cells. Absent means the default neutral gray
    * pick ("gray"); arrowheads inherit the stroke.
    */
-  color?: CanvasColor;
+  color?: CanvasColor | undefined;
   /**
    * Optional world-space polyline override (D33 thread B). When present,
    * `routeConnection` honors these points verbatim instead of recomputing
    * an obstacle-avoiding route. Each entry is a [x, y] world coordinate.
    */
-  waypoints?: Array<[number, number]>;
+  waypoints?: Array<[number, number]> | undefined;
   /**
    * Optional pin for the label chip along the ROUTED path (S1.1). Absent —
    * the default — leaves the chip at the route's arc-length midpoint, which
@@ -64,5 +64,5 @@ export type InteractiveCanvasConnection = {
    * clamped, so a malformed pin falls back to the midpoint rather than
    * silently landing somewhere the author did not ask for.
    */
-  labelPosition?: { along: number; offset?: number };
+  labelPosition?: { along: number; offset?: number | undefined } | undefined;
 };

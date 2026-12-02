@@ -21,6 +21,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Resvg } from "@resvg/resvg-js";
+import { Data, Effect } from "effect";
+import { runSyncFacade } from "../lib/facade";
 
 /** text-measure's fonts/ directory, resolved through the package's "./fonts/*" export. */
 const FONTS_DIR = dirname(
@@ -95,34 +97,42 @@ function elementRect(tag: string): SvgViewport | null {
  * entered. Harness crop renders cull these elements at the document boundary;
  * this is a final guard against a future call-site regression.
  */
-function validateClipElements(svg: string, viewport: SvgViewport, rootTag: string): void {
+/** An SVG the rasterizer refuses before it enters native code. The message names the defect. */
+export class RasterSvgError extends Data.TaggedError("RasterSvgError")<{ readonly message: string }> {}
+
+function refuse(message: string): RasterSvgError {
+  return new RasterSvgError({ message });
+}
+
+function validateClipElements(svg: string, viewport: SvgViewport, rootTag: string): RasterSvgError | undefined {
   const nestedSvgs = [...svg.matchAll(/<svg\b[^>]*>/gi)].map((match) => match[0]);
   for (const [index, tag] of nestedSvgs.entries()) {
     if (index === 0 && tag === rootTag) continue;
     const rect = elementRect(tag);
     if (!rect || !rectIntersectsViewport(rect, viewport)) {
-      throw new Error("SVG contains a degenerate or off-viewport nested SVG.");
+      return refuse("SVG contains a degenerate or off-viewport nested SVG.");
     }
   }
 
   for (const match of svg.matchAll(/<[^/!][^>]*\bfilter\s*=\s*["'][^"']+["'][^>]*>/gi)) {
     const rect = elementRect(match[0]);
     if (!rect || !rectIntersectsViewport(rect, viewport)) {
-      throw new Error("SVG contains a degenerate or off-viewport filtered element.");
+      return refuse("SVG contains a degenerate or off-viewport filtered element.");
     }
   }
+  return undefined;
 }
 
-function prepareSvgForRasterization(svg: string): string {
+function prepareSvgForRasterization(svg: string): string | RasterSvgError {
   const rootTag = /^\s*(<svg\b[^>]*>)/i.exec(svg)?.[1];
-  if (!rootTag) throw new Error("Raster SVG must start with a root <svg> element.");
+  if (!rootTag) return refuse("Raster SVG must start with a root <svg> element.");
 
   const declaredWidth = svgLength(rootTag, "width");
   const declaredHeight = svgLength(rootTag, "height");
   if (!Number.isFinite(declaredWidth) || !Number.isFinite(declaredHeight)
     || declaredWidth === undefined || declaredHeight === undefined
     || declaredWidth <= 0 || declaredHeight <= 0) {
-    throw new Error("Raster SVG width and height must be finite positive pixel lengths.");
+    return refuse("Raster SVG width and height must be finite positive pixel lengths.");
   }
 
   const width = Math.min(MAX_RASTER_DIMENSION, Math.max(1, Math.round(declaredWidth)));
@@ -132,7 +142,7 @@ function prepareSvgForRasterization(svg: string): string {
   if (viewBoxValue !== undefined) {
     const parts = viewBoxValue.trim().split(/[\s,]+/).map(Number);
     if (parts.length !== 4 || !parts.every(Number.isFinite) || parts[2]! <= 0 || parts[3]! <= 0) {
-      throw new Error("Raster SVG viewBox must have finite coordinates and positive dimensions.");
+      return refuse("Raster SVG viewBox must have finite coordinates and positive dimensions.");
     }
     viewport = { x: parts[0]!, y: parts[1]!, width: parts[2]!, height: parts[3]! };
   }
@@ -143,13 +153,28 @@ function prepareSvgForRasterization(svg: string): string {
     height,
   );
   const normalizedSvg = svg.replace(rootTag, normalizedRoot);
-  validateClipElements(normalizedSvg, viewport, normalizedRoot);
-  return normalizedSvg;
+  return validateClipElements(normalizedSvg, viewport, normalizedRoot) ?? normalizedSvg;
 }
 
-/** Rasterize a complete standalone <svg> string at its declared pixel size. */
+/**
+ * Rasterize a complete standalone <svg> string at its declared pixel size.
+ * Fails with `RasterSvgError` for an SVG resvg would abort on.
+ */
+export function rasterizeSvgToPngEffect(svg: string): Effect.Effect<RenderPngResult, RasterSvgError> {
+  return Effect.suspend(() => {
+    const preparedSvg = prepareSvgForRasterization(svg);
+    return preparedSvg instanceof RasterSvgError
+      ? Effect.fail(preparedSvg)
+      : Effect.sync(() => rasterizePrepared(preparedSvg));
+  });
+}
+
+/** Sync facade of `rasterizeSvgToPngEffect`: throws the `RasterSvgError` (same messages as before). */
 export function rasterizeSvgToPng(svg: string): RenderPngResult {
-  const preparedSvg = prepareSvgForRasterization(svg);
+  return runSyncFacade(rasterizeSvgToPngEffect(svg));
+}
+
+function rasterizePrepared(preparedSvg: string): RenderPngResult {
   const fontFiles = bundledFontFiles();
   const resvg = new Resvg(preparedSvg, {
     font: {

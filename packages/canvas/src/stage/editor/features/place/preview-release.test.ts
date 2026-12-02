@@ -15,7 +15,6 @@ const event = {
   hit: { kind: "canvas" },
   shiftKey: false,
   altKey: false,
-  ctrlKey: false,
   metaKey: false,
 } satisfies CanvasPointerEvent;
 

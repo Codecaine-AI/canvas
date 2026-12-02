@@ -13,6 +13,8 @@ import type {
   CanvasArrowDirection,
   InteractiveCanvasConnection,
 } from "./connections";
+import { Data, Effect } from "effect";
+import { runSyncFacade } from "../../lib/facade";
 import { isCanvasColor } from "./colors";
 import type { CanvasColor } from "./colors";
 import type { InteractiveCanvasDocument } from "./document";
@@ -35,7 +37,7 @@ export type CanvasValidationResult =
       ok: true;
       document: InteractiveCanvasDocument;
       /** Non-fatal normalization notes — e.g. an unknown color id was dropped. */
-      warnings?: CanvasValidationIssue[];
+      warnings?: CanvasValidationIssue[] | undefined;
     }
   | { ok: false; issues: CanvasValidationIssue[] };
 
@@ -708,11 +710,26 @@ export function validateInteractiveCanvasDocument(value: unknown): CanvasValidat
   };
 }
 
+/** A value the canvas validator refuses. The message lists the issues. */
+export class CanvasDocumentInvalidError extends Data.TaggedError("CanvasDocumentInvalidError")<{
+  readonly message: string;
+}> {}
+
+/** The validated, normalized document, or `CanvasDocumentInvalidError` listing every issue. */
+export function interactiveCanvasDocumentEffect(
+  value: unknown,
+): Effect.Effect<InteractiveCanvasDocument, CanvasDocumentInvalidError> {
+  return Effect.suspend(() => {
+    const validation = validateInteractiveCanvasDocument(value);
+    if (validation.ok) return Effect.succeed(validation.document);
+    const detail = validation.issues
+      .map((issue) => `${issue.path}: ${issue.message}`)
+      .join("; ");
+    return Effect.fail(new CanvasDocumentInvalidError({ message: `Invalid interactive canvas document: ${detail}` }));
+  });
+}
+
+/** Sync facade of `interactiveCanvasDocumentEffect`: throws the `CanvasDocumentInvalidError`. */
 export function assertInteractiveCanvasDocument(value: unknown): InteractiveCanvasDocument {
-  const validation = validateInteractiveCanvasDocument(value);
-  if (validation.ok) return validation.document;
-  const detail = validation.issues
-    .map((issue) => `${issue.path}: ${issue.message}`)
-    .join("; ");
-  throw new Error(`Invalid interactive canvas document: ${detail}`);
+  return runSyncFacade(interactiveCanvasDocumentEffect(value));
 }

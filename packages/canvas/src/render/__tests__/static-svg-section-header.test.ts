@@ -123,9 +123,12 @@ describe("a cut section title paints its ellipsis in the title font", () => {
     const layout = titleChipLayout(zone, LIGHT);
     expect(layout.truncated).toBe(true);
     const title = /<text ([^>]*)>BUN SE…<\/text>/.exec(svg);
-    expect(title).not.toBeNull();
-    expect(title![1]).toContain('font-weight="600"');
-    expect(Number(/letter-spacing="([^"]+)"/.exec(title![1])![1])).toBeCloseTo(1.12, 8);
+    const titleAttrs = title?.[1];
+    if (titleAttrs === undefined) throw new Error("expected the title text element");
+    expect(titleAttrs).toContain('font-weight="600"');
+    const spacing = /letter-spacing="([^"]+)"/.exec(titleAttrs)?.[1];
+    if (spacing === undefined) throw new Error("expected a letter-spacing attribute");
+    expect(Number(spacing)).toBeCloseTo(1.12, 8);
     expect(svg).not.toContain("127.0");
   });
 });

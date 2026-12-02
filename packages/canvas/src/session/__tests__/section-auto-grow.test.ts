@@ -286,7 +286,7 @@ describe("section auto-grow", () => {
       expected: { x: 40, y: 100, width: 961.5, height: 600 },
     },
   ])("$name, and replays the same after accept", ({ objects, frame, mover, dx, expected }) => {
-    const baseline = makeDocument(objects);
+    const baseline = makeDocument([...objects]);
     const session = makeTestSession(baseline, [frame]);
 
     runOp(session, "move", { id: mover, by: { dx, dy: 0 } });

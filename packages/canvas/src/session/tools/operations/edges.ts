@@ -92,7 +92,7 @@ import {
 import { routedPolyline } from "../../../board/lints/geometry";
 import { snapCoordinate, snapPoint } from "../grid";
 import { defineOperationTool } from "./operation-tool";
-import type { OpContext, OpOutcome } from "./op-context";
+import type { ConnectionMergePatch, OpContext, OpOutcome } from "./op-context";
 import {
   EdgeStylePatch,
   Id,
@@ -206,7 +206,7 @@ export const changeConnection = defineOperationTool({
     const patch = {
       ...p.patch,
       ...(dropsRoute ? { waypoints: undefined } : {}),
-    } as ConnectionPatch;
+    } as ConnectionMergePatch;
 
     return ctx.mergeConnection(
       p.id,
@@ -499,10 +499,10 @@ function applyShift(ctx: OpContext, id: string, shift: RouteShift): OpOutcome {
   const commit = commitBendPolyline(dragged);
 
   const notes: string[] = [];
-  let patch: ConnectionPatch;
+  let patch: ConnectionMergePatch;
   if (commit.clearedWaypoints) {
     notes.push("the shift straightened the wire, so its manual route is gone and the router owns it again");
-    patch = { waypoints: undefined } as ConnectionPatch;
+    patch = { waypoints: undefined } as ConnectionMergePatch;
   } else {
     // The same endpoint re-pins the pointer commit path writes: a shift that
     // pulls the wire off its anchor point has to say where it now meets the
@@ -575,7 +575,7 @@ function applyReset(ctx: OpContext, id: string): OpOutcome {
     ...(connection.to.position !== undefined
       ? { to: withoutPositionPin(connection.to) as Endpoint }
       : {}),
-  } as ConnectionPatch;
+  } as ConnectionMergePatch;
   return ctx.mergeConnection(id, patch, `route ${id} reset`);
 }
 

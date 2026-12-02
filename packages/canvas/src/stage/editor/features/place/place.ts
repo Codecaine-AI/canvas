@@ -55,7 +55,7 @@ export type PlaceGesture = {
   tool: CanvasTool;
   objectType: InteractiveCanvasObjectType;
   /** Catalog-entry variant (direction/icon/label) captured from ctx.armedShape at gesture start. */
-  variant?: ArmedShapeVariant;
+  variant?: ArmedShapeVariant | undefined;
   startWorld: CanvasPoint;
   currentWorld: CanvasPoint;
 };

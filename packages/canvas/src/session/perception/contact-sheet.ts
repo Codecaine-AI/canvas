@@ -21,6 +21,7 @@ import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../../theme/canvas-style
 
 import { rasterizeSvgToPng } from "../../render/rasterize";
 import { PLACEABLE_SHAPE_TYPES } from "../tools/placeable-types";
+import { invariant } from "../../lib/invariant";
 
 type Family =
   | "containers"
@@ -102,9 +103,7 @@ function positiveDefaultSize(type: InteractiveCanvasObjectType): {
   height: number;
 } {
   const { width, height } = OBJECT_TYPE_DEFAULTS[type].geometry;
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    throw new Error(`Invalid default geometry for object type ${type}.`);
-  }
+  invariant(Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0, `Invalid default geometry for object type ${type}.`);
   return { width, height };
 }
 

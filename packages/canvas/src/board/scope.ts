@@ -18,6 +18,7 @@ import {
   boundsForGeometries,
   sectionDescendantIds,
 } from "../state/geometry";
+import { invariant } from "../lib/invariant";
 
 export interface ScopeResolution {
   frame: CanvasGeometry;
@@ -31,12 +32,8 @@ export function resolveScope(
 ): ScopeResolution {
   const byId = new Map(document.objects.map((object) => [object.id, object]));
   const unknown = requestedObjectIds.filter((id) => !byId.has(id));
-  if (unknown.length > 0) {
-    throw new Error(`resolveScope: unknown object id(s): ${unknown.join(", ")}.`);
-  }
-  if (requestedObjectIds.length === 0) {
-    throw new Error("resolveScope: the scope must contain at least one object.");
-  }
+  invariant(unknown.length === 0, `resolveScope: unknown object id(s): ${unknown.join(", ")}.`);
+  invariant(requestedObjectIds.length > 0, "resolveScope: the scope must contain at least one object.");
 
   const resolvedIds = new Set(requestedObjectIds);
   for (const id of requestedObjectIds) {
@@ -51,9 +48,7 @@ export function resolveScope(
     scopedObjects.map((object) => object.geometry),
     0,
   );
-  if (!bounds) {
-    throw new Error("resolveScope: the scope has no geometry.");
-  }
+  invariant(bounds, "resolveScope: the scope has no geometry.");
 
   const scopeObjectIds = scopedObjects.map((object) => object.id);
   const boundaryArrowCount = document.connections.filter((connection) => (

@@ -41,7 +41,7 @@ describe("exportFilenameFor", () => {
   });
 
   it("falls back to canvas when neither survives sanitization", () => {
-    expect(exportFilenameFor(makeDocument({ id: "///", title: undefined }), "svg")).toBe(
+    expect(exportFilenameFor(makeDocument({ id: "///" }), "svg")).toBe(
       "canvas.svg",
     );
   });

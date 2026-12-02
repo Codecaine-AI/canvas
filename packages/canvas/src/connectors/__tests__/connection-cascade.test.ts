@@ -110,7 +110,7 @@ describe("resolveConnectionCascade", () => {
     const object = rectObject({
       id: "person-1",
       type: "icon",
-      icon: "person",
+      icon: "agent",
       text: "Adapt Question Based on Interview History",
       geometry: { x: 10, y: 20, width: 120, height: 140 },
       style: { shape: "icon" },

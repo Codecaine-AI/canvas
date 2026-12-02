@@ -39,6 +39,12 @@ import type {
   ObjectPatch,
 } from "../schemas";
 
+/**
+ * A connection patch as the merge reads it: an own `undefined` clears the
+ * field (a dropped manual route is `waypoints: undefined`).
+ */
+export type ConnectionMergePatch = { [K in keyof ConnectionPatch]?: ConnectionPatch[K] | undefined };
+
 /** The result of applying one well-formed, state-valid operation. */
 export type OpOutcome =
   /** A completed mutation; `summary` is the APPLIED line without its prefix. */
@@ -112,7 +118,7 @@ export interface OpContext {
   /** Validate a supplied endpoint; an omitted endpoint is valid. */
   requireEndpoint(field: "from" | "to", endpoint?: Endpoint): string[];
   /** Compare supplied endpoints only when both sides of a patch are present. */
-  requireDistinctEndpoints(from?: Endpoint, to?: Endpoint): string[];
+  requireDistinctEndpoints(from?: Pick<Endpoint, "objectId">, to?: Pick<Endpoint, "objectId">): string[];
   requireNotLastSection(id: string): string[];
 
   // ── Lock gates ───────────────────────────────────────────────────────────
@@ -179,7 +185,7 @@ export interface OpContext {
   /** Merge a patch onto an edge. */
   mergeConnection(
     id: string,
-    patch: ConnectionPatch,
+    patch: ConnectionMergePatch,
     summary: string,
     notes?: readonly string[],
   ): OpOutcome;

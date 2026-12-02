@@ -40,7 +40,7 @@ type TextRectCase = {
   def: ObjectDef;
   sizeName: (typeof SIZE_CASES)[number]["name"];
   scale: number;
-  direction?: CanvasShapeDirection;
+  direction?: CanvasShapeDirection | undefined;
 };
 
 function rectCorners(rect: LocalRect): RectCorner[] {

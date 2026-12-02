@@ -39,6 +39,7 @@ import { StringEnum } from "@mariozechner/pi-ai";
 
 import { OBJECT_PREFERENCES } from "../../objects/registry";
 import { SHAPE_OBJECT_TYPES } from "../perception/op-surface";
+import { invariant } from "../../lib/invariant";
 
 /** The document type that carries a glyph — never a placeable name. */
 const ICON_CARRIER: InteractiveCanvasObjectType = "icon";
@@ -69,7 +70,7 @@ export type FoldedTypeName = PlaceableTypeName;
 /** The document fields a folded name lowers to. */
 export interface DocumentTypeFields {
   readonly type: InteractiveCanvasObjectType;
-  readonly icon?: CanvasIconGlyph;
+  readonly icon?: CanvasIconGlyph | undefined;
 }
 
 const GLYPH_SET: ReadonlySet<string> = new Set<string>(CANVAS_ICON_GLYPHS);
@@ -114,7 +115,7 @@ export function toDocumentFields(placeableType: FoldedTypeName): DocumentTypeFie
   if (placeableType !== ICON_CARRIER && SHAPE_OBJECT_TYPES.has(placeableType)) {
     return { type: placeableType as InteractiveCanvasObjectType };
   }
-  throw new Error(`Unknown placeable type: ${placeableType}`);
+  invariant(false, `Unknown placeable type: ${placeableType}`);
 }
 
 /**
@@ -153,12 +154,8 @@ export function glyphForPlaceableType(placeableType: FoldedTypeName): CanvasIcon
 // owns would make a bare name mean two things, so it fails loudly here —
 // rename the glyph or the shape before it ships.
 const overlapping = CANVAS_ICON_GLYPHS.filter((glyph) => SHAPE_OBJECT_TYPES.has(glyph));
-if (overlapping.length > 0) {
-  throw new Error(
-    `Glyph ids collide with shape types: [${overlapping.join(", ")}]. The rosters must be `
-      + "disjoint — one string names one drawing. Rename one side.",
-  );
-}
+invariant(overlapping.length === 0, `Glyph ids collide with shape types: [${overlapping.join(", ")}]. The rosters must be `
+      + "disjoint — one string names one drawing. Rename one side.");
 
 // Every registry name resolves to exactly one document lowering.
 const unresolved = OBJECT_PREFERENCES
@@ -166,22 +163,14 @@ const unresolved = OBJECT_PREFERENCES
   .filter(
     (name) => name === ICON_CARRIER || (!GLYPH_SET.has(name) && !SHAPE_OBJECT_TYPES.has(name)),
   );
-if (unresolved.length > 0) {
-  throw new Error(
-    `object-preferences.json names outside both schema rosters: [${unresolved.join(", ")}]. `
-      + "Every registry name must be a glyph id or a placeable shape type.",
-  );
-}
+invariant(unresolved.length === 0, `object-preferences.json names outside both schema rosters: [${unresolved.join(", ")}]. `
+      + "Every registry name must be a glyph id or a placeable shape type.");
 
 // Every glyph is placeable — a glyph missing from the registry would render in
 // documents but be unreachable and undocumented on the tool surface.
 const unregistered = CANVAS_ICON_GLYPHS.filter((glyph) => !PLACEABLE_TYPE_SET.has(glyph));
-if (unregistered.length > 0) {
-  throw new Error(
-    `Glyphs missing from object-preferences.json: [${unregistered.join(", ")}]. Every glyph `
-      + "needs a registry entry (meaning, scenarios, color).",
-  );
-}
+invariant(unregistered.length === 0, `Glyphs missing from object-preferences.json: [${unregistered.join(", ")}]. Every glyph `
+      + "needs a registry entry (meaning, scenarios, color).");
 
 // And so is every shape type the schema still carries (minus the carrier and
 // the kinds with their own gestures) — the schema roster and the registry move
@@ -189,16 +178,10 @@ if (unregistered.length > 0) {
 const unlisted = [...SHAPE_OBJECT_TYPES].filter(
   (type) => type !== ICON_CARRIER && !PLACEABLE_TYPE_SET.has(type),
 );
-if (unlisted.length > 0) {
-  throw new Error(
-    `Shape types missing from object-preferences.json: [${unlisted.join(", ")}]. Every `
-      + "placeable shape needs a registry entry (meaning, scenarios, color).",
-  );
-}
+invariant(unlisted.length === 0, `Shape types missing from object-preferences.json: [${unlisted.join(", ")}]. Every `
+      + "placeable shape needs a registry entry (meaning, scenarios, color).");
 
-if (PLACEABLE_TYPE_SET.size !== PLACEABLE_TYPES.length) {
-  throw new Error("The folded type roster contains duplicates.");
-}
+invariant(PLACEABLE_TYPE_SET.size === PLACEABLE_TYPES.length, "The folded type roster contains duplicates.");
 
 // ---------------------------------------------------------------------------
 // Tool schema
@@ -208,6 +191,6 @@ if (PLACEABLE_TYPE_SET.size !== PLACEABLE_TYPES.length) {
  * The `type` enum every place/swap gesture declares. Lives here rather than in
  * schemas.ts so the roster and the enum that publishes it cannot drift apart.
  */
-export const PlaceableType = StringEnum([...PLACEABLE_TYPES], {
+export const PlaceableType: ReturnType<typeof StringEnum<readonly PlaceableTypeName[]>> = StringEnum([...PLACEABLE_TYPES], {
   description: "The shape or icon to draw. Icons are types: pick the glyph name.",
 });

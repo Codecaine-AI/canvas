@@ -42,13 +42,13 @@ export type { DragSelectGesture } from "../features/selection/drag-select";
 export type { ResizeGesture } from "../features/selection/resize";
 
 export type InteractionOverlay = {
-  dragSelect?: CanvasBounds;
-  guides?: SnapGuide[];
+  dragSelect?: CanvasBounds | undefined;
+  guides?: SnapGuide[] | undefined;
   /** Equal-spacing ("distribution") guides from the ported AFFiNE snap-overlay algorithm — see snapping.ts's computeSnapCorrection. Rendered in AFFiNE's magenta distribution color, distinct from `guides`' purple alignment color. */
-  distributionGuides?: DistributionGuideSegment[];
-  spacing?: SpacingHint[];
-  dropTargetId?: string | null;
-  connectorDrag?: ConnectorDragOverlay;
+  distributionGuides?: DistributionGuideSegment[] | undefined;
+  spacing?: SpacingHint[] | undefined;
+  dropTargetId?: string | null | undefined;
+  connectorDrag?: ConnectorDragOverlay | undefined;
   /**
    * One-shot signal (4.2.1): a double-click resolved to "start editing this
    * object's text in place". Set for both the existing-object case (id
@@ -56,16 +56,16 @@ export type InteractionOverlay = {
    * id and then let the overlay go stale on the next interaction event (this
    * field is not "current state", just an edge-triggered request).
    */
-  editObjectTextId?: string;
+  editObjectTextId?: string | undefined;
   /**
    * Seed text for editObjectTextId when the target object won't exist in the
    * document yet at the time the editor processes this overlay.
    * Existing-object double-click omits this; the editor reads the current
    * text from the document instead.
    */
-  editObjectTextSeed?: string;
+  editObjectTextSeed?: string | undefined;
   /** Ghost preview rect for an in-progress armed-tool placement drag (4.2.2). */
-  placePreview?: CanvasBounds;
+  placePreview?: CanvasBounds | undefined;
   /**
    * Full draft of the object an armed-tool placement will create (built by
    * draftPlacedObject — same builder canvas.addObject uses), so the ghost can
@@ -73,7 +73,7 @@ export type InteractionOverlay = {
    * generic dashed box. Always accompanies placePreview on the armed-tool
    * paths; the bounds stay for consumers that only need geometry.
    */
-  placePreviewObject?: InteractiveCanvasObject;
+  placePreviewObject?: InteractiveCanvasObject | undefined;
 };
 
 export type PressPending = {

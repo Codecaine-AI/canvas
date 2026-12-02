@@ -25,7 +25,7 @@ export interface WorkflowTool {
   readonly parameters: TSchema;
   readonly executionMode: "sequential";
   /** Set only on the run-ending tool: a successful result terminates the run. */
-  readonly terminate?: boolean;
+  readonly terminate?: boolean | undefined;
   invoke(
     runtime: LayoutToolRuntime,
     params: Record<string, unknown>,

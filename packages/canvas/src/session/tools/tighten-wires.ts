@@ -56,7 +56,7 @@ import { AGENT_GRID, snapCoordinate } from "./grid";
 export interface TightenOptions {
   canvasStyle: CanvasStyle;
   /** Rounds of section moves then node moves. */
-  passes?: number;
+  passes?: number | undefined;
 }
 
 export interface TightenResult {

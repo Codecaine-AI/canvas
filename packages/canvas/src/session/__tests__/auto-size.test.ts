@@ -142,7 +142,7 @@ describe("auto-size · peers grow with it", () => {
     const session = makeTestSession(makeDocument([
       { ...box("frame", 0, 0, 800, 300, "section"), text: "Frame" },
       { ...box("a", 40, 80, 160, 80, "process"), parentId: "frame" },
-      { ...box("other-type", 280, 80, 160, 80, "database"), parentId: "frame" },
+      { ...box("other-type", 280, 80, 160, 80, "rectangle"), parentId: "frame" },
       { ...box("note", 520, 60, 160, 120, "sticky"), parentId: "frame" },
       { ...box("locked", 1000, 0, 400, 300, "section"), text: "Locked", locked: "all" },
       { ...box("frozen", 1040, 80, 160, 80, "process"), parentId: "locked" },

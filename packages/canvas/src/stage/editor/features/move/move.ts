@@ -49,10 +49,10 @@ type MoveContext = {
 };
 
 type MoveOverlay = {
-  guides?: SnapGuide[];
-  distributionGuides?: DistributionGuideSegment[];
-  spacing?: SpacingHint[];
-  dropTargetId?: string | null;
+  guides?: SnapGuide[] | undefined;
+  distributionGuides?: DistributionGuideSegment[] | undefined;
+  spacing?: SpacingHint[] | undefined;
+  dropTargetId?: string | null | undefined;
 };
 
 type MoveResult = {

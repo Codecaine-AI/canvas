@@ -19,6 +19,7 @@ import { canvasRules } from "./rules";
 import { VISUAL_PATTERNS, renderVisualPatterns } from "./visual-patterns";
 import { colorPalette, visualVocabulary } from "./vocabulary";
 import { canvasWorkflow } from "./workflow";
+import { invariant } from "../lib/invariant";
 
 export function canvasAuthoringTopics(): readonly AuthoringTopic[] {
   return [...DESIGN_TOPICS, visualVocabulary(), colorPalette(), canvasConventions()];
@@ -143,7 +144,7 @@ function visualPatternsMarkdown(): string {
 export function canvasGuidanceTopics(sources: readonly GuidanceSource[] = canvasGuidanceSources()): GuidanceTopic[] {
   const source = (id: string) => {
     const found = sources.find(entry => entry.id === id);
-    if (!found) throw new Error(`canvas guidance manifest has no "${id}" source`);
+    invariant(found, `canvas guidance manifest has no "${id}" source`);
     return found;
   };
   const plain = (id: string, title?: string): GuidanceTopic =>

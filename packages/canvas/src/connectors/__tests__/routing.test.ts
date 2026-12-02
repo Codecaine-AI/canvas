@@ -11,16 +11,22 @@ import { CANVAS_THEME_PRESETS, DEFAULT_CANVAS_STYLE, FIGJAM_CANVAS_STYLE } from 
 const EPSILON = 1e-6;
 const SHORT_REVERSAL_THRESHOLD = 10;
 
+function numAt(numbers: readonly number[], index: number): number {
+  const value = numbers[index];
+  if (value === undefined) throw new Error("expected a number at index " + index);
+  return value;
+}
+
 /** Parses the trailing "L x y" (or "Q ... x y") pair from a rendered path string. */
 function lastPointOf(path: string): CanvasPoint {
   const numbers = [...path.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
-  return { x: numbers[numbers.length - 2], y: numbers[numbers.length - 1] };
+  return { x: numAt(numbers, numbers.length - 2), y: numAt(numbers, numbers.length - 1) };
 }
 
 /** Parses the leading "M x y" pair from a rendered path string. */
 function firstPointOf(path: string): CanvasPoint {
   const numbers = [...path.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
-  return { x: numbers[0], y: numbers[1] };
+  return { x: numAt(numbers, 0), y: numAt(numbers, 1) };
 }
 
 function expectClose(actual: number, expected: number): void {
@@ -47,9 +53,9 @@ function connection(
 ): InteractiveCanvasConnection {
   return {
     id: "connection",
-    from: { objectId: "from", anchor: anchors?.from },
-    to: { objectId: "to", anchor: anchors?.to },
-    style,
+    from: { objectId: "from", ...(anchors?.from === undefined ? {} : { anchor: anchors.from }) },
+    to: { objectId: "to", ...(anchors?.to === undefined ? {} : { anchor: anchors.to }) },
+    ...(style === undefined ? {} : { style }),
   };
 }
 
@@ -112,7 +118,7 @@ function parseNumbers(path: string): number[] {
 
 function firstLineTarget(path: string): CanvasPoint {
   const numbers = parseNumbers(path);
-  return { x: numbers[2], y: numbers[3] };
+  return { x: numAt(numbers, 2), y: numAt(numbers, 3) };
 }
 
 describe("routing", () => {
@@ -136,7 +142,7 @@ describe("routing", () => {
       const firstTarget = firstLineTarget(routed.path);
       const startNormal = normalFor(routed.startAnchor);
       const numbers = parseNumbers(routed.path);
-      const finalLineStart = { x: numbers[numbers.length - 4], y: numbers[numbers.length - 3] };
+      const finalLineStart = { x: numAt(numbers, numbers.length - 4), y: numAt(numbers, numbers.length - 3) };
       const endNormal = normalFor(routed.endAnchor);
 
       expectClose((firstTarget.x - routed.start.x) * startNormal.y, 0);

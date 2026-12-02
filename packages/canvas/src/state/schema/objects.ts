@@ -35,7 +35,7 @@ export type InteractiveCanvasObject = {
    * save back unchanged, but it never renders and no tool writes it: a node shows its name only, and extra
    * context goes in a sticky note next to it. Stickies never carry one.
    */
-  detail?: string;
+  detail?: string | undefined;
   /**
    * The object's ONE color pick (P1, OBJECT-DEF-OVERHAUL.md D1/D12/D17) —
    * a swatch id from the closed 10-id roster (state/schema/colors.ts). The
@@ -44,15 +44,15 @@ export type InteractiveCanvasObject = {
    * the kind's first-use default (sticky → "yellow", section → "gray",
    * everything else → "gray").
    */
-  color?: CanvasColor;
-  parentId?: string | null;
+  color?: CanvasColor | undefined;
+  parentId?: string | null | undefined;
   geometry: CanvasGeometry;
-  style?: CanvasObjectStyle;
+  style?: CanvasObjectStyle | undefined;
   layout?: {
     mode: "free" | "row" | "column" | "stack";
-    padding?: number;
-    gap?: number;
-  };
+    padding?: number | undefined;
+    gap?: number | undefined;
+  } | undefined;
   /**
    * `type: "section"` only (W2). `locked` is a two-mode section lock,
    * enforced in stage/editor/pipeline/core.ts — `"background"` locks the section frame
@@ -60,16 +60,16 @@ export type InteractiveCanvasObject = {
    * against drag/resize. (The old section `tint` field died in the P1 color
    * cutover — sections color through `color` like every other kind.)
    */
-  locked?: "all" | "background";
+  locked?: "all" | "background" | undefined;
   /**
    * Pointing direction for direction-aware shapes (W2, generalized W5):
    * `arrow-shape` accepts "left" | "right" (soft-default "right" when
    * omitted/invalid); `triangle` accepts "up" | "down" (soft-default "up").
    * Absent/ignored for every other type.
    */
-  direction?: CanvasShapeDirection;
+  direction?: CanvasShapeDirection | undefined;
   /** `type: "sticky"` only (W2) — rendered bottom-left at 12px/40% black. */
-  author?: string;
+  author?: string | undefined;
   /**
    * Glyph selector, one of the roster ids in `CanvasIconGlyph`. Valid on
    * `type: "icon"` and `type: "section"`, ignored on every other kind:
@@ -79,5 +79,5 @@ export type InteractiveCanvasObject = {
    *    chip. An unknown id is dropped with a warning (the section still
    *    renders, just without an icon).
    */
-  icon?: CanvasIconGlyph;
+  icon?: CanvasIconGlyph | undefined;
 };

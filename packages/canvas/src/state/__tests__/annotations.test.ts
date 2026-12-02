@@ -138,13 +138,11 @@ describe("annotation schema normalization", () => {
           id: "reply-2",
           author: "system",
           body: "Second reply",
-          createdAt: undefined,
         },
         {
           id: "reply-3",
           author: "human",
           body: "Third reply",
-          createdAt: undefined,
         },
       ]);
     }

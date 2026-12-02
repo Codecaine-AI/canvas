@@ -571,11 +571,11 @@ export interface CropRequest {
 
 export interface RenderOptions {
   /** Section id to render close-up. */
-  view?: string;
+  view?: string | undefined;
   /** Ad-hoc world-rect crops, rendered after the close-up. */
-  crops?: readonly CropRequest[];
+  crops?: readonly CropRequest[] | undefined;
   /** Sink for every rendered png (the CLI writes these to disk). */
-  onRender?: (png: Buffer) => void;
+  onRender?: ((png: Buffer) => void) | undefined;
 }
 
 /**
@@ -642,9 +642,9 @@ export interface PerceptionResult extends LayoutToolRenderResult {
 
 export interface OperationPerceptionOptions {
   /** Observations the operation reported that do not fail it. */
-  notes?: readonly string[];
+  notes?: readonly string[] | undefined;
   /** Structured detail passthrough for the tool result. */
-  details?: Record<string, unknown>;
+  details?: Record<string, unknown> | undefined;
 }
 
 /**
@@ -686,13 +686,13 @@ export function operationPerception(
 
 export interface LookPerceptionOptions {
   /** What to frame: one or more section, object, or connection ids. */
-  view?: string | readonly string[];
+  view?: string | readonly string[] | undefined;
   /** Sink for every rendered png (the CLI writes these to disk). */
-  onRender?: (png: Buffer) => void;
+  onRender?: ((png: Buffer) => void) | undefined;
   /** Leading line for the result text. */
-  headline?: string;
+  headline?: string | undefined;
   /** Structured detail passthrough for the tool result. */
-  details?: Record<string, unknown>;
+  details?: Record<string, unknown> | undefined;
 }
 
 /**

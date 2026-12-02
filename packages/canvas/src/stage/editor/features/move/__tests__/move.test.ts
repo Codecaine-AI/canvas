@@ -334,7 +334,7 @@ describe("interaction: section drop-in/out during move", () => {
     {
       name: "dropped into a new section",
       section: { x: 300, y: 0, width: 300, height: 300 },
-      object: { parentId: undefined, geometry: { x: 0, y: 0, width: 50, height: 50 } },
+      object: { geometry: { x: 0, y: 0, width: 50, height: 50 } },
       from: { x: 10, y: 10 },
       to: { x: 460, y: 150 },
     },

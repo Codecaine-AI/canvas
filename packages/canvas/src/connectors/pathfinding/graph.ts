@@ -13,16 +13,17 @@ import type { Bound, IVec, IVec3 } from "./gfx-types";
 import { almostEqual, isOverlap as _isOverlap, linePolygonIntersects } from "./gfx-types";
 
 function isOverlap(line: IVec[], line2: IVec[]) {
+  const [a0, a1] = line;
+  const [b0, b1] = line2;
+  if (a0 === undefined || a1 === undefined || b0 === undefined || b1 === undefined) {
+    return false;
+  }
   if (
-    [line[0][1], line[1][1], line2[0][1], line2[1][1]].every(y =>
-      almostEqual(y, line[0][1], 0.02)
-    )
+    [a0[1], a1[1], b0[1], b1[1]].every(y => almostEqual(y, a0[1], 0.02))
   ) {
     return _isOverlap(line, line2, 0);
   } else if (
-    [line[0][0], line[1][0], line2[0][0], line2[1][0]].every(x =>
-      almostEqual(x, line[0][0], 0.02)
-    )
+    [a0[0], a1[0], b0[0], b1[0]].every(x => almostEqual(x, a0[0], 0.02))
   ) {
     return _isOverlap(line, line2, 1);
   }
