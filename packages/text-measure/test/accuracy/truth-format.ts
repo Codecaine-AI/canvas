@@ -11,6 +11,8 @@
  * Rows of one font are joined with ";".
  */
 
+import { Data, Effect } from "effect";
+
 export interface TruthFont {
   size: number;
   weight: number;
@@ -42,15 +44,17 @@ export interface TruthRow {
   edges: number[];
 }
 
-function digit(n: number): string {
-  if (!Number.isInteger(n) || n < 0 || n > 35) throw new Error(`line count ${n} does not fit one base-36 digit`);
-  return n.toString(36);
-}
+/** A measured row the truth format cannot hold: a line count outside one base-36 digit. */
+class TruthFormatError extends Data.TaggedError("TruthFormatError")<{ readonly message: string }> {}
 
-export function encodeRow(row: TruthRow): string {
+const digit = (n: number): string => n.toString(36);
+
+export function encodeRow(row: TruthRow): Effect.Effect<string, TruthFormatError> {
+  const bad = [...row.counts, ...row.edges].find((n) => !Number.isInteger(n) || n < 0 || n > 35);
+  if (bad !== undefined) return Effect.fail(new TruthFormatError({ message: `line count ${bad} does not fit one base-36 digit` }));
   const n64 = row.natural * 64;
   const natural = Math.abs(n64 - Math.round(n64)) < 1e-6 ? String(Math.round(n64)) : row.natural.toFixed(6);
-  return `${natural} ${row.counts.map(digit).join("")} ${row.edges.map(digit).join("")}`;
+  return Effect.succeed(`${natural} ${row.counts.map(digit).join("")} ${row.edges.map(digit).join("")}`);
 }
 
 export function decodeRows(rows: string): TruthRow[] {

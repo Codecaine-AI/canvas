@@ -103,6 +103,7 @@ export function toolResolveRequest(
   };
 }
 
+// `invoke` is async only for the WorkflowTool contract; the runtime call is sync, so there is no I/O to port.
 export const resolveRequest = defineWorkflowTool({
   name: "resolve_request",
   label: "Resolve user request",

@@ -56,7 +56,7 @@ export interface FitBox {
 
 export interface FitOptions {
   /** Half-width in px of the band around box.width where a flipping answer is "borderline". Default 1. */
-  tolerance?: number;
+  tolerance?: number | undefined;
 }
 
 /**

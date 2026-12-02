@@ -7,7 +7,7 @@ function makeDocument(description?: string): InteractiveCanvasDocument {
   return {
     schemaVersion: 1,
     id: "description-test",
-    description,
+    ...(description === undefined ? {} : { description }),
     mode: "diagram",
     objects: [],
     connections: [],

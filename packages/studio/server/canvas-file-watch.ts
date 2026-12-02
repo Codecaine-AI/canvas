@@ -1,25 +1,28 @@
-import { promises as fs } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
+import { Effect, Option, Schema } from "effect";
 import { canvasContentHash } from "./canvas-file-api";
 // Relative import for the same Vite/Electron bundling reason as canvas-file-api.ts.
 import { CANVAS_STYLE_FILENAME } from "../../canvas/src/theme/canvas-style.ts";
+import { readFile } from "./node-fs";
 
 /** Vite HMR custom event Studio listens for (see App.tsx). */
 export const CANVAS_FILE_CHANGED_EVENT = "canvas:file-changed";
 
-export type CanvasFileChangedPayload = {
-  id: string;
+export const CanvasFileChangedPayload = Schema.Struct({
+  id: Schema.mutableKey(Schema.String),
   /** sha256 of the new file bytes — the revision the client should reload. */
-  hash: string;
-};
+  hash: Schema.mutableKey(Schema.String)
+})
+export type CanvasFileChangedPayload = typeof CanvasFileChangedPayload.Type
 
 /** Vite HMR custom event for canvas-style.json (the workspace style settings). */
 export const CANVAS_STYLE_CHANGED_EVENT = "canvas:style-changed";
 
-export type CanvasStyleChangedPayload = {
+export const CanvasStyleChangedPayload = Schema.Struct({
   /** sha256 of the new file bytes, or null when the file was deleted. */
-  hash: string | null;
-};
+  hash: Schema.mutableKey(Schema.NullOr(Schema.String))
+})
+export type CanvasStyleChangedPayload = typeof CanvasStyleChangedPayload.Type
 
 // Types `import.meta.hot.on("canvas:file-changed", ...)` in the client.
 declare module "vite/types/customEvent.d.ts" {
@@ -58,17 +61,48 @@ export function createCanvasChangeNotifier(options: {
   /** undefined = unknown; null = known absent. */
   let knownStyleHash: string | null | undefined;
 
-  async function handleStyleEvent(absolute: string): Promise<void> {
-    let hash: string | null;
-    try {
-      hash = canvasContentHash(await fs.readFile(absolute));
-    } catch {
-      hash = null;
-    }
-    if (knownStyleHash === hash) return;
-    knownStyleHash = hash;
-    options.sendStyleChanged?.({ hash });
-  }
+  const handleStyleEvent = (absolute: string): Effect.Effect<void> =>
+    readFile(absolute).pipe(
+      Effect.map((bytes): string | null => canvasContentHash(bytes)),
+      Effect.orElseSucceed(() => null),
+      Effect.flatMap((hash) =>
+        Effect.sync(() => {
+          if (knownStyleHash === hash) return;
+          knownStyleHash = hash;
+          options.sendStyleChanged?.({ hash });
+        }),
+      ),
+    );
+
+  const handleCanvasEvent = (absolute: string, id: string): Effect.Effect<CanvasFileChangedPayload | null> =>
+    readFile(absolute).pipe(
+      // Deleted or replaced again before we could read it — the next event wins.
+      Effect.option,
+      Effect.flatMap((read) =>
+        Effect.sync(() => {
+          if (Option.isNone(read)) return null;
+          const contents = read.value;
+          const hash = canvasContentHash(contents);
+          if (knownHashes.get(id) === hash) return null;
+          knownHashes.set(id, hash);
+          const payload = { id, hash };
+          options.send(payload);
+          options.onCanvasContents?.(id, contents);
+          return payload;
+        }),
+      ),
+    );
+
+  const handleFileEventEffect = (path: string): Effect.Effect<CanvasFileChangedPayload | null> => {
+    const absolute = resolve(path);
+    const name = basename(absolute);
+    if (dirname(absolute) !== canvasesDir) return Effect.succeed(null);
+    if (name === CANVAS_STYLE_FILENAME) return handleStyleEvent(absolute).pipe(Effect.as(null));
+    if (!name.endsWith(CANVAS_SUFFIX)) return Effect.succeed(null);
+    const id = name.slice(0, -CANVAS_SUFFIX.length);
+    if (!CANVAS_ID_PATTERN.test(id)) return Effect.succeed(null);
+    return handleCanvasEvent(absolute, id);
+  };
 
   return {
     recordWrite(id: string, hash: string) {
@@ -85,32 +119,9 @@ export function createCanvasChangeNotifier(options: {
      * canvases and canvas-style.json are ignored. Resolves the canvas payload
      * it sent, if any — style changes go out through sendStyleChanged only.
      */
-    async handleFileEvent(path: string): Promise<CanvasFileChangedPayload | null> {
-      const absolute = resolve(path);
-      const name = basename(absolute);
-      if (dirname(absolute) !== canvasesDir) return null;
-      if (name === CANVAS_STYLE_FILENAME) {
-        await handleStyleEvent(absolute);
-        return null;
-      }
-      if (!name.endsWith(CANVAS_SUFFIX)) return null;
-      const id = name.slice(0, -CANVAS_SUFFIX.length);
-      if (!CANVAS_ID_PATTERN.test(id)) return null;
-
-      let contents: Buffer;
-      try {
-        contents = await fs.readFile(absolute);
-      } catch {
-        // Deleted or replaced again before we could read it — the next event wins.
-        return null;
-      }
-      const hash = canvasContentHash(contents);
-      if (knownHashes.get(id) === hash) return null;
-      knownHashes.set(id, hash);
-      const payload = { id, hash };
-      options.send(payload);
-      options.onCanvasContents?.(id, contents);
-      return payload;
+    handleFileEvent(path: string): Promise<CanvasFileChangedPayload | null> {
+      // The watcher's callback boundary: the one runner of this notifier.
+      return Effect.runPromise(handleFileEventEffect(path));
     },
   };
 }

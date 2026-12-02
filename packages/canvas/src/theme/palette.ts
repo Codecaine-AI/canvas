@@ -48,6 +48,7 @@ import {
   withAlpha,
   withLightnessChroma,
 } from "./color-math";
+import { invariant } from "../lib/invariant";
 
 export type ShapeColors = {
   fill: string;
@@ -154,9 +155,7 @@ export type { CanvasColor, CanvasHue };
 
 function swatchFor(color: CanvasColor): Swatch {
   const entry = CANVAS_PALETTE[color];
-  if (!entry) {
-    throw new Error(`palette.ts: unknown CanvasColor "${color}"`);
-  }
+  invariant(entry, `palette.ts: unknown CanvasColor "${color}"`);
   return entry;
 }
 

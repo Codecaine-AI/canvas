@@ -28,6 +28,7 @@
 import type { CanvasIconGlyph, CanvasShapeDirection, InteractiveCanvasObjectType } from "../state/schema";
 import { objectDefForType } from "./object-def";
 import { ICON_GLYPHS, ICON_GLYPH_IDS, type IconGlyphId } from "./shapes/icon/icon-glyphs";
+import { invariant } from "../lib/invariant";
 
 export type ShapeCatalogEntry = {
   id: string;
@@ -35,11 +36,11 @@ export type ShapeCatalogEntry = {
   label: string;
   objectType: InteractiveCanvasObjectType;
   /** Direction/orientation field for direction-aware shapes (triangle up|down; arrow-shape left|right). Passed straight through to the inserted object's `direction`. */
-  direction?: CanvasShapeDirection;
+  direction?: CanvasShapeDirection | undefined;
   /** REQUIRED when objectType === "icon" — selects which roster glyph (CANVAS_ICON_GLYPHS) to insert. */
-  icon?: CanvasIconGlyph;
+  icon?: CanvasIconGlyph | undefined;
   /** Extra search terms beyond the label — the def's catalog keywords. */
-  keywords?: readonly string[];
+  keywords?: readonly string[] | undefined;
 };
 
 export type ShapeCatalogCategory = {
@@ -65,9 +66,7 @@ function entry(
   options?: { label?: string; direction?: CanvasShapeDirection },
 ): ShapeCatalogEntry {
   const meta = objectDefForType(objectType)?.catalog;
-  if (!meta) {
-    throw new Error(`shape catalog: type "${objectType}" has no def catalog metadata`);
-  }
+  invariant(meta, `shape catalog: type "${objectType}" has no def catalog metadata`);
   return {
     id,
     objectType,

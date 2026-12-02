@@ -12,10 +12,10 @@ import type {
 } from "../../../../../state/schema";
 import { animateSectionFitToChildren, isSectionFitted } from "../animate-section-fit";
 
-type RafGlobal = typeof globalThis & {
-  requestAnimationFrame?: (callback: FrameRequestCallback) => number;
-  cancelAnimationFrame?: (handle: number) => void;
-  matchMedia?: Window["matchMedia"];
+type RafGlobal = Omit<typeof globalThis, "requestAnimationFrame" | "cancelAnimationFrame" | "matchMedia"> & {
+  requestAnimationFrame?: ((callback: FrameRequestCallback) => number) | undefined;
+  cancelAnimationFrame?: ((handle: number) => void) | undefined;
+  matchMedia?: Window["matchMedia"] | undefined;
 };
 
 const rafGlobal = globalThis as RafGlobal;
@@ -27,7 +27,6 @@ function makeObject(
   overrides: Partial<InteractiveCanvasObject> & { id: string },
 ): InteractiveCanvasObject {
   return {
-    id: overrides.id,
     type: "process",
     text: overrides.id,
     geometry: { x: 0, y: 0, width: 100, height: 100 },
@@ -67,6 +66,11 @@ function sectionGeometry(document: InteractiveCanvasDocument): CanvasGeometry {
   const section = document.objects.find((object) => object.id === "section-a");
   expect(section).toBeTruthy();
   return section!.geometry;
+}
+
+function requireGeometry(geometry: CanvasGeometry | null): CanvasGeometry {
+  if (geometry === null) throw new Error("expected a fitted section geometry");
+  return geometry;
 }
 
 function installNoRaf() {
@@ -111,7 +115,7 @@ describe("animateSectionFitToChildren", () => {
     installNoRaf();
     let state = createInteractiveCanvasState(sectionFitDocument([childObject()]));
     const originalGeometry = sectionGeometry(state.document);
-    const targetGeometry = sectionFitGeometry(state.document, "section-a");
+    const targetGeometry = requireGeometry(sectionFitGeometry(state.document, "section-a"));
     const actions: CanvasAction[] = [];
     const dispatch = (action: CanvasAction) => {
       actions.push(action);
@@ -159,7 +163,7 @@ describe("animateSectionFitToChildren", () => {
     const raf = installFakeRaf();
     let state = createInteractiveCanvasState(sectionFitDocument([childObject()]));
     const originalGeometry = sectionGeometry(state.document);
-    const targetGeometry = sectionFitGeometry(state.document, "section-a");
+    const targetGeometry = requireGeometry(sectionFitGeometry(state.document, "section-a"));
     const actions: CanvasAction[] = [];
     const dispatch = (action: CanvasAction) => {
       actions.push(action);
@@ -197,7 +201,7 @@ describe("animateSectionFitToChildren", () => {
     const raf = installFakeRaf();
     let state = createInteractiveCanvasState(sectionFitDocument([childObject()]));
     const originalGeometry = sectionGeometry(state.document);
-    const targetGeometry = sectionFitGeometry(state.document, "section-a");
+    const targetGeometry = requireGeometry(sectionFitGeometry(state.document, "section-a"));
     const actions: CanvasAction[] = [];
     const dispatch = (action: CanvasAction) => {
       actions.push(action);
@@ -238,7 +242,7 @@ describe("isSectionFitted", () => {
     expect(isSectionFitted(state.document, "child-a")).toBe(false);
     expect(isSectionFitted(sectionFitDocument(), "section-a")).toBe(true);
 
-    const targetGeometry = sectionFitGeometry(state.document, "section-a");
+    const targetGeometry = requireGeometry(sectionFitGeometry(state.document, "section-a"));
     expect(targetGeometry).toBeTruthy();
     state = reduceInteractiveCanvasState(state, {
       type: "canvas.fitSectionToChildren",

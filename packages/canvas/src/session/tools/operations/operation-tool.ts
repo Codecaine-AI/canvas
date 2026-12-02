@@ -60,7 +60,7 @@ export interface OperationHost {
 
 function operationLabel(name: string): string {
   const words = name.replaceAll("_", " ");
-  return words.length > 0 ? words[0].toUpperCase() + words.slice(1) : words;
+  return words.length > 0 ? words.charAt(0).toUpperCase() + words.slice(1) : words;
 }
 
 /**
@@ -307,9 +307,19 @@ export function runOperation<TFields extends OperationFields>(
  * declare is rejected rather than silently dropped. Seeing the board is `look`'s
  * job — a close-up rides on `look view:`, not on an edit.
  */
+/** A defined sequential mutator, as the tool registry and the harness see it. */
+export interface OperationTool<TFields extends OperationFields> {
+  name: string;
+  label: string;
+  description: string;
+  executionMode: "sequential";
+  parameters: ReturnType<typeof Type.Object<TFields>>;
+  execute: (params: FieldParams<TFields>, ctx: OperationHost) => LayoutToolRenderResult;
+}
+
 export function defineOperationTool<TFields extends OperationFields>(
   spec: OperationSpec<TFields>,
-) {
+): OperationTool<TFields> {
   return {
     name: spec.name,
     label: operationLabel(spec.name),

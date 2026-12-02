@@ -50,7 +50,7 @@ import { NO_GLYPH, isGlyphName, unknownGlyphMessage } from "../glyph-names";
 import { snapPoint, snapSize } from "../grid";
 import { withAutoSize } from "./auto-size";
 import type { OpContext, OpOutcome } from "./op-context";
-import { defineOperationTool } from "./operation-tool";
+import { defineOperationTool, type OperationTool } from "./operation-tool";
 import { toDocumentFields } from "../placeable-types";
 import {
   CloneParams,
@@ -86,7 +86,7 @@ function placement(geometry: {
   return `${geometry.x},${geometry.y} ${geometry.width}×${geometry.height}`;
 }
 
-export const placeSection = defineOperationTool({
+export const placeSection: OperationTool<typeof PlaceSectionParams.properties> = defineOperationTool({
   name: "place_section",
   description:
     "Draw a titled frame, colored in the same call. Membership is reconciled "
@@ -136,7 +136,7 @@ export const placeSection = defineOperationTool({
   },
 });
 
-export const placeSticky = defineOperationTool({
+export const placeSticky: OperationTool<typeof PlaceStickyParams.properties> = defineOperationTool({
   name: "place_sticky",
   description:
     "Drop a note with its text already on it. Width and color are the defaults; on the "
@@ -173,7 +173,7 @@ export const placeSticky = defineOperationTool({
   },
 });
 
-export const placeShape = defineOperationTool({
+export const placeShape: OperationTool<typeof PlaceShapeParams.properties> = defineOperationTool({
   name: "place_shape",
   description:
     "Place a shape with its name and its color in one call, at the default size for its kind. When the text does not fit that "
@@ -266,7 +266,7 @@ function clonedFrom(
   };
 }
 
-export const clone = defineOperationTool({
+export const clone: OperationTool<typeof CloneParams.properties> = defineOperationTool({
   name: "clone",
   description:
     "Copy one object. The copy inherits the source's kind, size, color, shape "
@@ -354,7 +354,7 @@ export const clone = defineOperationTool({
   },
 });
 
-export const connect = defineOperationTool({
+export const connect: OperationTool<typeof ConnectParams.properties> = defineOperationTool({
   name: "connect",
   description:
     "Route an edge between two objects. A second edge over an existing from→to "

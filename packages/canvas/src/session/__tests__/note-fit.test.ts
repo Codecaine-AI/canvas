@@ -21,6 +21,12 @@ function pageBoard(objects: InteractiveCanvasObject[]): InteractiveCanvasDocumen
   return makeDocument([{ ...box("page", 0, 0, 1600, 1200, "section"), text: "Page" }, ...objects]);
 }
 
+function neededHeight(object: InteractiveCanvasObject, style: ReturnType<typeof canvasThemePreset>): number {
+  const height = noteNeededHeight(object, style);
+  if (height === undefined) throw new Error("expected a card note");
+  return height;
+}
+
 function geometryOf(document: InteractiveCanvasDocument, id: string) {
   return document.objects.find((object) => object.id === id)!.geometry;
 }
@@ -39,7 +45,7 @@ describe("card note · fit on write", () => {
     runOp(session, "update_text", { id: "n", text: FIVE_LINES });
     const tall = geometryOf(session.draft, "n");
     expect(tall).toMatchObject({ x: 200, y: 200, width: 240 });
-    expect(tall.height).toBe(noteNeededHeight(session.draft.objects.find((o) => o.id === "n")!, CARD));
+    expect(tall.height).toBe(neededHeight(session.draft.objects.find((o) => o.id === "n")!, CARD));
     expect(tall.height).toBeGreaterThan(short.height);
   });
 
@@ -49,7 +55,7 @@ describe("card note · fit on write", () => {
     const result = runOp(session, "place_sticky", { id: "n", at: [200, 200], text: "Retries are capped at three." });
 
     const placed = session.draft.objects.find((object) => object.id === "n")!;
-    expect(placed.geometry.height).toBe(noteNeededHeight(placed, CARD));
+    expect(placed.geometry.height).toBe(neededHeight(placed, CARD));
     expect(result.text).toContain(`${placed.geometry.width}×${placed.geometry.height}`);
   });
 
@@ -99,7 +105,7 @@ describe("fitNotesToText", () => {
     const fitted = fitNotesToText(document, CARD);
 
     const deep = geometryOf(fitted, "deep");
-    expect(deep.height).toBe(noteNeededHeight(fitted.objects.find((o) => o.id === "deep")!, CARD));
+    expect(deep.height).toBe(neededHeight(fitted.objects.find((o) => o.id === "deep")!, CARD));
     expect(deep.height).toBeGreaterThan(100);
     const frame = geometryOf(fitted, "frame");
     expect(frame.y + frame.height).toBeGreaterThanOrEqual(deep.y + deep.height);

@@ -84,7 +84,7 @@ export interface LayoutSession {
   /** Applied-change rasters, oldest first and bounded by CHANGE_RENDER_LOG_LIMIT. */
   changeRenders: ChangeRender[];
   /** Latest eager current-board raster failure, shown in the state <views> block. */
-  currentBoardRenderFailure?: string;
+  currentBoardRenderFailure?: string | undefined;
   /**
    * The workspace canvas style (corner radii, border widths) read from
    * `canvases/canvas-style.json` when the session opened (./canvas-style).

@@ -8,7 +8,9 @@
  * active. Re-run layout on onBackendChange(). Re-exports the core API.
  */
 
-import { activeBackend, requestBackend, type MeasureBackend } from "./backend.ts";
+import { Data, Effect } from "effect";
+import { activeBackend, awaitDecision, requestBackend, type MeasureBackend } from "./backend.ts";
+import { InvalidInput } from "./errors.ts";
 import { BUNDLED_FACES, BUNDLED_FAMILIES, type BundledFace, type BundledFamily, type FaceId } from "./faces.ts";
 import { spaceKerningPx, tableBackend } from "./table-backend.ts";
 import { countSpacingGraphemes } from "./text.ts";
@@ -73,21 +75,21 @@ function fontString(face: BundledFace, size: number): string {
 }
 
 /** The faces an options.faces list names, in BUNDLED_FACES order; all of them when it is omitted. */
-function requestedFaces(names: unknown): BundledFace[] {
-  if (names === undefined) return [...BUNDLED_FACES];
+function requestedFaces(names: unknown): Effect.Effect<BundledFace[], InvalidInput> {
+  if (names === undefined) return Effect.succeed([...BUNDLED_FACES]);
   if (!Array.isArray(names) || names.length === 0) {
-    throw new TypeError(`text-measure: faces must be a non-empty array of face ids or family names, got ${String(names)}`);
+    return Effect.fail(new InvalidInput(`text-measure: faces must be a non-empty array of face ids or family names, got ${String(names)}`));
   }
   const ids = new Set<FaceId>();
   for (const name of names as unknown[]) {
     const matches = BUNDLED_FACES.filter((face) => face.id === name || face.family === name);
     if (matches.length === 0) {
       const known = [...BUNDLED_FAMILIES, ...BUNDLED_FACES.map((face) => face.id)].map((known) => `"${known}"`).join(", ");
-      throw new TypeError(`text-measure: unknown face ${typeof name === "string" ? JSON.stringify(name) : String(name)} in faces (expected one of ${known})`);
+      return Effect.fail(new InvalidInput(`text-measure: unknown face ${typeof name === "string" ? JSON.stringify(name) : String(name)} in faces (expected one of ${known})`));
     }
     for (const face of matches) ids.add(face.id);
   }
-  return BUNDLED_FACES.filter((face) => ids.has(face.id));
+  return Effect.succeed(BUNDLED_FACES.filter((face) => ids.has(face.id)));
 }
 
 function createContext(): Context2D | null {
@@ -217,9 +219,10 @@ const faceLoads = new Map<FaceId, Promise<void>>();
 function loadShared(face: BundledFace, options: UseBrowserFontsOptions, timeoutMs: number): Promise<void> {
   let promise = faceLoads.get(face.id);
   if (!promise) {
-    const started = loadFace(face, options, timeoutMs).catch((error: unknown) => {
+    const started = loadFace(face, options, timeoutMs);
+    // Callers still get the rejection from `started`; this branch only drops the failed load.
+    void started.catch(() => {
       if (faceLoads.get(face.id) === started) faceLoads.delete(face.id);
-      throw error;
     });
     faceLoads.set(face.id, started);
     promise = started;
@@ -255,34 +258,46 @@ async function load(faces: readonly BundledFace[], options: UseBrowserFontsOptio
   return canvas;
 }
 
+/** The bundled faces cannot be used here (no DOM, load failure, timeout, a different build); `throwOnFailure` rejects with it. */
+export class BrowserFontsUnavailable extends Data.TaggedError("BrowserFontsUnavailable")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+// The face loads stay Promises: they drive the DOM's font loading API and are
+// shared by concurrent calls. The request around them runs as one Effect.
+const useBrowserFontsEffect = Effect.fn("useBrowserFonts")(function* (options: UseBrowserFontsOptions) {
+  const faces = yield* requestedFaces(options.faces);
+  const request = requestBackend();
+  const result = yield* Effect.tryPromise({
+    try: () => load(faces, options),
+    catch: (cause) => new BrowserFontsUnavailable({ message: `text-measure: ${cause instanceof Error ? cause.message : String(cause)}`, cause }),
+  }).pipe(Effect.tapError(() => Effect.sync(() => request.fail())));
+  if (typeof result === "string") {
+    request.fail();
+    if (options.throwOnFailure) return yield* new BrowserFontsUnavailable({ message: `text-measure: ${result}` });
+    const failed: BrowserFontsResult = { backend: activeBackend().name, reason: result };
+    return failed;
+  }
+  request.complete(result);
+  const outcome = yield* awaitDecision(request);
+  const settled: BrowserFontsResult = { backend: outcome === "applied" ? "canvas" : activeBackend().name };
+  return settled;
+});
+
 /**
  * Loads the bundled faces (all, or `options.faces`) and switches to the
  * canvas backend for them. Resolves with `{ backend: "canvas" }`, or with the
  * still-active backend and a `reason` when the faces cannot be used (no DOM,
  * load failure, timeout, a different build shadowing the family). Pass
- * `throwOnFailure` to reject instead. Concurrent calls share the loads of the
+ * `throwOnFailure` to reject with a BrowserFontsUnavailable instead, and
+ * a bad `faces` list rejects with an InvalidInput (a TypeError). Concurrent calls share the loads of the
  * faces they have in common; after a failure a later call retries. A call
  * whose faces are all loaded already changes nothing; one that adds faces
  * switches to a new canvas backend covering every loaded face. The last
  * backend request wins: a useTableBackend() or useHarfBuzz() call made while
  * the fonts load takes precedence, unless it fails.
  */
-export async function useBrowserFonts(options: UseBrowserFontsOptions = {}): Promise<BrowserFontsResult> {
-  const faces = requestedFaces(options.faces);
-  const request = requestBackend();
-  let result: MeasureBackend | string;
-  try {
-    result = await load(faces, options);
-  } catch (error) {
-    request.fail();
-    throw error;
-  }
-  if (typeof result === "string") {
-    request.fail();
-    if (options.throwOnFailure) throw new Error(`text-measure: ${result}`);
-    return { backend: activeBackend().name, reason: result };
-  }
-  request.complete(result);
-  const outcome = await request.decided;
-  return { backend: outcome === "applied" ? "canvas" : activeBackend().name };
+export function useBrowserFonts(options: UseBrowserFontsOptions = {}): Promise<BrowserFontsResult> {
+  return Effect.runPromise(useBrowserFontsEffect(options));
 }

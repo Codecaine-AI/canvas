@@ -15,6 +15,7 @@ function expectOrthogonalPolyline(points: ReadonlyArray<CanvasPoint>) {
   for (let index = 1; index < points.length; index += 1) {
     const previous = points[index - 1];
     const current = points[index];
+    if (previous === undefined || current === undefined) throw new Error("expected a point");
     const dx = Math.abs(current.x - previous.x);
     const dy = Math.abs(current.y - previous.y);
     expect(dx <= 0.01 || dy <= 0.01).toBe(true);

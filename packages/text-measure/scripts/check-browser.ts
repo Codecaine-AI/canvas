@@ -14,15 +14,12 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { chromium, type Page } from "playwright";
+import { Console, Effect } from "effect";
+import { chromium, type BrowserContext, type Page } from "playwright";
+import { attempt, readCorpus, runScript, ScriptError } from "./lib/script.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const ORIGIN = "http://text-measure.test";
-
-const build = await Bun.build({ entrypoints: [`${ROOT}scripts/browser-entry.ts`], target: "browser", format: "esm", minify: false });
-if (!build.success) throw new Error(build.logs.map(String).join("\n"));
-const bundle = await build.outputs[0]!.text();
-const corpus = JSON.parse(readFileSync(`${ROOT}test/accuracy/corpus.json`, "utf8")) as Array<{ text: string }>;
 
 type Variant = "css" | "fontface" | "shadowed" | "offline" | "subset";
 
@@ -40,15 +37,16 @@ function html(variant: Variant): string {
 
 const fontRequests = new Map<Page, string[]>();
 
-async function openPage(variant: Variant): Promise<Page> {
-  const page = await context.newPage();
+const openPage = Effect.fn("openPage")(function* (context: BrowserContext, bundle: string, variant: Variant) {
+  const page = yield* attempt(`[${variant}] opening a page`, () => context.newPage());
   const requested: string[] = [];
   fontRequests.set(page, requested);
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/fonts/")) requested.push(path);
   });
-  await page.route(`${ORIGIN}/**`, async (route) => {
+  // Playwright calls the route handler with each request; it answers with a Promise.
+  yield* attempt(`[${variant}] routing the page`, () => page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/src/check.js") return route.fulfill({ status: 200, contentType: "text/javascript", body: bundle });
     if (path === "/fonts.css") return route.fulfill({ status: 200, contentType: "text/css", body: readFileSync(`${ROOT}fonts.css`) });
@@ -57,25 +55,36 @@ async function openPage(variant: Variant): Promise<Page> {
       return route.fulfill({ status: 200, contentType: "font/woff2", body: readFileSync(`${ROOT}${path.slice(1)}`) });
     }
     return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html(variant) });
-  });
-  await page.goto(`${ORIGIN}/index.html`);
-  await page.waitForFunction(() => "tm" in globalThis);
+  }));
+  yield* attempt(`[${variant}] loading the page`, () => page.goto(`${ORIGIN}/index.html`));
+  yield* attempt(`[${variant}] waiting for the bundle`, () => page.waitForFunction(() => "tm" in globalThis));
   return page;
-}
+});
 
-const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ deviceScaleFactor: 1, locale: "en-US" });
-let failures = 0;
-const check = (ok: boolean, what: string) => {
-  if (!ok) failures++;
-  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
-};
+const program = Effect.gen(function* () {
+  const build = yield* attempt("bundling scripts/browser-entry.ts", () =>
+    Bun.build({ entrypoints: [`${ROOT}scripts/browser-entry.ts`], target: "browser", format: "esm", minify: false }),
+  );
+  const output = build.outputs[0];
+  if (!build.success || !output) return yield* new ScriptError({ message: build.logs.map(String).join("\n") });
+  const bundle = yield* attempt("reading the bundle", () => output.text());
+  const { entries: corpus } = yield* readCorpus(`${ROOT}test/accuracy/corpus.json`);
 
-try {
+  const browser = yield* Effect.acquireRelease(attempt("launching Chromium", () => chromium.launch({ headless: true })), (browser) =>
+    Effect.promise(() => browser.close()),
+  );
+  const context = yield* attempt("opening a browser context", () => browser.newContext({ deviceScaleFactor: 1, locale: "en-US" }));
+  let failures = 0;
+  const check = (ok: boolean, what: string) => {
+    if (!ok) failures++;
+    console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  };
+
   {
     // faces filter: only Inter is loaded; IBM Plex Mono stays on the table backend's widths and is not reliable.
-    const page = await openPage("subset");
-    const result = await page.evaluate(async () => {
+    const page = yield* openPage(context, bundle, "subset");
+    // The evaluate callbacks run in the page, so they stay plain async functions.
+    const result = yield* attempt("[subset] measuring", () => page.evaluate(async () => {
       const tm = (globalThis as unknown as { tm: typeof import("../src/browser.ts") }).tm;
       const plex = { family: "IBM Plex Mono", size: 14 };
       const inter = { family: "Inter", size: 16 };
@@ -95,20 +104,20 @@ try {
         interReliable: tm.fitText("Static export", inter, { width: 300, lineHeight: 24 }).reliable,
         plexReasons: tm.fitText("const x", plex, { width: 300, lineHeight: 20 }).reasons,
       };
-    });
-    await page.waitForTimeout(200);
+    }));
+    yield* attempt("[subset] waiting for font requests", () => page.waitForTimeout(200));
     const requested = fontRequests.get(page)!;
-    console.log(`[subset] ${JSON.stringify(result)} fonts requested: ${JSON.stringify(requested)}`);
+    yield* Console.log(`[subset] ${JSON.stringify(result)} fonts requested: ${JSON.stringify(requested)}`);
     check(result.outcome.backend === "canvas" && result.active.name === "canvas" && JSON.stringify(result.active.faces) === JSON.stringify(["inter-400", "inter-500", "inter-600", "inter-700"]), "[subset] canvas backend for the four Inter faces");
     check(requested.length > 0 && requested.every((path) => path.includes("Inter")), "[subset] no IBM Plex Mono file requested");
     check(result.interWidth === result.interDom, "[subset] Inter measures like the DOM");
     check(result.plexAfter === result.plexBefore, "[subset] IBM Plex Mono keeps the table backend's width");
     check(result.interReliable && JSON.stringify(result.plexReasons) === JSON.stringify(["approximate-backend"]), "[subset] Inter reliable, Plex flagged approximate-backend");
-    await page.close();
+    yield* attempt("[subset] closing the page", () => page.close());
   }
   for (const variant of ["css", "fontface", "shadowed", "offline"] as const) {
-    const page = await openPage(variant);
-    const result = await page.evaluate(async () => {
+    const page = yield* openPage(context, bundle, variant);
+    const result = yield* attempt(`[${variant}] measuring`, () => page.evaluate(async () => {
       const tm = (globalThis as unknown as { tm: typeof import("../src/browser.ts") }).tm;
       const native = globalThis.OffscreenCanvas;
       const font = { family: "Inter", size: 16 };
@@ -128,8 +137,8 @@ try {
         widthAfter: tm.measureWidth("Hamburgefonstiv", font),
         lines: tm.wrapText("Static export is read-only by construction", { family: "Inter", size: 12 }, { maxWidth: 120, lineHeight: 18 }).lines.map((l) => l.text),
       };
-    });
-    console.log(`[${variant}] ${JSON.stringify(result)}`);
+    }));
+    yield* Console.log(`[${variant}] ${JSON.stringify(result)}`);
     check(result.before === "table", `[${variant}] starts on the table backend`);
     check(result.nativeKept, `[${variant}] native OffscreenCanvas kept after binding`);
     if (variant === "css" || variant === "fontface") {
@@ -138,10 +147,10 @@ try {
     } else {
       check(result.outcome.backend === "table" && typeof result.outcome.reason === "string" && result.after === "table", `[${variant}] stays on table with a reason: ${result.outcome.reason}`);
     }
-    if (variant !== "css") await page.close();
+    if (variant !== "css") yield* attempt(`[${variant}] closing the page`, () => page.close());
     else {
       // Canvas backend vs the DOM on the corpus.
-      const report = await page.evaluate(
+      const report = yield* attempt("[css] comparing with the DOM", () => page.evaluate(
         async ({ texts }) => {
           const tm = (globalThis as unknown as { tm: typeof import("../src/browser.ts") }).tm;
           const host = document.getElementById("host")!;
@@ -221,16 +230,16 @@ try {
           return out;
         },
         { texts: corpus.map((e) => e.text) },
-      );
-      console.log(`[css] canvas backend vs DOM: ${JSON.stringify(report)}`);
+      ));
+      yield* Console.log(`[css] canvas backend vs DOM: ${JSON.stringify(report)}`);
       check(report.lineMismatches === 0, `[css] canvas backend: ${report.lineMismatches}/${report.lineChecks} line-count mismatches on covered strings`);
       check(report.edgeNotBorderline === 0, `[css] canvas backend: ${report.edgeMisses}/${report.edgeChecks} edge disagreements, ${report.edgeNotBorderline} not borderline`);
       check(report.maxWidthError <= 1 / 64 + 1e-9, `[css] canvas backend: max single-line width error ${report.maxWidthError.toFixed(4)}px`);
-      await page.close();
+      yield* attempt("[css] closing the page", () => page.close());
     }
   }
-} finally {
-  await browser.close();
-}
-console.log(failures === 0 ? "browser check passed" : `browser check: ${failures} failure(s)`);
-process.exit(failures === 0 ? 0 : 1);
+  yield* Console.log(failures === 0 ? "browser check passed" : `browser check: ${failures} failure(s)`);
+  return failures === 0 ? 0 : 1;
+});
+
+runScript(Effect.scoped(program));

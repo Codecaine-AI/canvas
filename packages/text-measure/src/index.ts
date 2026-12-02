@@ -32,6 +32,7 @@ export { fitText, measureWidth, uncoveredChars, wrapText } from "./measure.ts";
 export { wrapRuns } from "./runs.ts";
 export { fontToCss } from "./font.ts";
 export { activeBackend, backendSwitches, onBackendChange } from "./backend.ts";
+export { InvalidInput, PretextBindError } from "./errors.ts";
 
 /**
  * Switches back to the default table backend (approximate, always available).

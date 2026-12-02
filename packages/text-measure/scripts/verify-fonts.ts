@@ -11,17 +11,24 @@
  */
 
 import { fileURLToPath } from "node:url";
+import { Console, Effect } from "effect";
 import { BUNDLED_FACES } from "../src/faces.ts";
 import { compareBuild } from "./font-files.ts";
+import { runScript, ScriptError } from "./lib/script.ts";
 
 const FONTS_DIR = fileURLToPath(new URL("../fonts", import.meta.url));
-let failed = false;
-for (const face of BUNDLED_FACES) {
-  const c = compareBuild(FONTS_DIR, face.file);
-  failed ||= !c.sameBuild;
-  const layout = Object.entries(c.layout).map(([tag, same]) => `${tag}${same ? "" : " DIFFERS"}`).join(" ");
-  console.log(
-    `${c.sameBuild ? "same build" : "DIFFERENT "}  ${face.file.padEnd(21)} ttf "${c.version.ttf}" / woff2 "${c.version.woff2}"  layout tables: ${layout}; upem/revision/glyphs ${c.headerFieldsMatch ? "match" : "DIFFER"}; other: ${c.otherDifferences.join(", ") || "none"}`,
-  );
-}
-process.exit(failed ? 1 : 0);
+
+runScript(
+  Effect.gen(function* () {
+    let failed = false;
+    for (const face of BUNDLED_FACES) {
+      const c = yield* compareBuild(FONTS_DIR, face.file);
+      failed ||= !c.sameBuild;
+      const layout = Object.entries(c.layout).map(([tag, same]) => `${tag}${same ? "" : " DIFFERS"}`).join(" ");
+      yield* Console.log(
+        `${c.sameBuild ? "same build" : "DIFFERENT "}  ${face.file.padEnd(21)} ttf "${c.version.ttf}" / woff2 "${c.version.woff2}"  layout tables: ${layout}; upem/revision/glyphs ${c.headerFieldsMatch ? "match" : "DIFFER"}; other: ${c.otherDifferences.join(", ") || "none"}`,
+      );
+    }
+    return failed ? 1 : 0;
+  }).pipe(Effect.mapError((error) => new ScriptError({ message: error.message, cause: error }))),
+);

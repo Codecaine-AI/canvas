@@ -15,6 +15,11 @@ import { ALL_OBJECT_TYPES } from "../../zz-dom-fixtures";
 import { outlineSpecFor, OUTLINES_BY_TYPE } from "../geometry";
 import { objectDefForType } from "../object-def";
 
+function styleForType(type: InteractiveCanvasObjectType): NonNullable<InteractiveCanvasObject["style"]> {
+  const shape = shapeForType(type);
+  return shape === undefined ? {} : { shape };
+}
+
 function minimalObject(type: InteractiveCanvasObjectType): InteractiveCanvasObject {
   return {
     id: `agreement-${type}`,
@@ -22,7 +27,7 @@ function minimalObject(type: InteractiveCanvasObjectType): InteractiveCanvasObje
     text: type,
     geometry: { x: 0, y: 0, width: 100, height: 100 },
     // The default style.shape the placement path stamps for this type.
-    style: { shape: shapeForType(type) },
+    style: styleForType(type),
   };
 }
 

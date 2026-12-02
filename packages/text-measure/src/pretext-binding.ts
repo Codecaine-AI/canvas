@@ -19,6 +19,9 @@
 
 import * as Pretext from "@chenglou/pretext";
 import { measureRunPx, onBackendSwitchInternal } from "./backend.ts";
+import { Effect } from "effect";
+import { PretextBindError } from "./errors.ts";
+import { runSyncFacade } from "./lib/sync-facade.ts";
 import { parseFontKey } from "./font.ts";
 
 type Measurer = (text: string, font: string) => number;
@@ -91,43 +94,65 @@ class ShimOffscreenCanvas {
   }
 }
 
-function bind(): void {
+const bind: Effect.Effect<void, PretextBindError> = Effect.suspend(() => {
   const g = globalThis as unknown as Record<string, unknown>;
   const original = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
   const before = measureCalls;
   bindAttempts++;
-  try {
-    Object.defineProperty(globalThis, "OffscreenCanvas", { value: ShimOffscreenCanvas, configurable: true, writable: true, enumerable: false });
-  } catch (cause) {
-    throw new Error("text-measure: cannot install the measuring shim (globalThis.OffscreenCanvas is not configurable)", { cause });
-  }
-  try {
-    // A font string Pretext has never seen, so it must call measureText.
-    Pretext.prepare("x", `400 16px "text-measure-bind-${bindAttempts}"`);
-  } finally {
-    if (original) Object.defineProperty(globalThis, "OffscreenCanvas", original);
-    else delete g.OffscreenCanvas;
-  }
-  if (measureCalls === before) {
-    throw new Error(
+  return Effect.try({
+    try: () => {
+      Object.defineProperty(globalThis, "OffscreenCanvas", { value: ShimOffscreenCanvas, configurable: true, writable: true, enumerable: false });
+    },
+    catch: (cause) =>
+      new PretextBindError({ message: "text-measure: cannot install the measuring shim (globalThis.OffscreenCanvas is not configurable)", cause }),
+  }).pipe(
+    Effect.andThen(() =>
+      Effect.sync(() => {
+        try {
+          // A font string Pretext has never seen, so it must call measureText.
+          Pretext.prepare("x", `400 16px "text-measure-bind-${bindAttempts}"`);
+        } finally {
+          if (original) Object.defineProperty(globalThis, "OffscreenCanvas", original);
+          else delete g.OffscreenCanvas;
+        }
+      }),
+    ),
+    Effect.andThen(() => (measureCalls === before ? Effect.fail(notBound()) : Effect.void)),
+    Effect.andThen(() =>
+      Effect.sync(() => {
+        bound = true;
+        clearPretextCache();
+      }),
+    ),
+  );
+});
+
+function notBound(): PretextBindError {
+  return new PretextBindError({
+    message:
       "text-measure: @chenglou/pretext created its measuring context before text-measure could bind it, " +
-        "so Pretext would not measure through the active backend. Import @codecaine-ai/text-measure " +
-        "before any other code calls Pretext in this process.",
-    );
-  }
-  bound = true;
-  clearPretextCache();
+      "so Pretext would not measure through the active backend. Import @codecaine-ai/text-measure " +
+      "before any other code calls Pretext in this process.",
+  });
 }
 
 /**
- * Pretext, bound to this instance's backend. Call at the start of every
- * synchronous API call that uses Pretext.
+ * Pretext, bound to this instance's backend. Every public API call that uses
+ * Pretext yields it first.
  */
-export function pretext(): typeof Pretext {
+export const pretextEffect: Effect.Effect<typeof Pretext, PretextBindError> = Effect.suspend(() => {
   slot().measure = ownMeasurer;
-  if (!bound) bind();
-  if (measureCalls - callsAtLastClear > PRETEXT_CACHE_LIMIT || measuredUnits - unitsAtLastClear > PRETEXT_CACHE_UNIT_LIMIT) clearPretextCache();
-  return Pretext;
+  return (bound ? Effect.void : bind).pipe(
+    Effect.map(() => {
+      if (measureCalls - callsAtLastClear > PRETEXT_CACHE_LIMIT || measuredUnits - unitsAtLastClear > PRETEXT_CACHE_UNIT_LIMIT) clearPretextCache();
+      return Pretext;
+    }),
+  );
+});
+
+/** pretextEffect for synchronous callers (tests, scripts): it throws the PretextBindError. */
+export function pretext(): typeof Pretext {
+  return runSyncFacade(pretextEffect);
 }
 
 /** Diagnostics for tests: whether Pretext is bound and how many measurements this instance served. */

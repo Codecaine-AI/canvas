@@ -24,9 +24,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { Console, Effect } from "effect";
 import { chromium } from "playwright";
 import { BUNDLED_FACES } from "../src/faces.ts";
 import { encodeRow, type TruthFile, type TruthGrid } from "../test/accuracy/truth-format.ts";
+import { attempt, readCorpus, runScript, ScriptError } from "./lib/script.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CORPUS_FILE = "test/accuracy/corpus.json";
@@ -53,31 +55,34 @@ const GRIDS: GridSpec[] = [
 const channelArg = process.argv.indexOf("--channel");
 const channel = channelArg > 0 ? process.argv[channelArg + 1] : undefined;
 
-const corpusBytes = readFileSync(`${ROOT}${CORPUS_FILE}`);
-const corpus = JSON.parse(corpusBytes.toString("utf8")) as Array<{ id: string; text: string }>;
-const texts = corpus.map((entry) => entry.text);
-
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="stylesheet" href="/fonts.css">
 <style>body { margin: 0; } #host { position: absolute; left: 0; top: 0; width: 100000px; }</style>
 </head><body><div id="host"></div></body></html>`;
 
-const browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
-try {
-  const page = await (await browser.newContext({ deviceScaleFactor: 1, locale: "en-US" })).newPage();
-  await page.route(`${ORIGIN}/**`, async (route) => {
+const program = Effect.gen(function* () {
+  const { bytes: corpusBytes, entries: corpus } = yield* readCorpus(`${ROOT}${CORPUS_FILE}`);
+  const texts = corpus.map((entry) => entry.text);
+  const browser = yield* Effect.acquireRelease(attempt("launching Chromium", () => chromium.launch({ headless: true, ...(channel ? { channel } : {}) })), (browser) =>
+    Effect.promise(() => browser.close()),
+  );
+  const context = yield* attempt("opening a browser context", () => browser.newContext({ deviceScaleFactor: 1, locale: "en-US" }));
+  const page = yield* attempt("opening a page", () => context.newPage());
+  // Playwright calls the route handler with each request; it answers with a Promise.
+  yield* attempt("routing the page", () => page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fonts.css") return route.fulfill({ status: 200, contentType: "text/css", body: readFileSync(`${ROOT}fonts.css`) });
     if (/^\/fonts\/[\w-]+\.(woff2|ttf)$/.test(path)) {
       return route.fulfill({ status: 200, contentType: path.endsWith(".woff2") ? "font/woff2" : "font/ttf", body: readFileSync(`${ROOT}${path.slice(1)}`) });
     }
     return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html });
-  });
-  await page.goto(`${ORIGIN}/index.html`);
-  await page.addScriptTag({ content: readFileSync(`${ROOT}scripts/page-measure.js`, "utf8") });
+  }));
+  yield* attempt("loading the page", () => page.goto(`${ORIGIN}/index.html`));
+  yield* attempt("adding scripts/page-measure.js", () => page.addScriptTag({ content: readFileSync(`${ROOT}scripts/page-measure.js`, "utf8") }));
 
   const faces = BUNDLED_FACES.map((face) => ({ family: face.family, weight: face.weight, file: face.file }));
-  const fontCheck = await page.evaluate(async (faces) => {
+  // The evaluate callbacks run in the page, so they stay plain async functions.
+  const fontCheck = yield* attempt("checking the fonts", () => page.evaluate(async (faces) => {
     const css = (family: string) => (/\s/.test(family) ? `"${family}"` : family);
     const loaded: string[] = [];
     for (const face of faces) {
@@ -101,11 +106,11 @@ try {
       probeInter700: probe("700 16px Inter"),
       probeFallback: probe("400 16px NoSuchFontAnywhere"),
     };
-  }, faces);
-  console.log("font check", JSON.stringify(fontCheck));
-  if (fontCheck.loaded.length !== faces.length) throw new Error(`only ${fontCheck.loaded.length} of ${faces.length} faces loaded`);
+  }, faces));
+  yield* Console.log("font check", JSON.stringify(fontCheck));
+  if (fontCheck.loaded.length !== faces.length) return yield* new ScriptError({ message: `only ${fontCheck.loaded.length} of ${faces.length} faces loaded` });
   if (fontCheck.probeInter400 === fontCheck.probeFallback || fontCheck.probeInter400 === fontCheck.probeInter700) {
-    throw new Error("Inter did not load: the probe measures like the fallback font or the weights collapse");
+    return yield* new ScriptError({ message: "Inter did not load: the probe measures like the fallback font or the weights collapse" });
   }
 
   // Same build: TTF and woff2 must give identical advances on the corpus plus a character sweep.
@@ -115,19 +120,18 @@ try {
     for (let cp = start; cp <= end; cp++) line += String.fromCodePoint(cp);
     sweep.push(line);
   }
-  const builds = (await page.evaluate(
-    (args) => (globalThis as unknown as { compareBuilds: (a: unknown) => Promise<unknown> }).compareBuilds(args),
-    {
+  const builds = (yield* attempt("comparing the TTF and woff2 builds", () =>
+    page.evaluate((args) => (globalThis as unknown as { compareBuilds: (a: unknown) => Promise<unknown> }).compareBuilds(args), {
       texts: [...texts, ...sweep],
       pairs: faces.map((face) => {
         const family = /\s/.test(face.family) ? `"${face.family}"` : face.family;
         return { woff2: `${face.weight} 100px ${family}`, ttf: `${face.weight} 100px "TM TTF ${face.family}"` };
       }),
-    },
+    }),
   )) as Array<{ woff2: string; ttf: string; maxDiff: number; worst: string }>;
   const buildMaxDiff = Math.max(...builds.map((b) => b.maxDiff));
-  console.log("ttf vs woff2 max |diff| at 100px:", builds.map((b) => `${b.woff2}: ${b.maxDiff.toFixed(5)}`).join(", "));
-  if (buildMaxDiff > 0.001) throw new Error(`a TTF and its woff2 measure differently (max ${buildMaxDiff}px at 100px): not the same build`);
+  yield* Console.log("ttf vs woff2 max |diff| at 100px:", builds.map((b) => `${b.woff2}: ${b.maxDiff.toFixed(5)}`).join(", "));
+  if (buildMaxDiff > 0.001) return yield* new ScriptError({ message: `a TTF and its woff2 measure differently (max ${buildMaxDiff}px at 100px): not the same build` });
 
   const grids: TruthGrid[] = [];
   let heightMismatches = 0;
@@ -136,28 +140,26 @@ try {
     const fonts = spec.sizes.flatMap((size) =>
       spec.weights.flatMap((weight) => spec.letterSpacings.map((letterSpacing) => ({ size, weight, letterSpacing, familyCss: spec.familyCss }))),
     );
-    const measured = (await page.evaluate(
-      (args) => (globalThis as unknown as { measureGrid: (a: unknown) => Promise<unknown> }).measureGrid(args),
-      { texts, fonts, widths: spec.widths, deltas: DELTAS },
-    )) as Array<{ size: number; weight: number; letterSpacing: number; lineHeight: number; rows: Array<{ natural: number; counts: number[]; edges: number[]; heightMismatch: boolean }> }>;
-    grids.push({
-      name: spec.name,
-      family: spec.family,
-      widths: spec.widths,
-      fonts: measured.map((font) => {
-        heightMismatches += font.rows.filter((row) => row.heightMismatch).length;
-        return {
-          size: font.size,
-          weight: font.weight,
-          letterSpacing: font.letterSpacing,
-          lineHeight: font.lineHeight,
-          rows: font.rows.map((row) => encodeRow(row)).join(";"),
-        };
+    const measured = (yield* attempt(`measuring the ${spec.name} grid`, () =>
+      page.evaluate((args) => (globalThis as unknown as { measureGrid: (a: unknown) => Promise<unknown> }).measureGrid(args), {
+        texts,
+        fonts,
+        widths: spec.widths,
+        deltas: DELTAS,
       }),
-    });
+    )) as Array<{ size: number; weight: number; letterSpacing: number; lineHeight: number; rows: Array<{ natural: number; counts: number[]; edges: number[]; heightMismatch: boolean }> }>;
+    const truthFonts = yield* Effect.forEach(measured, (font) =>
+      Effect.forEach(font.rows, encodeRow).pipe(
+        Effect.map((rows) => {
+          heightMismatches += font.rows.filter((row) => row.heightMismatch).length;
+          return { size: font.size, weight: font.weight, letterSpacing: font.letterSpacing, lineHeight: font.lineHeight, rows: rows.join(";") };
+        }),
+      ),
+    ).pipe(Effect.mapError((error) => new ScriptError({ message: error.message, cause: error })));
+    grids.push({ name: spec.name, family: spec.family, widths: spec.widths, fonts: truthFonts });
   }
   const rowCount = grids.reduce((n, g) => n + g.fonts.length * texts.length, 0);
-  console.log(`measured ${rowCount} rows in ${((performance.now() - t0) / 1000).toFixed(1)}s (rect-vs-height line count disagreements: ${heightMismatches})`);
+  yield* Console.log(`measured ${rowCount} rows in ${((performance.now() - t0) / 1000).toFixed(1)}s (rect-vs-height line count disagreements: ${heightMismatches})`);
 
   const truth: TruthFile = {
     version: 1,
@@ -176,8 +178,8 @@ try {
     grids,
   };
   const json = `${JSON.stringify(truth, null, 1)}\n`;
-  writeFileSync(`${ROOT}${OUT_FILE}`, json);
-  console.log(`wrote ${OUT_FILE} (${json.length} bytes)`);
-} finally {
-  await browser.close();
-}
+  yield* Effect.try({ try: () => writeFileSync(`${ROOT}${OUT_FILE}`, json), catch: (cause) => new ScriptError({ message: `writing ${OUT_FILE}`, cause }) });
+  yield* Console.log(`wrote ${OUT_FILE} (${json.length} bytes)`);
+});
+
+runScript(Effect.scoped(program));

@@ -22,6 +22,8 @@ import { validateInteractiveCanvasDocument, type InteractiveCanvasObject } from 
 import { diffDocuments } from "../../board/doc-diff";
 import { applyOperationToDraft } from "../../session/apply-ops";
 
+type ObjectPatch = Partial<Omit<InteractiveCanvasObject, "id">>;
+
 const GEOMETRY = { x: 0, y: 0, width: 160, height: 96 };
 
 function load(objects: Record<string, unknown>[]) {
@@ -128,7 +130,7 @@ describe("actions — detail write paths", () => {
       const edited = reduceInteractiveCanvasState(stateWith([legacy]), {
         type: "canvas.updateObject",
         objectId: "api",
-        patch: { detail, text: "API v2" },
+        patch: { detail, text: "API v2" } as ObjectPatch,
       });
       expect(objectById(edited, "api")).toMatchObject({ text: "API v2", detail: "legacy :8080" });
     }

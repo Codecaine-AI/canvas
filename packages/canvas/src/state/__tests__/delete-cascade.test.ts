@@ -8,6 +8,7 @@ import type { InteractiveCanvasDocument } from "@codecaine-ai/canvas/schema";
 const document: InteractiveCanvasDocument = {
   schemaVersion: 1,
   id: "cascade",
+  mode: "diagram",
   objects: [
     { id: "a", type: "rectangle", text: "", geometry: { x: 0, y: 0, width: 100, height: 100 } },
     { id: "b", type: "rectangle", text: "", geometry: { x: 300, y: 0, width: 100, height: 100 } },
@@ -18,8 +19,8 @@ const document: InteractiveCanvasDocument = {
     { id: "bc", from: { objectId: "b", anchor: "right" }, to: { objectId: "c", anchor: "left" } },
   ],
   annotations: [
-    { id: "on-ab", target: { kind: "connection", connectionId: "ab" }, body: "A note on AB", intent: "note", status: "open", replies: [] },
-    { id: "on-bc", target: { kind: "connection", connectionId: "bc" }, body: "A note on BC", intent: "note", status: "open", replies: [] },
+    { id: "on-ab", target: { kind: "connection", connectionId: "ab" }, body: "A note on AB", createdBy: "human", intent: "note", status: "open", replies: [] },
+    { id: "on-bc", target: { kind: "connection", connectionId: "bc" }, body: "A note on BC", createdBy: "human", intent: "note", status: "open", replies: [] },
   ],
 };
 
@@ -50,8 +51,8 @@ test("deleting an endpoint reports the removed object and connector annotations"
     ...document,
     annotations: [
       ...(document.annotations ?? []),
-      { id: "on-a", target: { kind: "object", objectId: "a" }, body: "A note on A", intent: "note", status: "open", replies: [] },
-      { id: "on-b", target: { kind: "object", objectId: "b" }, body: "A note on B", intent: "note", status: "open", replies: [] },
+      { id: "on-a", target: { kind: "object", objectId: "a" }, body: "A note on A", createdBy: "human", intent: "note", status: "open", replies: [] },
+      { id: "on-b", target: { kind: "object", objectId: "b" }, body: "A note on B", createdBy: "human", intent: "note", status: "open", replies: [] },
     ],
   });
   const selected = reduceInteractiveCanvasState(initial, {

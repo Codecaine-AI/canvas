@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { InteractiveCanvasDocument } from "../../state/schema";
 import { FIGJAM_CANVAS_STYLE } from "../../theme/canvas-style";
 
+import { invariant } from "../../lib/invariant";
 import { resolveScope } from "../../board/scope";
 import { createOpContext } from "../tools/operations/op-context";
 import { sessionCanvasStyle } from "../canvas-style";
@@ -65,7 +66,7 @@ export function runOp(
   params: Record<string, unknown>,
 ) {
   const operation = findOperationTool(tool);
-  if (!operation) throw new Error(`Unknown operation tool: ${tool}`);
+  invariant(operation, `Unknown operation tool: ${tool}`);
   return operation.execute(params, {
     currentSession: () => session,
     // As the runtime does (tools/create-runtime.ts): measure in the session's style.
@@ -111,7 +112,6 @@ export function makeTestSession(
     subscribers: new Set(),
     runPromise: null,
     requests: [],
-    lastDiagnostics: undefined,
     views: [],
     viewCount: 0,
     changeRenders: [],

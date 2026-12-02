@@ -34,7 +34,7 @@ import { resolveSectionPaint } from "../../theme/palette";
 import { createOpContext } from "../tools/operations/op-context";
 import { findOperationTool } from "../tools/operations";
 import { emitSessionEvent } from "..";
-import { makeTestSession, runOp } from "./helpers";
+import { makeTestSession, runOp, type OperationToolName } from "./helpers";
 import { box, connect, makeDocument } from "./synthetic";
 
 function section(
@@ -171,7 +171,8 @@ describe("integrity reports a stored same-color nest", () => {
 
     // A section with no stored color is gray, the default it paints.
     const unset = board();
-    unset.objects[2] = { ...unset.objects[2]!, color: undefined };
+    const { color: _color, ...uncolored } = unset.objects[2]!;
+    unset.objects[2] = uncolored;
     expect(integrity(unset).map((finding) => finding.at)).toEqual([["rounds", "pack"]]);
   });
 
@@ -459,7 +460,7 @@ describe("the chooser keeps the board's meaning", () => {
       node("blue-node", [100, 150, 120, 80], "blue", "cat"),
       node("second-blue", [700, 150, 120, 80], "blue", "cat"),
     ]);
-    const edits: [string, Record<string, unknown>][] = [
+    const edits: [OperationToolName, Record<string, unknown>][] = [
       ["place_shape", { id: "green-node", type: "process", text: "Green role", color: "green", at: [400, 300] }],
       ["change_color", { id: "blue-node", color: "green" }],
     ];

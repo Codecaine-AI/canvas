@@ -7,6 +7,10 @@
 
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
+import { Data, Effect } from "effect";
+
+/** A font file cannot be read or is not the format its extension says. */
+class FontFileError extends Data.TaggedError("FontFileError")<{ readonly message: string; readonly cause?: unknown }> {}
 
 const KNOWN_TAGS = [
   "cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep", "CFF ", "VORG", "EBDT",
@@ -38,20 +42,21 @@ export function readTtfTables(bytes: Uint8Array): FontTables {
   return { tables, transformed: new Set() };
 }
 
-export function readWoff2Tables(bytes: Uint8Array): FontTables {
+export const readWoff2Tables = Effect.fn("readWoff2Tables")(function* (bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0) !== 0x774f4632) throw new Error("not a WOFF2 file");
+  if (view.getUint32(0) !== 0x774f4632) return yield* new FontFileError({ message: "not a WOFF2 file" });
   const count = view.getUint16(12);
   const compressedSize = view.getUint32(20);
   let pos = 48;
-  const base128 = (): number => {
+  /** The next UIntBase128 of the directory, or undefined when it runs past 5 bytes. */
+  const base128 = (): number | undefined => {
     let value = 0;
     for (let i = 0; i < 5; i++) {
       const byte = view.getUint8(pos++);
       value = value * 128 + (byte & 0x7f);
       if ((byte & 0x80) === 0) return value;
     }
-    throw new Error("bad UIntBase128");
+    return undefined;
   };
   const entries: Array<{ tag: string; length: number; transformed: boolean }> = [];
   for (let i = 0; i < count; i++) {
@@ -67,6 +72,7 @@ export function readWoff2Tables(bytes: Uint8Array): FontTables {
     const origLength = base128();
     const transformed = tag === "glyf" || tag === "loca" ? version !== 3 : version !== 0;
     const length = transformed ? base128() : origLength;
+    if (length === undefined) return yield* new FontFileError({ message: "bad UIntBase128" });
     entries.push({ tag, length, transformed });
   }
   const stream = new Uint8Array(brotliDecompressSync(bytes.subarray(pos, pos + compressedSize)));
@@ -78,9 +84,10 @@ export function readWoff2Tables(bytes: Uint8Array): FontTables {
     if (entry.transformed) transformed.add(entry.tag);
     offset += entry.length;
   }
-  if (offset !== stream.length) throw new Error(`WOFF2 table data is ${stream.length} bytes, directory says ${offset}`);
-  return { tables, transformed };
-}
+  if (offset !== stream.length) return yield* new FontFileError({ message: `WOFF2 table data is ${stream.length} bytes, directory says ${offset}` });
+  const read: FontTables = { tables, transformed };
+  return read;
+});
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
@@ -141,9 +148,15 @@ function u32(table: Uint8Array | undefined, offset: number): number {
  * count agree; hinting (the TTFs are hinted, the woff2 web builds are not),
  * timestamps, checksums and name strings may differ.
  */
-export function compareBuild(fontsDir: string, file: string): BuildComparison {
-  const ttf = readTtfTables(new Uint8Array(readFileSync(`${fontsDir}/${file}.ttf`)));
-  const woff2 = readWoff2Tables(new Uint8Array(readFileSync(`${fontsDir}/${file}.woff2`)));
+const readFontFile = (path: string) =>
+  Effect.try({
+    try: () => new Uint8Array(readFileSync(path)),
+    catch: (cause) => new FontFileError({ message: `cannot read ${path}: ${cause instanceof Error ? cause.message : String(cause)}`, cause }),
+  });
+
+export const compareBuild = Effect.fn("compareBuild")(function* (fontsDir: string, file: string) {
+  const ttf = readTtfTables(yield* readFontFile(`${fontsDir}/${file}.ttf`));
+  const woff2 = yield* readWoff2Tables(yield* readFontFile(`${fontsDir}/${file}.woff2`));
   const layout: Record<string, boolean> = {};
   for (const tag of LAYOUT_TABLES) {
     const a = ttf.tables.get(tag);
@@ -166,7 +179,7 @@ export function compareBuild(fontsDir: string, file: string): BuildComparison {
     else if (woff2.transformed.has(tag)) otherDifferences.push(`${tag} transformed`);
     else if (!equalBytes(a, b)) otherDifferences.push(`${tag} differs`);
   }
-  return {
+  const comparison: BuildComparison = {
     file,
     version: { ttf: nameVersion(ttf.tables.get("name")), woff2: nameVersion(woff2.tables.get("name")) },
     layout,
@@ -174,4 +187,5 @@ export function compareBuild(fontsDir: string, file: string): BuildComparison {
     otherDifferences,
     sameBuild: headerFieldsMatch && Object.values(layout).every(Boolean) && layout.cmap === true && layout.hmtx === true,
   };
-}
+  return comparison;
+});

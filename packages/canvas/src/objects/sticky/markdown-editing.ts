@@ -61,15 +61,15 @@ export type StickyMarkdownInlineToken =
 export interface StickyMarkdownLine {
   index: number;
   kind: StickyMarkdownLineKind;
-  headingLevel?: 1 | 2 | 3;
+  headingLevel?: 1 | 2 | 3 | undefined;
   depth: number;
   raw: string;
   sourceStart: number;
   sourceEnd: number;
   contentStart: number;
-  prefix?: StickyMarkdownLeaf;
+  prefix?: StickyMarkdownLeaf | undefined;
   inline: StickyMarkdownInlineToken[];
-  placeholder?: StickyMarkdownLeaf;
+  placeholder?: StickyMarkdownLeaf | undefined;
   leaves: StickyMarkdownLeaf[];
 }
 
@@ -307,9 +307,11 @@ function parseLine(raw: string, index: number, sourceStart: number): StickyMarkd
 
   const heading = HEADING_PATTERN.exec(remainder);
   if (heading) {
+    // Both groups are non-optional, so a match always fills them.
+    const marks = heading[1] ?? "";
     kind = "heading";
-    headingLevel = heading[1].length as 1 | 2 | 3;
-    const prefixText = `${indent}${heading[1]} `;
+    headingLevel = marks.length as 1 | 2 | 3;
+    const prefixText = `${indent}${marks} `;
     prefix = leaf(index, "block", {
       role: "marker",
       style: "plain",
@@ -319,7 +321,7 @@ function parseLine(raw: string, index: number, sourceStart: number): StickyMarkd
       sourceEnd: sourceStart + prefixText.length,
     });
     contentStart = prefix.sourceEnd;
-    content = heading[2];
+    content = heading[2] ?? "";
   } else {
     const bullet = BULLET_PATTERN.exec(remainder);
     if (bullet) {
@@ -334,7 +336,7 @@ function parseLine(raw: string, index: number, sourceStart: number): StickyMarkd
         sourceEnd: sourceStart + prefixText.length,
       });
       contentStart = prefix.sourceEnd;
-      content = bullet[1];
+      content = bullet[1] ?? "";
     } else if (leadingSpaces >= 1) {
       // Depth-0 paragraphs with a lone stray space still get a hidden prefix
       // so that space never renders (backspace at contentStart strips it).

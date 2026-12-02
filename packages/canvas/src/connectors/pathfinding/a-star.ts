@@ -10,12 +10,19 @@
  * `./priority-queue.js`.
  */
 
+import { invariant } from "../../lib/invariant";
 import { almostEqual, type Bound, type IVec3 } from "./gfx-types";
 import { Graph } from "./graph";
 import { PriorityQueue } from "./priority-queue";
 
 function isNullish<T>(val: T | null | undefined): val is null | undefined {
   return val === null || val === undefined;
+}
+
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  invariant(item !== undefined, "a-star: index out of range");
+  return item;
 }
 
 function cost(point: IVec3, point2: IVec3) {
@@ -74,7 +81,7 @@ export class AStarRunner {
     let current: null | IVec3 = this._complete
       ? this._originalEp
       : this._current;
-    const nextIndexs = [0];
+    const nextIndexs: (number | undefined)[] = [0];
     while (current) {
       result.unshift(current);
       const froms = this._cameFrom.get(current);
@@ -84,7 +91,7 @@ export class AStarRunner {
         break;
       }
       nextIndexs.push(froms.indexs[index]);
-      current = froms.from[index];
+      current = froms.from[index] ?? null;
     }
     return result;
   }
@@ -167,6 +174,7 @@ export class AStarRunner {
     // eslint-disable-next-line @typescript-eslint/prefer-for-of
     for (let i = 0; i < neighbors.length; i++) {
       const next = neighbors[i];
+      if (next === undefined) continue;
       const curCosts = this._costSoFar.get(current);
       const curDiagoalCounts = this._diagonalCount.get(current);
       const curPointPrioritys = this._pointPriority.get(current);
@@ -178,13 +186,14 @@ export class AStarRunner {
 
       const newDiagonalCounts = curDiagoalCounts.map(
         (count, index) =>
-          count + getDiagonalCount(next, current, cameFroms.from[index])
+          count + getDiagonalCount(next, current, at(cameFroms.from, index))
       );
       if (isNullish(next[2])) {
         continue;
       }
+      const nextPriority = next[2];
       const newPointPrioritys = curPointPrioritys.map(
-        pointPriority => pointPriority + next[2]
+        pointPriority => pointPriority + nextPriority
       );
       let index = -1;
       if (newCosts.length === 1) {
@@ -196,26 +205,26 @@ export class AStarRunner {
           (a, b) => almostEqual(a, b, 0.02)
         );
         if (costsIndexs.length === 1) {
-          index = costsIndexs[0];
+          index = at(costsIndexs, 0);
         } else {
-          const diagonalCounts = costsIndexs.map(i => newDiagonalCounts[i]);
+          const diagonalCounts = costsIndexs.map(i => at(newDiagonalCounts, i));
           const diagonalCountsIndexs = findAllMinimalIndexs(
             diagonalCounts,
             (a, b) => a < b,
             (a, b) => a === b
           );
           if (diagonalCountsIndexs.length === 1) {
-            index = costsIndexs[diagonalCountsIndexs[0]];
+            index = at(costsIndexs, at(diagonalCountsIndexs, 0));
           } else {
             const pointPriorities = diagonalCountsIndexs.map(
-              i => newPointPrioritys[costsIndexs[i]]
+              i => at(newPointPrioritys, at(costsIndexs, i))
             );
             const pointPrioritiesIndexs = findAllMaximalIndexs(
               pointPriorities,
               (a, b) => a > b,
               (a, b) => a === b
             );
-            index = pointPrioritiesIndexs[0];
+            index = at(pointPrioritiesIndexs, 0);
           }
         }
       }
@@ -224,15 +233,15 @@ export class AStarRunner {
       const nextDiagonalCounts = this._diagonalCount.get(next) ?? [];
       const nextPointPriorities = this._pointPriority.get(next) ?? [];
       const nextCameFrom = this._cameFrom.get(next) ?? { from: [], indexs: [] };
-      nextCosts.push(newCosts[index]);
-      nextDiagonalCounts.push(newDiagonalCounts[index]);
-      nextPointPriorities.push(newPointPrioritys[index]);
+      nextCosts.push(at(newCosts, index));
+      nextDiagonalCounts.push(at(newDiagonalCounts, index));
+      nextPointPriorities.push(at(newPointPrioritys, index));
       nextCameFrom.from.push(current);
       nextCameFrom.indexs.push(index);
 
-      const newDiagonalCount = newDiagonalCounts[index];
-      const newPointPriority = newPointPrioritys[index];
-      const newCost = newCosts[index];
+      const newDiagonalCount = at(newDiagonalCounts, index);
+      const newPointPriority = at(newPointPrioritys, index);
+      const newCost = at(newCosts, index);
 
       this._costSoFar.set(next, nextCosts);
       this._diagonalCount.set(next, nextDiagonalCounts);
@@ -280,6 +289,7 @@ function findAllMinimalIndexs(
   let indexs: number[] = [];
   for (let i = 0; i < data.length; i++) {
     const cur = data[i];
+    if (cur === undefined) continue;
     if (isLess(cur, min)) {
       min = cur;
       indexs = [i];
@@ -299,6 +309,7 @@ function findAllMaximalIndexs(
   let indexs: number[] = [];
   for (let i = 0; i < data.length; i++) {
     const cur = data[i];
+    if (cur === undefined) continue;
     if (isGreat(cur, max)) {
       max = cur;
       indexs = [i];

@@ -29,6 +29,11 @@ import { getConnectionAnchors, outlinePolygon } from "../geometry";
 import { FIGJAM_CANVAS_STYLE } from "../../theme/canvas-style";
 import { resolveConnectionCascade } from "../../connectors/connection-cascade";
 
+function styleForType(type: InteractiveCanvasObjectType): NonNullable<InteractiveCanvasObject["style"]> {
+  const shape = shapeForType(type);
+  return shape === undefined ? {} : { shape };
+}
+
 type GeometryVariant = { name: string; x: number; y: number; width: number; height: number };
 
 /** Includes a translated box and two degenerate boxes (fallback-midpoint path). */
@@ -44,7 +49,7 @@ type StyleVariant = { name: string; style: InteractiveCanvasObject["style"] | un
 
 function styleVariantsFor(type: InteractiveCanvasObjectType): StyleVariant[] {
   const variants: StyleVariant[] = [
-    { name: `shape=${shapeForType(type)}`, style: { shape: shapeForType(type) } },
+    { name: `shape=${shapeForType(type)}`, style: styleForType(type) },
     // Locks the type-first dispatch quirk: outline dispatch keys on
     // object.type before style.shape, so an absent style must not change it.
     { name: "no-style", style: undefined },
@@ -148,7 +153,7 @@ export function buildOutlineAnchorBaseline(): OutlineAnchorBaseline {
       type,
       text: type,
       geometry: { x: 0, y: 0, width: 100, height: 100 },
-      style: { shape: shapeForType(type) },
+      style: styleForType(type),
     };
     const perZoom: Record<string, Record<string, unknown>> = {};
     for (const zoom of [1, 4]) {

@@ -58,6 +58,8 @@ export type {
 // extensionless.
 export {
   assertInteractiveCanvasDocument,
+  CanvasDocumentInvalidError,
+  interactiveCanvasDocumentEffect,
   validateInteractiveCanvasDocument,
   type CanvasValidationIssue,
   type CanvasValidationResult,

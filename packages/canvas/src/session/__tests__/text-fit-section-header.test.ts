@@ -59,7 +59,7 @@ describe("section header text-fit", () => {
     const report = textFitReport(withDetail, { width: 80, height: 300 }, "CLI", light);
     expect(report).toEqual(textFitReport(section({ geometry: withDetail.geometry }), { width: 80, height: 300 }, "CLI", light));
     expect(report.fits).toBe(true);
-    expect(report.detailLine).toBeUndefined();
+    expect("detailLine" in report).toBe(false);
     // An empty title with only a detail has no header at all.
     expect(textFitReport(withDetail, { width: 80, height: 300 }, "", light).slot).toBe("none");
   });

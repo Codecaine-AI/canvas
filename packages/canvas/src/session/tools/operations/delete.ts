@@ -22,11 +22,11 @@
  */
 import { sectionDescendantIds } from "../../../state/geometry";
 
-import { defineOperationTool } from "./operation-tool";
+import { defineOperationTool, type OperationTool } from "./operation-tool";
 import { entityKindOf } from "../../perception/op-surface";
 import { DeleteParams } from "../schemas";
 
-export const deleteEntity = defineOperationTool({
+export const deleteEntity: OperationTool<typeof DeleteParams.properties> = defineOperationTool({
   name: "delete",
   description:
     "Remove one thing from the board. An object goes with every edge attached "

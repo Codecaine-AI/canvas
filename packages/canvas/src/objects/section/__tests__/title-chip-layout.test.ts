@@ -27,7 +27,9 @@ import { contrastRatio } from "../../../theme/color-math";
 
 const LIGHT = canvasThemePreset("schematic-light");
 
-function section(overrides: Partial<InteractiveCanvasObject> = {}): InteractiveCanvasObject {
+function section(
+  overrides: { [K in keyof InteractiveCanvasObject]?: InteractiveCanvasObject[K] | undefined } = {},
+): InteractiveCanvasObject {
   return {
     id: "bun",
     type: "section",

@@ -19,13 +19,13 @@
  * Everything else here — fitting a frame — runs `requireUnlocked` like every
  * other mutator on the roster.
  */
-import { defineOperationTool } from "./operation-tool";
+import { defineOperationTool, type OperationTool } from "./operation-tool";
 import {
   Id,
   LockParams,
 } from "../schemas";
 
-export const fitSection = defineOperationTool({
+export const fitSection: OperationTool<{ id: typeof Id }> = defineOperationTool({
   name: "fit_section",
   description:
     "Close a section around the children already inside it. Fits only the "
@@ -55,7 +55,7 @@ export const fitSection = defineOperationTool({
 // cannot move an edge, so reconciliation is a no-op on this path by
 // construction rather than by omission.
 
-export const lock = defineOperationTool({
+export const lock: OperationTool<typeof LockParams.properties> = defineOperationTool({
   name: "lock",
   description:
     "Protect a region, or release one. \"background\" pins the frame itself and "

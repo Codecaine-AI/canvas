@@ -4,6 +4,7 @@
  * Connector routing helpers build orthogonal SVG paths, endpoint gaps, labels,
  * and anchor picks for canvas connections.
  */
+import { invariant } from "../lib/invariant";
 import { centerOf, type CanvasBounds, type CanvasPoint } from "../state/geometry";
 import type { InteractiveCanvasConnection, InteractiveCanvasObject } from "../state/schema";
 import type { Anchor } from "../state/schema/connections";
@@ -14,7 +15,7 @@ import {
   hitBoundsForObject,
   outlinePolygon,
 } from "../objects/geometry";
-import { PathGenerator, type OrthogonalObstacle } from "./pathfinding/path-generator";
+import { PathGenerator, PathfindingError, type OrthogonalObstacle } from "./pathfinding/path-generator";
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../theme/canvas-style";
 // Connector routing figures (moved from theme/tokens.ts in the theme
 // dispersal — this router is their consumer; the routing tests import them
@@ -799,7 +800,7 @@ function routeOrthogonalAStar(
   let waypoints: Array<[number, number]>;
   try {
     const generator = new PathGenerator();
-    waypoints = generator.generateOrthogonalConnectorPath(
+    const generated = generator.tryGenerateOrthogonalConnectorPath(
       {
         startBound: toObstacle(connectionBoundsForObject(fromObject, canvasStyle)),
         endBound: toObstacle(connectionBoundsForObject(toObject, canvasStyle)),
@@ -810,6 +811,8 @@ function routeOrthogonalAStar(
       normalForVec(startAnchor),
       normalForVec(endAnchor),
     );
+    if (generated instanceof PathfindingError) return null;
+    waypoints = generated;
   } catch {
     return null;
   }
@@ -1025,10 +1028,16 @@ function anchorsFaceAlongAxis(
     : startAnchor === "top" && endAnchor === "bottom";
 }
 
+function pointAt(points: ReadonlyArray<CanvasPoint>, index: number): CanvasPoint {
+  const point = points[index];
+  invariant(point !== undefined, "routing: point index out of range");
+  return point;
+}
+
 function isNearStraightPolyline(points: ReadonlyArray<CanvasPoint>, tolerance: number): boolean {
   if (points.length <= 2) return true;
-  const start = points[0];
-  const end = points[points.length - 1];
+  const start = pointAt(points, 0);
+  const end = pointAt(points, points.length - 1);
   return points.slice(1, -1).every((point) => distanceToSegment(point, start, end) <= tolerance);
 }
 
@@ -1040,6 +1049,7 @@ function polylineCrossesObstacles(
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index];
     const end = points[index + 1];
+    if (start === undefined || end === undefined) continue;
     for (const bounds of obstacleBounds) {
       if (segmentCrossesInterior(start, end, bounds)) return true;
     }
@@ -1423,13 +1433,13 @@ function roundedPolylinePath(
   }
 
   const renderPoints = withEndGap(points);
-  const firstPoint = renderPoints[0];
+  const firstPoint = pointAt(renderPoints, 0);
 
   let path = `M ${firstPoint.x} ${firstPoint.y}`;
   for (let index = 1; index < renderPoints.length - 1; index += 1) {
-    const previous = renderPoints[index - 1];
-    const corner = renderPoints[index];
-    const next = renderPoints[index + 1];
+    const previous = pointAt(renderPoints, index - 1);
+    const corner = pointAt(renderPoints, index);
+    const next = pointAt(renderPoints, index + 1);
     const radius = Math.min(cornerRadiusPx, distance(previous, corner) / 2, distance(corner, next) / 2);
 
     if (radius <= 0) {
@@ -1442,7 +1452,7 @@ function roundedPolylinePath(
     path += ` L ${enterPoint.x} ${enterPoint.y} Q ${corner.x} ${corner.y} ${exitPoint.x} ${exitPoint.y}`;
   }
 
-  const end = renderPoints[renderPoints.length - 1];
+  const end = pointAt(renderPoints, renderPoints.length - 1);
   return `${path} L ${end.x} ${end.y}`;
 }
 
@@ -1491,10 +1501,10 @@ function drawnPolyline(points: ReadonlyArray<CanvasPoint>, cornerRadiusPx: numbe
 function withEndGap(points: CanvasPoint[]): CanvasPoint[] {
   if (points.length < 2) return points;
   const result = [...points];
-  const first = result[0];
-  const afterFirst = result[1];
-  const last = result[result.length - 1];
-  const beforeLast = result[result.length - 2];
+  const first = pointAt(result, 0);
+  const afterFirst = pointAt(result, 1);
+  const last = pointAt(result, result.length - 1);
+  const beforeLast = pointAt(result, result.length - 2);
 
   const startSegmentLength = distance(first, afterFirst);
   const endSegmentLength = distance(beforeLast, last);
@@ -1588,6 +1598,7 @@ function polylineHalfwayPoint(points: CanvasPoint[]): CanvasPoint {
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index];
     const end = points[index + 1];
+    if (start === undefined || end === undefined) continue;
     const length = distance(start, end);
     if (length === 0) continue;
     totalLength += length;
@@ -1607,6 +1618,7 @@ function polylineHalfwayPoint(points: CanvasPoint[]): CanvasPoint {
   }
 
   const finalSegment = segments[segments.length - 1];
+  invariant(finalSegment !== undefined, "routing: polylineHalfwayPoint has no segments");
   return finalSegment.end;
 }
 

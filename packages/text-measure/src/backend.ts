@@ -12,6 +12,8 @@ import { isInvisibleGrapheme, isSimpleCoveredRun, isUncoveredGrapheme } from "./
 import { graphemes, isControl, isEmojiGrapheme, isWideGrapheme } from "./text.ts";
 import { FACE_TABLES } from "./generated/tables.ts";
 import type { ActiveBackend, BackendName } from "./types.ts";
+import { Effect } from "effect";
+import { invariant } from "./lib/invariant.ts";
 
 /**
  * A measuring backend. Backends are shared by every copy of the package in
@@ -27,7 +29,7 @@ export interface MeasureBackend {
    * any other face is measured like the table backend (approximate): only
    * covered runs reach measureRun, uncovered graphemes are estimated.
    */
-  readonly exactFaces?: ReadonlySet<FaceId>;
+  readonly exactFaces?: ReadonlySet<FaceId> | undefined;
   /**
    * True when the backend measures text the bundled face cannot paint itself
    * (a native canvas falls back to system fonts exactly like the DOM does),
@@ -112,12 +114,13 @@ export function registerDefaultBackend(backend: MeasureBackend): void {
 
 /** The process's table backend (the one useTableBackend() switches to). */
 export function defaultBackend(): MeasureBackend {
-  if (!registry.table) throw new Error("text-measure: no measuring backend registered");
+  // The table backend registers itself when this package is imported (index.ts).
+  invariant(registry.table, "text-measure: no measuring backend registered");
   return registry.table;
 }
 
 export function getBackend(): MeasureBackend {
-  if (!registry.active) throw new Error("text-measure: no measuring backend registered");
+  invariant(registry.active, "text-measure: no measuring backend registered");
   return registry.active;
 }
 
@@ -205,6 +208,13 @@ export function requestBackend(): BackendRequestHandle {
       decide();
     },
   };
+}
+
+/** Waits until `request` is decided. A decision never fails. */
+export function awaitDecision(request: BackendRequestHandle): Effect.Effect<RequestOutcome> {
+  return Effect.callback<RequestOutcome>((resume) => {
+    void request.decided.then((outcome) => resume(Effect.succeed(outcome)));
+  });
 }
 
 /**

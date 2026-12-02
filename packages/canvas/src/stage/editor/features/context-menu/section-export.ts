@@ -1,7 +1,13 @@
-import { sanitizeExportFilename } from "../../../../render/download";
+import { Effect } from "effect";
+import {
+  downloadSvgAsPngEffect,
+  sanitizeExportFilename,
+  type CanvasExportError,
+} from "../../../../render/download";
+import { runPromiseFacade } from "../../../../lib/facade";
 import { renderDocumentToSvg } from "../../../../render/static-svg";
 import type { InteractiveCanvasDocument } from "../../../../state/schema";
-import { normalizeCanvasStyle, type CanvasStyle } from "../../../../theme/canvas-style";
+import type { CanvasStyle } from "../../../../theme/canvas-style";
 
 export type SectionExportFormat = "svg" | "png";
 
@@ -30,6 +36,7 @@ export function sectionExportFilename(
   return `${boardName}-${sectionName}.${extension}`;
 }
 
+/** Download `blob` through a temporary object URL and <a download>. */
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   try {
@@ -45,70 +52,57 @@ function downloadBlob(blob: Blob, filename: string): void {
   }
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Canvas section export: failed to load rendered SVG image"));
-    image.src = url;
-  });
-}
-
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error("Canvas section export: PNG encoding failed"));
-    }, "image/png");
-  });
-}
-
-async function exportSectionAsSvg(
+/** Download one section as a standalone .svg file. A render error is a defect. */
+function exportSectionAsSvg(
   document: InteractiveCanvasDocument,
   sectionId: string,
   canvasStyle?: Partial<CanvasStyle>,
-): Promise<void> {
-  const { svg } = renderSectionForExport(document, sectionId, canvasStyle);
-  const blob = new Blob([svg], { type: "image/svg+xml" });
-  downloadBlob(blob, sectionExportFilename(document, sectionId, "svg"));
+): Effect.Effect<void> {
+  return Effect.sync(() => {
+    const { svg } = renderSectionForExport(document, sectionId, canvasStyle);
+    const blob = new Blob([svg], { type: "image/svg+xml" });
+    downloadBlob(blob, sectionExportFilename(document, sectionId, "svg"));
+  });
 }
 
-async function exportSectionAsPng(
+/** Download one section as a .png at `scale`× its natural size. */
+function exportSectionAsPng(
   document: InteractiveCanvasDocument,
   sectionId: string,
   canvasStyle?: Partial<CanvasStyle>,
   scale = 2,
-): Promise<void> {
-  const { svg, width, height } = renderSectionForExport(document, sectionId, canvasStyle);
-  const svgBlob = new Blob([svg], { type: "image/svg+xml" });
-  const svgUrl = URL.createObjectURL(svgBlob);
-  try {
-    const image = await loadImage(svgUrl);
-    const canvas = window.document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas section export: 2d canvas context unavailable");
-    // Pre-fill with the theme's board color so no transparent letterbox survives.
-    context.fillStyle = normalizeCanvasStyle(canvasStyle).boardBackground;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const pngBlob = await canvasToPngBlob(canvas);
-    downloadBlob(pngBlob, sectionExportFilename(document, sectionId, "png"));
-  } finally {
-    URL.revokeObjectURL(svgUrl);
-  }
+): Effect.Effect<void, CanvasExportError> {
+  return Effect.suspend(() => {
+    const { svg, width, height } = renderSectionForExport(document, sectionId, canvasStyle);
+    return downloadSvgAsPngEffect({
+      svg,
+      width,
+      height,
+      scale,
+      canvasStyle,
+      filename: sectionExportFilename(document, sectionId, "png"),
+      label: "Canvas section export",
+    });
+  });
 }
 
-export async function exportCanvasSection(
+export function exportCanvasSectionEffect(
+  document: InteractiveCanvasDocument,
+  sectionId: string,
+  format: SectionExportFormat,
+  canvasStyle?: Partial<CanvasStyle>,
+): Effect.Effect<void, CanvasExportError> {
+  return format === "svg"
+    ? exportSectionAsSvg(document, sectionId, canvasStyle)
+    : exportSectionAsPng(document, sectionId, canvasStyle);
+}
+
+/** Promise facade of `exportCanvasSectionEffect` for the context menu. */
+export function exportCanvasSection(
   document: InteractiveCanvasDocument,
   sectionId: string,
   format: SectionExportFormat,
   canvasStyle?: Partial<CanvasStyle>,
 ): Promise<void> {
-  if (format === "svg") {
-    await exportSectionAsSvg(document, sectionId, canvasStyle);
-    return;
-  }
-  await exportSectionAsPng(document, sectionId, canvasStyle);
+  return runPromiseFacade(exportCanvasSectionEffect(document, sectionId, format, canvasStyle));
 }

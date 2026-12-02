@@ -1,10 +1,11 @@
 {
   // The shared compiler options (packages/canvas and packages/text-measure
   // extend them) and the gate project for `port-gate --root .`. The gate
-  // checks the Effect side of the canvas root unit: the canvas MCP, the eval
-  // suite runner, and the tools scripts. The test preloads are bun
-  // test setup, so the gate leaves them out (preset/gate.json). Each package also
-  // has its own tsconfig, which its typecheck script uses.
+  // checks the Effect side of every unit: the canvas MCP, the eval suite
+  // runner and the tools scripts (canvas root unit, batch 1.2), and canvas,
+  // the Studio Node side and text-measure (batch 1.7). The test preloads are
+  // bun test setup, so the gate leaves them out (preset/gate.json). Each
+  // package also has its own tsconfig, which its typecheck script uses.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -33,7 +34,14 @@
     "tools/dev-icons/*.ts",
     "tools/nucleo-icons/*.ts",
     "tools/migrate-canvas-docs/*.ts",
-    "tools/migrate-operational-vocab/*.ts"
+    "tools/migrate-operational-vocab/*.ts",
+    "packages/text-measure/src/**/*",
+    "packages/text-measure/scripts/**/*",
+    "packages/text-measure/test/**/*",
+    "packages/canvas/src/**/*",
+    "packages/studio/electron/**/*.ts",
+    "packages/studio/server/**/*.ts",
+    "packages/studio/vite.config.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

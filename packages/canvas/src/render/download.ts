@@ -18,6 +18,28 @@ import type { InteractiveCanvasDocument } from "../state/schema";
 import { renderDocumentToSvg } from "./static-svg";
 import { embedSvgFonts } from "./svg-fonts";
 import { normalizeCanvasStyle, type CanvasStyle } from "../theme/canvas-style";
+import { Data, Effect } from "effect";
+import { runPromiseFacade } from "../lib/facade";
+
+/** A browser export step failed: image decode, 2d context, or PNG encoding. The message names the step. */
+export class CanvasExportError extends Data.TaggedError("CanvasExportError")<{
+  readonly message: string;
+}> {}
+
+/**
+ * One Promise step of an export. Its own `CanvasExportError` rejections stay
+ * typed; anything else a DOM API throws is a defect, so the facade rejects
+ * with that exact error, as the pre-Effect export did.
+ */
+function exportStep<A>(run: () => Promise<A>): Effect.Effect<A, CanvasExportError> {
+  return Effect.tryPromise({
+    try: run,
+    catch: (cause) => (cause instanceof CanvasExportError ? cause : new ForeignRejection({ cause })),
+  }).pipe(Effect.catchTag("ForeignRejection", (rejection) => Effect.die(rejection.cause)));
+}
+
+/** A rejection the export did not raise itself; `exportStep` turns it into a defect. */
+class ForeignRejection extends Data.TaggedError("ForeignRejection")<{ readonly cause: unknown }> {}
 
 /**
  * The bundled woff2 files beside @codecaine-ai/text-measure, one literal URL
@@ -65,6 +87,7 @@ interface NodeReadFile {
   readFile(path: URL): Promise<Uint8Array>;
 }
 
+// Never rejects (every failure is null) and runs only under a test DOM, so it stays a Promise helper.
 /**
  * A file: URL's bytes from disk, for DOMs whose fetch cannot read file: URLs
  * (happy-dom under Bun or Node, where the package's font URLs are file:).
@@ -83,6 +106,7 @@ async function readFileUrl(url: string): Promise<Uint8Array | null> {
   }
 }
 
+// Never rejects (a failed fetch falls back to the file, then to null): the loader `embedSvgFonts` awaits.
 /** A bundled face's woff2 bytes, fetched from where the page loads it; null when unavailable. */
 async function fetchFontFace(face: BundledFace): Promise<Uint8Array | null> {
   const url = fontUrlFor(face);
@@ -96,6 +120,7 @@ async function fetchFontFace(face: BundledFace): Promise<Uint8Array | null> {
   return readFileUrl(url);
 }
 
+// Never rejects (any failure keeps the plain SVG); the Effect exports reach it through Effect.tryPromise.
 /** `svg` with its bundled faces embedded; the plain SVG when they cannot be loaded. */
 async function withEmbeddedFonts(svg: string): Promise<string> {
   try {
@@ -148,24 +173,68 @@ function downloadBlob(blob: Blob, filename: string): void {
   }
 }
 
-/** Load `url` into an Image, resolving on decode and rejecting on error. */
-function loadImage(url: string): Promise<HTMLImageElement> {
+/** Load `url` into an Image, resolving on decode and rejecting on error. `label` leads the message. */
+function loadImage(url: string, label: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Canvas export: failed to load rendered SVG image"));
+    image.onerror = () => reject(new CanvasExportError({ message: `${label}: failed to load rendered SVG image` }));
     image.src = url;
   });
 }
 
-/** Encode a raster canvas as a PNG Blob (rejects when encoding fails). */
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+/** Encode a raster canvas as a PNG Blob (rejects when encoding fails). `label` leads the message. */
+function canvasToPngBlob(canvas: HTMLCanvasElement, label: string): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error("Canvas export: PNG encoding failed"));
+      else reject(new CanvasExportError({ message: `${label}: PNG encoding failed` }));
     }, "image/png");
   });
+}
+
+/** The PNG step of an export: what to draw, at what size, and what the download is called. */
+export interface SvgPngExport {
+  readonly svg: string;
+  readonly width: number;
+  readonly height: number;
+  readonly scale: number;
+  readonly canvasStyle: Partial<CanvasStyle> | undefined;
+  readonly filename: string;
+  /** Leads every failure message, e.g. "Canvas export". */
+  readonly label: string;
+}
+
+/**
+ * Download `svg` as a PNG: load it through a same-origin Blob object URL
+ * (which does not taint the canvas), draw it onto an offscreen <canvas> at
+ * `scale`× resolution over a fill in the style's board color, and download the
+ * PNG encoding. The object URL is revoked however the steps end.
+ */
+export function downloadSvgAsPngEffect(job: SvgPngExport): Effect.Effect<void, CanvasExportError> {
+  return Effect.acquireUseRelease(
+    Effect.sync(() => URL.createObjectURL(new Blob([job.svg], { type: "image/svg+xml" }))),
+    (svgUrl) => Effect.gen(function* () {
+      const image = yield* exportStep(() => loadImage(svgUrl, job.label));
+      const canvas = window.document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(job.width * job.scale));
+      canvas.height = Math.max(1, Math.round(job.height * job.scale));
+      const context = canvas.getContext("2d");
+      if (!context) return yield* new CanvasExportError({ message: `${job.label}: 2d canvas context unavailable` });
+      // Pre-fill with the theme's board color so no transparent letterbox survives.
+      context.fillStyle = normalizeCanvasStyle(job.canvasStyle).boardBackground;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pngBlob = yield* exportStep(() => canvasToPngBlob(canvas, job.label));
+      downloadBlob(pngBlob, job.filename);
+    }),
+    (svgUrl) => Effect.sync(() => URL.revokeObjectURL(svgUrl)),
+  );
+}
+
+/** `svg` with its bundled faces embedded (never fails: a face that cannot load is left out). */
+function embeddedFontsEffect(svg: string): Effect.Effect<string, CanvasExportError> {
+  return exportStep(() => withEmbeddedFonts(svg));
 }
 
 export interface ExportSvgOptions {
@@ -175,15 +244,23 @@ export interface ExportSvgOptions {
 
 /**
  * Download the document as a standalone .svg file, rendered at natural size
- * (zoom 1) with the board background. Rejects when rendering fails.
+ * (zoom 1) with the board background. A render error is a defect.
  */
-export async function exportDocumentAsSvg(
+export const exportDocumentAsSvgEffect = Effect.fn("canvas.exportDocumentAsSvg")(function* (
   canvasDocument: InteractiveCanvasDocument,
   { canvasStyle }: ExportSvgOptions = {},
-): Promise<void> {
+) {
   const { svg } = renderDocumentToSvg(canvasDocument, { background: "board", canvasStyle });
-  const blob = new Blob([await withEmbeddedFonts(svg)], { type: "image/svg+xml" });
+  const blob = new Blob([yield* embeddedFontsEffect(svg)], { type: "image/svg+xml" });
   downloadBlob(blob, exportFilenameFor(canvasDocument, "svg"));
+});
+
+/** Promise facade of `exportDocumentAsSvgEffect` for the editor UI. Rejects when rendering fails. */
+export function exportDocumentAsSvg(
+  canvasDocument: InteractiveCanvasDocument,
+  options: ExportSvgOptions = {},
+): Promise<void> {
+  return runPromiseFacade(exportDocumentAsSvgEffect(canvasDocument, options));
 }
 
 export interface ExportPngOptions extends ExportSvgOptions {
@@ -192,37 +269,35 @@ export interface ExportPngOptions extends ExportSvgOptions {
 }
 
 /**
- * Download the document as a .png: renders the same natural-size board SVG,
- * loads it through a same-origin Blob object URL (which does not taint the
- * canvas), draws it onto an offscreen <canvas> at `scale`× resolution over a
- * fill in the style's board color (`boardBackground`, so no transparent
- * letterbox survives rasterization), and downloads the PNG encoding. Rejects
- * on render, image load, or encode failure.
+ * Download the document as a .png: renders the same natural-size board SVG
+ * and rasterizes it through `downloadSvgAsPngEffect` over a fill in the
+ * style's board color (`boardBackground`, so no transparent letterbox
+ * survives rasterization). Fails on image load, context, or encode failure.
  */
-export async function exportDocumentAsPng(
+export const exportDocumentAsPngEffect = Effect.fn("canvas.exportDocumentAsPng")(function* (
   canvasDocument: InteractiveCanvasDocument,
   { scale = 2, canvasStyle }: ExportPngOptions = {},
-): Promise<void> {
+) {
   const { svg, width, height } = renderDocumentToSvg(canvasDocument, {
     background: "board",
     canvasStyle,
   });
   // The Image decode is its own document: it paints the bundled faces only if the SVG carries them.
-  const svgBlob = new Blob([await withEmbeddedFonts(svg)], { type: "image/svg+xml" });
-  const svgUrl = URL.createObjectURL(svgBlob);
-  try {
-    const image = await loadImage(svgUrl);
-    const canvas = window.document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas export: 2d canvas context unavailable");
-    context.fillStyle = normalizeCanvasStyle(canvasStyle).boardBackground;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const pngBlob = await canvasToPngBlob(canvas);
-    downloadBlob(pngBlob, exportFilenameFor(canvasDocument, "png"));
-  } finally {
-    URL.revokeObjectURL(svgUrl);
-  }
+  yield* downloadSvgAsPngEffect({
+    svg: yield* embeddedFontsEffect(svg),
+    width,
+    height,
+    scale,
+    canvasStyle,
+    filename: exportFilenameFor(canvasDocument, "png"),
+    label: "Canvas export",
+  });
+});
+
+/** Promise facade of `exportDocumentAsPngEffect` for the editor UI. Rejects on render, image load, or encode failure. */
+export function exportDocumentAsPng(
+  canvasDocument: InteractiveCanvasDocument,
+  options: ExportPngOptions = {},
+): Promise<void> {
+  return runPromiseFacade(exportDocumentAsPngEffect(canvasDocument, options));
 }

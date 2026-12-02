@@ -7,7 +7,9 @@
  * lazily whenever the retained pixels do not match the exact current draft,
  * so the state attachments always carry the board as it stands.
  */
+import { Data, Effect } from "effect";
 import type { InteractiveCanvasDocument } from "../../state/schema";
+import { runSyncFacade } from "../../lib/facade";
 
 import { rasterizeSvgToPng } from "../../render/rasterize";
 import { sessionCanvasStyle } from "../canvas-style";
@@ -100,19 +102,31 @@ export function commitDraft(
   return captureCurrentBoard(session, summary, options);
 }
 
-/** Read the current-board render, re-rendering lazily whenever it is stale or absent. */
-export function liveDraftView(session: LayoutSession): LiveDraftView {
-  const current = session.currentBoard;
-  if (current?.forDraft === session.draft) {
-    return { kind: "current-board", ...current };
-  }
+/** The board could not be rendered for the current draft. The message is the render failure. */
+export class BoardRenderUnavailableError extends Data.TaggedError("BoardRenderUnavailableError")<{
+  readonly message: string;
+}> {}
 
-  const captured = captureCurrentBoard(session, current?.summary ?? "session start");
-  if (!captured) {
-    throw new Error(
-      session.currentBoardRenderFailure?.replace(/^render failed: board view — /, "")
-        ?? "board render unavailable",
-    );
-  }
-  return { kind: "current-board", ...captured };
+/** Read the current-board render, re-rendering lazily whenever it is stale or absent. */
+export function liveDraftViewEffect(session: LayoutSession): Effect.Effect<LiveDraftView, BoardRenderUnavailableError> {
+  return Effect.suspend(() => {
+    const current = session.currentBoard;
+    if (current?.forDraft === session.draft) {
+      return Effect.succeed<LiveDraftView>({ kind: "current-board", ...current });
+    }
+
+    const captured = captureCurrentBoard(session, current?.summary ?? "session start");
+    if (!captured) {
+      return Effect.fail(new BoardRenderUnavailableError({
+        message: session.currentBoardRenderFailure?.replace(/^render failed: board view — /, "")
+          ?? "board render unavailable",
+      }));
+    }
+    return Effect.succeed<LiveDraftView>({ kind: "current-board", ...captured });
+  });
+}
+
+/** Sync facade of `liveDraftViewEffect`: throws the `BoardRenderUnavailableError`. */
+export function liveDraftView(session: LayoutSession): LiveDraftView {
+  return runSyncFacade(liveDraftViewEffect(session));
 }

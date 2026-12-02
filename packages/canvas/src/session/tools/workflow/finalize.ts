@@ -109,6 +109,7 @@ export function toolFinalize(
   };
 }
 
+// `invoke` is async only for the WorkflowTool contract; the runtime call is sync, so there is no I/O to port.
 export const finalize = defineWorkflowTool({
   name: "finalize",
   label: "Finalize run",

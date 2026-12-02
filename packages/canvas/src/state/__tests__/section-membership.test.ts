@@ -9,7 +9,6 @@ function makeObject(
   overrides: Partial<InteractiveCanvasObject> & { id: string },
 ): InteractiveCanvasObject {
   return {
-    id: overrides.id,
     type: "process",
     text: overrides.id,
     parentId: null,

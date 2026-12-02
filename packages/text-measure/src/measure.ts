@@ -6,14 +6,17 @@
 import { getBackend, isExactFor, measureRunPx } from "./backend.ts";
 import { uncoveredGraphemes } from "./coverage.ts";
 import { matchFace } from "./faces.ts";
-import { bundledFamilyOf, resolveFont, splitFamilies, type ResolvedFont } from "./font.ts";
-import { pretext } from "./pretext-binding.ts";
+import { bundledFamilyOf, resolveFontEffect, splitFamilies, type ResolvedFont } from "./font.ts";
+import { pretextEffect } from "./pretext-binding.ts";
 import { applyContextualWidths } from "./pretext-context.ts";
 import { alignBreakOpportunities } from "./pretext-segments.ts";
 import { collapseWhitespace, countSpacingGraphemes, hasBidi, hasControlCharacters, hasPreservedTab, stripPreWrapControls } from "./text.ts";
 import type { FitBox, FitOptions, FitResult, FontSpec, TextLine, UnreliableReason, WrapOptions, WrapResult } from "./types.ts";
+import { Effect } from "effect";
+import { invalidInput, type InvalidInput } from "./errors.ts";
+import { runSyncFacade } from "./lib/sync-facade.ts";
 
-type Pretext = ReturnType<typeof pretext>;
+type Pretext = Effect.Success<typeof pretextEffect>;
 type Prepared = ReturnType<Pretext["prepareWithSegments"]>;
 export type WhiteSpace = "normal" | "pre-wrap";
 
@@ -59,20 +62,21 @@ export function pretextMaxWidth(boxWidth: number): number {
   return Number.isFinite(boxWidth) ? lineFitLimit(boxWidth) - FIT_EPSILON : boxWidth;
 }
 
-export function assertNumber(value: unknown, what: string, opts: { min?: number; allowInfinity?: boolean } = {}): number {
+export function checkNumber(value: unknown, what: string, opts: { min?: number; allowInfinity?: boolean } = {}): Effect.Effect<number, InvalidInput> {
   const ok =
     typeof value === "number" &&
     !Number.isNaN(value) &&
     (opts.allowInfinity ? value !== -Infinity : Number.isFinite(value)) &&
     (opts.min === undefined || value >= opts.min);
-  if (!ok) throw new TypeError(`text-measure: ${what} must be a number${opts.min !== undefined ? ` >= ${opts.min}` : ""}, got ${String(value)}`);
-  return value as number;
+  return ok
+    ? Effect.succeed(value as number)
+    : invalidInput(`text-measure: ${what} must be a number${opts.min !== undefined ? ` >= ${opts.min}` : ""}, got ${String(value)}`);
 }
 
-export function whiteSpaceOf(value: unknown): WhiteSpace {
-  if (value === undefined || value === "normal") return "normal";
-  if (value === "pre-wrap") return "pre-wrap";
-  throw new TypeError(`text-measure: whiteSpace must be "normal" or "pre-wrap", got ${String(value)}`);
+export function checkWhiteSpace(value: unknown): Effect.Effect<WhiteSpace, InvalidInput> {
+  if (value === undefined || value === "normal") return Effect.succeed("normal");
+  if (value === "pre-wrap") return Effect.succeed("pre-wrap");
+  return invalidInput(`text-measure: whiteSpace must be "normal" or "pre-wrap", got ${String(value)}`);
 }
 
 /**
@@ -255,30 +259,34 @@ function layoutLines(P: Pretext, text: PreparedText, maxWidth: number, lineHeigh
  * box that holds the text on one line, and never negative.
  */
 export function measureWidth(text: string, font: FontSpec): number {
-  return lineWidthPx(collapseWhitespace(String(text)), resolveFont(font));
+  return runSyncFacade(resolveFontEffect(font).pipe(Effect.map((resolved) => lineWidthPx(collapseWhitespace(String(text)), resolved))));
 }
 
 /** Breaks `text` into lines the way the browser does for a box `opts.maxWidth` wide (Pretext). */
 export function wrapText(text: string, font: FontSpec, opts: WrapOptions): WrapResult {
-  const resolved = resolveFont(font);
-  if (opts === null || typeof opts !== "object") throw new TypeError("text-measure: wrapText needs { maxWidth, lineHeight }");
-  const maxWidth = assertNumber(opts.maxWidth, "maxWidth", { min: 0, allowInfinity: true });
-  const lineHeight = assertNumber(opts.lineHeight, "lineHeight", { min: 0 });
-  const whiteSpace = whiteSpaceOf(opts.whiteSpace);
-  const P = pretext();
-  return layoutLines(P, prepare(P, String(text), resolved, whiteSpace), maxWidth, lineHeight, resolved);
+  return runSyncFacade(
+    Effect.gen(function* () {
+      const resolved = yield* resolveFontEffect(font);
+      if (opts === null || typeof opts !== "object") return yield* invalidInput("text-measure: wrapText needs { maxWidth, lineHeight }");
+      const maxWidth = yield* checkNumber(opts.maxWidth, "maxWidth", { min: 0, allowInfinity: true });
+      const lineHeight = yield* checkNumber(opts.lineHeight, "lineHeight", { min: 0 });
+      const whiteSpace = yield* checkWhiteSpace(opts.whiteSpace);
+      const P = yield* pretextEffect;
+      return layoutLines(P, prepare(P, String(text), resolved, whiteSpace), maxWidth, lineHeight, resolved);
+    }),
+  );
 }
 
 /** Line limit of a box: maxLines and floor(height / lineHeight), whichever is smaller. */
-function lineLimit(box: FitBox): number {
+const lineLimit = Effect.fnUntraced(function* (box: FitBox) {
   let limit = Infinity;
-  if (box.maxLines !== undefined) limit = Math.floor(assertNumber(box.maxLines, "box.maxLines", { min: 0, allowInfinity: true }));
+  if (box.maxLines !== undefined) limit = Math.floor(yield* checkNumber(box.maxLines, "box.maxLines", { min: 0, allowInfinity: true }));
   if (box.height !== undefined) {
-    const height = assertNumber(box.height, "box.height", { min: 0, allowInfinity: true });
+    const height = yield* checkNumber(box.height, "box.height", { min: 0, allowInfinity: true });
     if (box.lineHeight > 0) limit = Math.min(limit, Math.floor(height / box.lineHeight + 1e-9));
   }
   return limit;
-}
+});
 
 /**
  * Natural single-line width for the maxLines = 1 check, measured as one run.
@@ -334,16 +342,28 @@ function softHyphenAtBreak(P: Pretext, prepared: Prepared, widths: readonly numb
  * lands, 1/64 px layout rounding, fallback fonts).
  */
 export function fitText(text: string, font: FontSpec, box: FitBox, opts: FitOptions = {}): FitResult {
-  const resolved = resolveFont(font);
-  if (box === null || typeof box !== "object") throw new TypeError("text-measure: fitText needs a FitBox");
-  const width = assertNumber(box.width, "box.width", { min: 0, allowInfinity: true });
-  const lineHeight = assertNumber(box.lineHeight, "box.lineHeight", { min: 0 });
-  const tolerance = assertNumber(opts.tolerance ?? 1, "tolerance", { min: 0 });
-  const whiteSpace = whiteSpaceOf(box.whiteSpace);
-  const maxLines = lineLimit(box);
-  const source = String(text);
+  return runSyncFacade(
+    Effect.gen(function* () {
+      const resolved = yield* resolveFontEffect(font);
+      if (box === null || typeof box !== "object") return yield* invalidInput("text-measure: fitText needs a FitBox");
+      const width = yield* checkNumber(box.width, "box.width", { min: 0, allowInfinity: true });
+      const lineHeight = yield* checkNumber(box.lineHeight, "box.lineHeight", { min: 0 });
+      const tolerance = yield* checkNumber(opts.tolerance ?? 1, "tolerance", { min: 0 });
+      const whiteSpace = yield* checkWhiteSpace(box.whiteSpace);
+      const maxLines = yield* lineLimit(box);
+      const P = yield* pretextEffect;
+      return fitChecked(P, String(text), resolved, { width, lineHeight, tolerance, whiteSpace, maxLines });
+    }),
+  );
+}
 
-  const P = pretext();
+/** fitText on checked input. */
+function fitChecked(
+  P: Pretext,
+  source: string,
+  resolved: ResolvedFont,
+  { width, lineHeight, tolerance, whiteSpace, maxLines }: { width: number; lineHeight: number; tolerance: number; whiteSpace: WhiteSpace; maxLines: number },
+): FitResult {
   const prepared = prepare(P, source, resolved, whiteSpace);
   const wrapped = layoutLines(P, prepared, width, lineHeight, resolved);
   const blankLines = prepared.blanks.length;

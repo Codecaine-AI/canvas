@@ -1,3 +1,5 @@
+import { invariant } from "./lib/invariant.ts";
+
 /**
  * The faces this package bundles and measures with. Every surface whose text
  * must match the measurements paints with one of these (fonts.css declares
@@ -45,7 +47,7 @@ const FACE_BY_ID = new Map<string, BundledFace>(BUNDLED_FACES.map((face) => [fac
 
 export function faceById(id: FaceId): BundledFace {
   const face = FACE_BY_ID.get(id);
-  if (!face) throw new Error(`unknown bundled face "${id}"`);
+  invariant(face, `unknown bundled face "${id}"`);
   return face;
 }
 

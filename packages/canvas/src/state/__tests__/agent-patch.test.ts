@@ -107,7 +107,7 @@ function apply(
   return reduceInteractiveCanvasState(state, {
     type: "canvas.applyAgentPatch",
     operations,
-    summary,
+    ...(summary === undefined ? {} : { summary }),
   });
 }
 
