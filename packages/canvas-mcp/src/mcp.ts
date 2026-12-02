@@ -3,6 +3,10 @@
  * `Server`. The server is in-process — one canvas service per client
  * connection, no daemon — so the toolkit runs in the same process that
  * answers the call and writes the canvas file directly.
+ *
+ * `serveStdio` is the program `canvas mcp` runs under the CLI's one runner.
+ * Each request handler runs its Effect with the services the server was
+ * built with, so the handlers read the same Config source as the program.
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -12,12 +16,13 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { activeBackend, useHarfBuzz } from "@codecaine-ai/text-measure/headless";
-import { identityFromEnv, newRunId, openActionLog, type ActionLog } from "@codecaine-ai/action-log";
+import { activeBackend } from "@codecaine-ai/text-measure/headless";
+import { defaultPath, newRunId, openActionLog, type ActionLog } from "@codecaine-ai/action-log";
+import { Config, Console, Data, Effect, Option } from "effect";
 import { resolve } from "node:path";
 
 import { version } from "../package.json";
-import { type CanvasServiceOptions, type CanvasToolResult, createCanvasService } from "./service";
+import { type CanvasServiceOptions, type CanvasToolResult, createCanvasService, loadHarfBuzz } from "./service";
 
 /**
  * The canvas prompt block. MCP clients get it as the server instructions at initialize, and `cli.ts instructions`
@@ -58,70 +63,142 @@ function summarize(result: { isError?: boolean; content: Array<{ type: string; t
   return lints && !lints.startsWith("LINTS · clean") ? `ok · ${lints}` : "ok";
 }
 
+/** text-measure's HarfBuzz backend did not load. The server never answers with approximate widths. */
+export class MeasureBackendFailed extends Data.TaggedError("MeasureBackendFailed")<{ readonly cause: unknown }> {
+  override get message(): string {
+    return this.cause instanceof Error ? this.cause.message : String(this.cause);
+  }
+}
+
+/** HarfBuzz loaded, but another backend is the active one. */
+export class HarfBuzzInactive extends Data.TaggedError("HarfBuzzInactive")<{ readonly backend: string }> {
+  override get message(): string {
+    return `text-measure: HarfBuzz did not become the active backend (${this.backend} is)`;
+  }
+}
+
+/** The stdio transport did not connect. */
+export class TransportFailed extends Data.TaggedError("TransportFailed")<{ readonly cause: unknown }> {
+  override get message(): string {
+    return this.cause instanceof Error ? this.cause.message : String(this.cause);
+  }
+}
+
+/** An action log record was not written. The tool call still returns its result. */
+class ActionLogWriteFailed extends Data.TaggedError("ActionLogWriteFailed")<{ readonly cause: unknown }> {
+  override get message(): string {
+    return this.cause instanceof Error ? this.cause.message : String(this.cause);
+  }
+}
+
+/**
+ * Who the server serves and where it logs. The harness sets T3CODE_THREAD_ID and AI_AGENT (Claude
+ * Code under T3 Code; Codex sets neither). CODECAINE_ACTION_LOG moves the log, else the action
+ * log's own default path.
+ */
+const ActionLogSettings = Config.all({
+  path: Config.option(Config.String("CODECAINE_ACTION_LOG")),
+  threadId: Config.option(Config.String("T3CODE_THREAD_ID")),
+  agent: Config.option(Config.String("AI_AGENT")),
+});
+
 /** Build the MCP server for one workspace without connecting a transport (tests connect their own). */
-export function createCanvasMcpServer(options: CanvasServiceOptions): Server {
+export const makeCanvasMcpServer = Effect.fn("canvas.mcp.make")(function* (options: CanvasServiceOptions) {
+  const settings = yield* ActionLogSettings;
+  const logPath = Option.getOrElse(settings.path, () => defaultPath({}));
+  const threadId = Option.getOrNull(settings.threadId);
+  const agent = Option.getOrElse(settings.agent, () => "canvas-mcp");
+  // The one runner of every request handler: the services this server was built with.
+  const run = Effect.runPromiseWith(yield* Effect.context<never>());
   const service = createCanvasService({ ...options, workspace: resolve(options.workspace) });
   const server = new Server(
     { name: "canvas", version },
     { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
   );
-  // TODO(port:A-CALLBACK): setRequestHandler callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: service.listTools() }));
-  // TODO(port:A-CALLBACK): setRequestHandler callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-  server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: service.listResources() }));
-  // TODO(port:A-CALLBACK): setRequestHandler callback: convertible: no await or throw in try, no runner in reach, no returned Promise
-  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-    const contents = await service.readResource(request.params.uri);
-    if (!contents) throw new Error(`Unknown resource: ${request.params.uri}. resources/list names the canvas resources.`);
-    return { contents: [contents] };
-  });
   const runId = newRunId();
-  const identity = identityFromEnv();
   let log: ActionLog | undefined;
-  const warn = (error: unknown) =>
-    console.error(`canvas-mcp: action log write failed: ${error instanceof Error ? error.message : String(error)}`);
-  // TODO(port:A-CALLBACK): setRequestHandler callback: it reads `arguments`
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const { name } = request.params;
-    const args = request.params.arguments ?? {};
+
+  /** Record one call. The service pins one guidance snapshot per process, so every record names the guidance it served. */
+  const record = (name: string, args: Record<string, unknown>, result: CanvasToolResult, activeBefore: string | undefined) =>
+    Effect.try({
+      try: () => {
+        log ??= openActionLog({ path: logPath });
+        const threadArg = args.thread_id;
+        if (name === "canvas_open" && !result.isError && typeof threadArg === "string" && threadArg) log.bindThread(runId, threadArg);
+        log.record({
+          runId,
+          threadId,
+          agent,
+          tool: name,
+          target: targetOf(name, args, result, activeBefore),
+          result: summarize(result),
+          snapshotId: service.guidanceSnapshot(),
+          at: new Date(),
+        });
+      },
+      catch: (cause) => new ActionLogWriteFailed({ cause }),
+    }).pipe(
+      Effect.catchTag("ActionLogWriteFailed", (error) => Console.error(`canvas-mcp: action log write failed: ${error.message}`)),
+    );
+
+  const callTool = Effect.fn("canvas.mcp.callTool")(function* (name: string, args: Record<string, unknown>) {
     const activeBefore = service.activeCanvas()?.canvasId;
-    const result = await service.call(name, args);
-    try {
-      log ??= openActionLog();
-      const threadId = (args as { thread_id?: unknown }).thread_id;
-      if (name === "canvas_open" && !result.isError && typeof threadId === "string" && threadId) log.bindThread(runId, threadId);
-      log.record({
-        runId,
-        threadId: identity.threadId,
-        agent: identity.agent ?? "canvas-mcp",
-        tool: name,
-        target: targetOf(name, args, result, activeBefore),
-        result: summarize(result),
-        // The service pins one guidance snapshot per process, so every record names the guidance it served.
-        snapshotId: service.guidanceSnapshot(),
-        at: new Date(),
-      });
-    } catch (error) {
-      warn(error);
-    }
+    const result = yield* service.callEffect(name, args);
+    yield* record(name, args, result, activeBefore);
     return result;
   });
+
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: service.listTools() }));
+  server.setRequestHandler(ListResourcesRequestSchema, () => ({ resources: service.listResources() }));
+  server.setRequestHandler(ReadResourceRequestSchema, (request) =>
+    run(service.readResourceEffect(request.params.uri).pipe(Effect.map((contents) => ({ contents: [contents] })))));
+  server.setRequestHandler(CallToolRequestSchema, (request) =>
+    run(callTool(request.params.name, request.params.arguments ?? {})));
   return server;
+});
+
+/** Sync facade of `makeCanvasMcpServer`: Config comes from the process environment. */
+export function createCanvasMcpServer(options: CanvasServiceOptions): Server {
+  return Effect.runSync(makeCanvasMcpServer(options));
 }
 
-// TODO(port:A-FN): startMcp: it uses `createCanvasMcpServer` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 /**
- * Serve the canvas tools over stdio until the client disconnects. Loads
- * text-measure's exact HarfBuzz backend first (lints, text fit and renders
- * measure through it); a failure means a broken install and rejects, so the
- * server never answers with approximate widths.
+ * Connect the server to stdio. Loads text-measure's exact HarfBuzz backend
+ * first (lints, text fit and renders measure through it); a failure means a
+ * broken install and fails, so the server never answers with approximate widths.
  */
-export async function startMcp(options: CanvasServiceOptions): Promise<Server> {
-  await useHarfBuzz();
-  if (!activeBackend().exact) {
-    throw new Error(`text-measure: HarfBuzz did not become the active backend (${activeBackend().name} is)`);
-  }
-  const server = createCanvasMcpServer(options);
-  await server.connect(new StdioServerTransport());
+const connectStdio = Effect.fn("canvas.mcp.connectStdio")(function* (options: CanvasServiceOptions) {
+  yield* loadHarfBuzz((cause) => new MeasureBackendFailed({ cause }));
+  const backend = activeBackend();
+  if (!backend.exact) return yield* new HarfBuzzInactive({ backend: backend.name });
+  const server = yield* makeCanvasMcpServer(options);
+  yield* Effect.tryPromise({
+    try: () => server.connect(new StdioServerTransport()),
+    catch: (cause) => new TransportFailed({ cause }),
+  });
   return server;
+});
+
+/** Promise facade of the stdio connect: resolves with the connected server. */
+export function startMcp(options: CanvasServiceOptions): Promise<Server> {
+  return Effect.runPromise(connectStdio(options));
 }
+
+/** Serve the canvas tools over stdio until the client disconnects: stdin ends or the transport closes. */
+export const serveStdio = Effect.fn("canvas.mcp.serveStdio")(function* (options: CanvasServiceOptions) {
+  const server = yield* Effect.acquireRelease(
+    connectStdio(options),
+    (server) => Effect.tryPromise(() => server.close()).pipe(Effect.ignore),
+  );
+  yield* Effect.callback<void>((resume) => {
+    const done = () => resume(Effect.void);
+    if (process.stdin.readableEnded) return done();
+    process.stdin.once("end", done);
+    process.stdin.once("close", done);
+    server.onclose = done;
+    return Effect.sync(() => {
+      process.stdin.off("end", done);
+      process.stdin.off("close", done);
+    });
+  });
+}, Effect.scoped);

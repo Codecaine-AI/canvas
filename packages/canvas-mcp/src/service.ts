@@ -21,6 +21,7 @@
  * the open board is: every tool outside `UNGATED` refuses with `WORKFLOW_GATE`
  * until this process served topic `workflow` at the current guidance snapshot.
  */
+import { Data, Effect } from "effect";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -81,6 +82,36 @@ export interface CanvasServiceOptions {
   /** Folders inside which no board opens or is created, even inside the workspace. Default none. */
   exclude?: string[];
 }
+
+/** The message of a thrown value, as the results print it. */
+const messageOf = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
+
+/** A tool handler threw, or text-measure did not load. The call returns "<tool> failed: <message>". */
+export class ToolCallFailed extends Data.TaggedError("ToolCallFailed")<{ readonly tool: string; readonly cause: unknown }> {
+  override get message(): string {
+    return messageOf(this.cause);
+  }
+}
+
+/** resources/read named a uri this server does not list. */
+export class UnknownResource extends Data.TaggedError("UnknownResource")<{ readonly uri: string }> {
+  override get message(): string {
+    return `Unknown resource: ${this.uri}. resources/list names the canvas resources.`;
+  }
+}
+
+/** The contact sheet did not render: text-measure did not load, or the renderer returned nothing. */
+export class ContactSheetUnavailable extends Data.TaggedError("ContactSheetUnavailable")<{ readonly cause: unknown }> {
+  override get message(): string {
+    return this.cause === undefined
+      ? "vocabularyContactSheet could not render the default-style contact sheet"
+      : messageOf(this.cause);
+  }
+}
+
+/** Load text-measure's exact HarfBuzz backend. Idempotent: every load after the first shares it. */
+export const loadHarfBuzz = <E>(onError: (cause: unknown) => E): Effect.Effect<void, E> =>
+  Effect.tryPromise({ try: () => useHarfBuzz(), catch: onError });
 
 /** The id grammar the layout session store accepts for a canvas file. */
 const CANVAS_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -570,12 +601,15 @@ export function createCanvasService(options: CanvasServiceOptions) {
     return text(JSON.stringify(index));
   }
 
-  // TODO(port:A-CALLBACK): toolkit: convertible: no await or throw in try, no runner in reach, no returned Promise
-  async function toolkit(name: string, args: Record<string, unknown>): Promise<CanvasToolResult> {
-    // The board this edit runs on: a canvas_open in flight can replace `active` during the await.
+  /** One toolkit gesture on the open board, saved as soon as it applies. */
+  const toolkit = Effect.fn("canvas.toolkit")(function* (name: string, args: Record<string, unknown>) {
+    // The board this edit runs on: a canvas_open in flight can replace `active` during the call.
     const file = active;
     if (!file) return text(NO_ACTIVE_CANVAS, true);
-    const result = await callToolkitTool(file, name, args);
+    const result = yield* Effect.tryPromise({
+      try: () => callToolkitTool(file, name, args),
+      catch: (cause) => new ToolCallFailed({ tool: name, cause }),
+    });
     const lines = [result.text];
     if (result.persisted?.written) {
       lines.push(`SAVED · ${shownPath(file.canvasPath)}`);
@@ -590,10 +624,58 @@ export function createCanvasService(options: CanvasServiceOptions) {
       content.push({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
     }
     return { ...toolResult(content, result.isError), _meta: { canvasId: file.canvasId } };
-  }
+  });
 
-  // TODO(port:A-CALLBACK): readResource: convertible: no await or throw in try, no runner in reach, no returned Promise
-  // TODO(port:A-CALLBACK): call: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
+  /** A server tool's handler, run so that anything it throws becomes this tool's failure. */
+  const serverTool = (name: string, handler: () => CanvasToolResult) =>
+    Effect.try({ try: handler, catch: (cause) => new ToolCallFailed({ tool: name, cause }) });
+
+  /**
+   * One tools/call. Every outcome is a result: a refusal or a failure is a result with `isError`,
+   * so the effect never fails.
+   */
+  const callEffect = Effect.fn("canvas.call")(function* (name: string, rawArgs: unknown) {
+    const args = record(rawArgs);
+    const known = name === "canvas_create" || TOOLKIT_NAMES.has(name) || SERVER_TOOLS.some((tool) => tool.name === name);
+    if (known && requiredTopics(name).includes("workflow") && workflowRead !== currentGuidance().snapshotId) {
+      return text(WORKFLOW_GATE, true);
+    }
+    // Lints, text fit and renders measure through text-measure. startMcp
+    // loads HarfBuzz up front; a service built directly (tests, other
+    // hosts) loads it here. Idempotent: every call after the first load
+    // shares it.
+    const dispatch = Effect.gen(function* () {
+      yield* loadHarfBuzz((cause) => new ToolCallFailed({ tool: name, cause }));
+      switch (name) {
+        case "canvas_capabilities": return yield* serverTool(name, capabilities);
+        case "canvas_list": return yield* serverTool(name, listCanvases);
+        case "canvas_open": return yield* serverTool(name, () => openCanvas(args));
+        case "canvas_guidance": return yield* serverTool(name, () => guidance(args));
+        case "canvas_create": return yield* serverTool(name, () => createCanvas(args));
+        case "canvas_check": return yield* serverTool(name, checkCanvas);
+        default:
+          if (TOOLKIT_NAMES.has(name)) return yield* toolkit(name, args);
+          return text(`Unknown tool: ${name}.`, true);
+      }
+    });
+    return yield* dispatch.pipe(
+      Effect.catchTag("ToolCallFailed", (error) => Effect.succeed(text(`${name} failed: ${error.message}`, true))),
+    );
+  });
+
+  /** One resource's contents for resources/read. An unknown uri fails with UnknownResource. */
+  const readResourceEffect = Effect.fn("canvas.readResource")(function* (uri: string) {
+    if (uri !== CONTACT_SHEET_URI) return yield* new UnknownResource({ uri });
+    // The contact sheet measures its captions, so it measures through the exact HarfBuzz backend.
+    yield* loadHarfBuzz((cause) => new ContactSheetUnavailable({ cause }));
+    const sheet = yield* Effect.try({
+      try: () => vocabularyContactSheet(),
+      catch: (cause) => new ContactSheetUnavailable({ cause }),
+    });
+    if (!sheet) return yield* new ContactSheetUnavailable({ cause: undefined });
+    return { uri, mimeType: "image/png", blob: sheet.toString("base64") };
+  });
+
   return {
     /** Server tools first, then the toolkit roster in the agent's registration order. */
     listTools(): CanvasToolDeclaration[] {
@@ -611,41 +693,15 @@ export function createCanvasService(options: CanvasServiceOptions) {
     listResources() {
       return RESOURCES;
     },
-    /** One resource's contents for resources/read, or null for an unknown uri. */
-    async readResource(uri: string): Promise<{ uri: string; mimeType: string; blob: string } | null> {
-      if (uri !== CONTACT_SHEET_URI) return null;
-      // The contact sheet measures its captions, so it measures through the exact HarfBuzz backend.
-      await useHarfBuzz();
-      const sheet = vocabularyContactSheet();
-      if (!sheet) throw new Error("vocabularyContactSheet could not render the default-style contact sheet");
-      return { uri, mimeType: "image/png", blob: sheet.toString("base64") };
+    readResourceEffect,
+    callEffect,
+    /** Promise facade of `readResourceEffect`: null for an unknown uri, rejects with ContactSheetUnavailable. */
+    readResource(uri: string): Promise<{ uri: string; mimeType: string; blob: string } | null> {
+      return Effect.runPromise(readResourceEffect(uri).pipe(Effect.catchTag("UnknownResource", () => Effect.succeed(null))));
     },
-    async call(name: string, rawArgs: unknown): Promise<CanvasToolResult> {
-      const args = record(rawArgs);
-      const known = name === "canvas_create" || TOOLKIT_NAMES.has(name) || SERVER_TOOLS.some((tool) => tool.name === name);
-      if (known && requiredTopics(name).includes("workflow") && workflowRead !== currentGuidance().snapshotId) {
-        return text(WORKFLOW_GATE, true);
-      }
-      try {
-        // Lints, text fit and renders measure through text-measure. startMcp
-        // loads HarfBuzz up front; a service built directly (tests, other
-        // hosts) loads it here. Idempotent: every call after the first load
-        // shares it.
-        await useHarfBuzz();
-        switch (name) {
-          case "canvas_capabilities": return capabilities();
-          case "canvas_list": return listCanvases();
-          case "canvas_open": return openCanvas(args);
-          case "canvas_guidance": return guidance(args);
-          case "canvas_create": return createCanvas(args);
-          case "canvas_check": return checkCanvas();
-          default:
-            if (TOOLKIT_NAMES.has(name)) return await toolkit(name, args);
-            return text(`Unknown tool: ${name}.`, true);
-        }
-      } catch (error) {
-        return text(`${name} failed: ${error instanceof Error ? error.message : String(error)}`, true);
-      }
+    /** Promise facade of `callEffect`. It never rejects. */
+    call(name: string, rawArgs: unknown): Promise<CanvasToolResult> {
+      return Effect.runPromise(callEffect(name, rawArgs));
     },
   };
 }

@@ -4,7 +4,7 @@
  * spawned `canvas mcp` answers initialize, tools/list, canvas_open,
  * and an edit.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -16,13 +16,16 @@ import { operationTools, workflowTools } from "@codecaine-ai/canvas/toolkit";
 
 import { openActionLog } from "@codecaine-ai/action-log";
 import { getCanvasAuthoringGuidance, VISUAL_PATTERNS, type VisualPattern } from "@codecaine-ai/canvas/authoring";
-import { createCanvasMcpServer, INSTRUCTIONS } from "./mcp";
+import { ConfigProvider, Effect } from "effect";
+import { createCanvasMcpServer, INSTRUCTIONS, makeCanvasMcpServer } from "./mcp";
 import { jsonSchema } from "./service";
 
 const REPO_CANVASES = join(import.meta.dir, "..", "..", "..", "canvases");
 const CLI = join(import.meta.dir, "cli.ts");
-// A stdio server gets only the SDK's default env, so hand it the preload's temp action log.
-const STDIO_ENV = { ...getDefaultEnvironment(), CODECAINE_ACTION_LOG: process.env.CODECAINE_ACTION_LOG! };
+// A stdio server gets only the SDK's default env, so hand it a temp action log: no test writes the real one.
+const STDIO_LOG_DIR = mkdtempSync(join(tmpdir(), "canvas-mcp-stdio-log-"));
+afterAll(() => rmSync(STDIO_LOG_DIR, { recursive: true, force: true }));
+const STDIO_ENV = { ...getDefaultEnvironment(), CODECAINE_ACTION_LOG: join(STDIO_LOG_DIR, "action-log.sqlite") };
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -158,8 +161,8 @@ describe("canvas MCP server", () => {
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const board = join(REPO_CANVASES, "v2-flow.canvas.json");
     // Workspace w has no canvases/. Project w/proj has its own; w/bare does not.
-    const [workspace, boards, elsewhere] = ["w", "boards", "elsewhere"].map((name) => join(root, name));
-    const [project, bare] = ["proj", "bare"].map((name) => join(workspace, name));
+    const [workspace, boards, elsewhere] = [join(root, "w"), join(root, "boards"), join(root, "elsewhere")];
+    const [project, bare] = [join(workspace, "proj"), join(workspace, "bare")];
     const sidecar = join(workspace, "pages", "x", "assets", "canvases", "a.canvas.json");
     const projectBoard = join(project, "canvases", "v2.canvas.json");
     const stray = join(elsewhere, "a.canvas.json");
@@ -267,15 +270,11 @@ describe("canvas MCP server", () => {
 });
 
 describe("canvas MCP action log", () => {
-  const savedEnv = { log: process.env.CODECAINE_ACTION_LOG, thread: process.env.T3CODE_THREAD_ID };
-  afterEach(() => {
-    for (const [key, value] of [["CODECAINE_ACTION_LOG", savedEnv.log], ["T3CODE_THREAD_ID", savedEnv.thread]] as const) {
-      if (value === undefined) delete process.env[key]; else process.env[key] = value;
-    }
-  });
-
-  async function connect(workspace = tempWorkspace()) {
-    const server = createCanvasMcpServer({ workspace });
+  /** The environment the server reads its action log settings from, as Config. */
+  async function connect(env: Record<string, string>, workspace = tempWorkspace()) {
+    const server = Effect.runSync(makeCanvasMcpServer({ workspace }).pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(env)),
+    ));
     const client = new Client({ name: "canvas-mcp-test", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -286,15 +285,12 @@ describe("canvas MCP action log", () => {
   function logPath(): string {
     const dir = mkdtempSync(join(tmpdir(), "canvas-mcp-log-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const path = join(dir, "log.sqlite");
-    process.env.CODECAINE_ACTION_LOG = path;
-    return path;
+    return join(dir, "log.sqlite");
   }
 
   test("a call with T3CODE_THREAD_ID writes one record with that thread and tool", async () => {
     const path = logPath();
-    process.env.T3CODE_THREAD_ID = "thread-env";
-    const client = await connect();
+    const client = await connect({ CODECAINE_ACTION_LOG: path, T3CODE_THREAD_ID: "thread-env" });
     await client.callTool({ name: "canvas_list", arguments: {} });
 
     const log = openActionLog({ path });
@@ -306,8 +302,7 @@ describe("canvas MCP action log", () => {
 
   test("canvas_open with thread_id joins the whole run to that thread without the env variable", async () => {
     const path = logPath();
-    delete process.env.T3CODE_THREAD_ID;
-    const client = await connect();
+    const client = await connect({ CODECAINE_ACTION_LOG: path });
     await client.callTool({ name: "canvas_open", arguments: { canvas: "v2-flow", thread_id: "thread-arg" } });
     await client.callTool({ name: "canvas_guidance", arguments: { topic: "workflow" } });
     await client.callTool({ name: "place_sticky", arguments: { id: "log-note", text: "Logged", at: [960, 1600] } });
@@ -333,8 +328,7 @@ describe("canvas MCP action log", () => {
 
   test("every record names the snapshot canvas_capabilities served, even after a guidance source changes", async () => {
     const path = logPath();
-    process.env.T3CODE_THREAD_ID = "thread-snapshot";
-    const client = await connect();
+    const client = await connect({ CODECAINE_ACTION_LOG: path, T3CODE_THREAD_ID: "thread-snapshot" });
     const index = await client.callTool({ name: "canvas_capabilities", arguments: {} });
     const served: string = JSON.parse((index.content as Array<{ text: string }>)[0]!.text).guidance_snapshot;
     // A new visual pattern changes the guidance a fresh process would serve.
@@ -359,11 +353,10 @@ describe("canvas MCP action log", () => {
 
   test("two opens in flight at once each log the board they opened", async () => {
     const path = logPath();
-    delete process.env.T3CODE_THREAD_ID;
     const workspace = tempWorkspace();
     copyFileSync(join(workspace, "canvases", "v2-flow.canvas.json"), join(workspace, "canvases", "board-b.canvas.json"));
     copyFileSync(join(workspace, "canvases", "v2-flow.canvas.json"), join(workspace, "canvases", "Flow Diagram.canvas.json"));
-    const client = await connect(workspace);
+    const client = await connect({ CODECAINE_ACTION_LOG: path }, workspace);
     await Promise.all([
       client.callTool({ name: "canvas_open", arguments: { canvas: "v2-flow", thread_id: "thread-race" } }),
       client.callTool({ name: "canvas_open", arguments: { canvas: "board-b" } }),
@@ -377,10 +370,9 @@ describe("canvas MCP action log", () => {
 
   test("an edit in flight with an open logs the board it edited", async () => {
     const path = logPath();
-    delete process.env.T3CODE_THREAD_ID;
     const workspace = tempWorkspace();
     copyFileSync(join(workspace, "canvases", "v2-flow.canvas.json"), join(workspace, "canvases", "board-b.canvas.json"));
-    const client = await connect(workspace);
+    const client = await connect({ CODECAINE_ACTION_LOG: path }, workspace);
     await client.callTool({ name: "canvas_open", arguments: { canvas: "v2-flow", thread_id: "thread-edit-race" } });
     await client.callTool({ name: "canvas_guidance", arguments: { topic: "workflow" } });
     await Promise.all([
@@ -397,8 +389,7 @@ describe("canvas MCP action log", () => {
   });
 
   test("a failed log write never fails the tool call", async () => {
-    process.env.CODECAINE_ACTION_LOG = "/dev/null/blocked/log.sqlite";
-    const client = await connect();
+    const client = await connect({ CODECAINE_ACTION_LOG: "/dev/null/blocked/log.sqlite" });
     const result = await client.callTool({ name: "canvas_list", arguments: {} });
     expect(result.isError).toBeFalsy();
   });

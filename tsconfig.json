@@ -2,7 +2,8 @@
   // The shared compiler options (packages/canvas and packages/text-measure
   // extend them) and the gate project for `port-gate --root .`. The gate
   // checks the Effect side of the canvas root unit: the canvas MCP, the eval
-  // suite runner, the tools scripts and the test preloads. Each package also
+  // suite runner, and the tools scripts. The test preloads are bun
+  // test setup, so the gate leaves them out (preset/gate.json). Each package also
   // has its own tsconfig, which its typecheck script uses.
   "compilerOptions": {
     "target": "ES2022",
@@ -25,7 +26,6 @@
     "types": ["bun", "node"]
   },
   "include": [
-    "*.ts",
     "packages/canvas-mcp/src/**/*",
     "packages/eval-suite/runner/src/**/*",
     "packages/eval-suite/runner/scripts/**/*",
