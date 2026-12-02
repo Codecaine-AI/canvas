@@ -16,15 +16,26 @@
  * - Excluded folders: each `--exclude` (repeatable, default none). No board
  *   inside one opens or is created, even inside the containment root.
  * stdout carries the MCP protocol, so diagnostics go to stderr only.
+ *
+ * This module is the one runner: it reads Config from the process environment
+ * and then the shared Codecaine env file (see codecaine-env.ts), and it is the
+ * only place that turns a failure into stderr text and exit code 1.
  */
+import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { Cause, Config, Console, Data, Effect, Layer, Runtime } from "effect";
 import { existsSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { CodecaineEnvLive } from "./codecaine-env";
 import { guidanceManifest } from "./guidance-manifest";
-import { INSTRUCTIONS, startMcp } from "./mcp";
-import { loadCodecaineEnv } from "./codecaine-env";
-// Background and client-launched processes do not inherit the shell. See codecaine-env.ts.
-loadCodecaineEnv();
+import { INSTRUCTIONS, serveStdio } from "./mcp";
+
+const USAGE = "Codecaine Canvas\n\n  mcp [--workspace PATH] [--canvases DIR] [--exclude DIR]...   Serve the canvas editing tools over stdio (boards in the project's canvases/, else PATH/canvases, else DIR)\n  instructions   Print the prompt block (MCP instructions)\n  manifest   Print the rule-unit manifest as JSON";
+
+/** A command the CLI does not know. The usage is already on stderr, so the runner only exits 1. */
+class UnknownCommand extends Data.TaggedError("UnknownCommand")<{ readonly command: string }> {
+  override readonly [Runtime.errorReported] = false;
+}
 
 const args = process.argv.slice(2);
 const command = args.shift() ?? "help";
@@ -41,38 +52,51 @@ function root(path: string): string {
 
 /** Every value of a repeatable option, in order. */
 function options(name: string): string[] {
-  return args.flatMap((arg, index) => (arg === name && index + 1 < args.length ? [args[index + 1]!] : []));
+  return args.flatMap((arg, index) => {
+    const value = args[index + 1];
+    return arg === name && value !== undefined ? [value] : [];
+  });
 }
 
-const project = root(process.env.CLAUDE_PROJECT_DIR || process.cwd());
-const workspace = root(option("--workspace") ?? project);
-const exclude = options("--exclude").map(root);
+const serve = Effect.gen(function* () {
+  const project = root(yield* Config.String("CLAUDE_PROJECT_DIR").pipe(Config.withDefault(process.cwd())));
+  const workspace = root(option("--workspace") ?? project);
+  const exclude = options("--exclude").map(root);
+  /**
+   * The boards folder: `<project>/canvases`, else `<workspace>/canvases`, the
+   * first that exists outside every `--exclude`. Else `--canvases`, else the canvas repo this package
+   * lives in, so a user-scoped install always has a board set to edit.
+   */
+  const notExcluded = (dir: string) => !exclude.some((root) => dir === root || dir.startsWith(`${root}/`));
+  const canvasesDir = [join(project, "canvases"), join(workspace, "canvases")].find((dir) => existsSync(dir) && notExcluded(dir))
+    ?? resolve(option("--canvases") ?? resolve(import.meta.dir, "../../../canvases"));
+  yield* serveStdio({ workspace, project, canvasesDir, exclude });
+});
 
-/**
- * The boards folder: `<project>/canvases`, else `<workspace>/canvases`, the
- * first that exists outside every `--exclude`. Else `--canvases`, else the canvas repo this package
- * lives in, so a user-scoped install always has a board set to edit.
- */
-const notExcluded = (dir: string) => !exclude.some((root) => dir === root || dir.startsWith(`${root}/`));
-const canvasesDir = [join(project, "canvases"), join(workspace, "canvases")].find((dir) => existsSync(dir) && notExcluded(dir))
-  ?? resolve(option("--canvases") ?? resolve(import.meta.dir, "../../../canvases"));
-
-try {
+const program = Effect.gen(function* () {
   switch (command) {
     case "mcp":
-      await startMcp({ workspace, project, canvasesDir, exclude });
-      break;
+      return yield* serve;
     case "instructions":
-      console.log(INSTRUCTIONS);
-      break;
+      return yield* Console.log(INSTRUCTIONS);
     case "manifest":
-      console.log(JSON.stringify(await guidanceManifest(), null, 2));
-      break;
+      return yield* Console.log(JSON.stringify(guidanceManifest(), null, 2));
     default:
-      console.error("Codecaine Canvas\n\n  mcp [--workspace PATH] [--canvases DIR] [--exclude DIR]...   Serve the canvas editing tools over stdio (boards in the project's canvases/, else PATH/canvases, else DIR)\n  instructions   Print the prompt block (MCP instructions)\n  manifest   Print the rule-unit manifest as JSON");
-      if (command !== "help") process.exitCode = 1;
+      yield* Console.error(USAGE);
+      if (command !== "help") return yield* new UnknownCommand({ command });
   }
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-}
+});
+
+/** The one place that turns a failure into what a person sees: its message on stderr. */
+const report = (cause: Cause.Cause<unknown>) => {
+  if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+  const error = Cause.squash(cause);
+  if (error instanceof UnknownCommand) return Effect.void;
+  return Console.error(error instanceof Error ? error.message : String(error));
+};
+
+program.pipe(
+  Effect.tapCause(report),
+  Effect.provide(CodecaineEnvLive.pipe(Layer.provideMerge(BunServices.layer))),
+  BunRuntime.runMain({ disableErrorReporting: true }),
+);

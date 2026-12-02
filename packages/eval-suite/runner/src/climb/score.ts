@@ -8,8 +8,11 @@
  * sets must pass, so a round whose held-out boards were not scored cannot
  * pass. The jester's scores never count and never reach the PR table.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { Console, Effect } from "effect";
+
+import { CommandFailed, InvalidInput, IoFailed, MissingPath, parseJsonRaw, writeText } from "../lib/files.ts";
 
 import {
   DEFAULT_CLIMB_ROOT,
@@ -66,48 +69,50 @@ export interface BoardScore {
 }
 export interface ScoreFile { judge: string; round: number; boards: BoardScore[] }
 
-/** Parse one score file, refusing anything off the judge brief's schema. */
-export function parseScoreFile(path: string, round: number, sets: BriefSets): ScoreFile {
-  const where = (detail: string) => new Error(`${path}: ${detail}`);
-  const value = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+/** Parse one score file, refusing anything off the judge brief's schema. It reads synchronously. */
+export const parseScoreFile = Effect.fn("parseScoreFile")(function* (path: string, round: number, sets: BriefSets) {
+  const where = (detail: string) => new InvalidInput({ message: `${path}: ${detail}` });
+  const text = yield* Effect.try({ try: () => readFileSync(path, "utf8"), catch: (cause) => new IoFailed({ path, cause }) });
+  const value = (yield* parseJsonRaw(text)) as Record<string, unknown>;
   const judge = path.replace(/^.*\//, "").replace(/\.json$/, "");
-  if (!JUDGES.includes(judge)) throw where(`unknown judge "${judge}" (expected one of ${JUDGES.join(", ")})`);
-  if (value.judge !== judge) throw where(`"judge" is ${JSON.stringify(value.judge)}, expected "${judge}"`);
-  if (value.round !== round) throw where(`"round" is ${JSON.stringify(value.round)}, expected ${round}`);
-  if (!Array.isArray(value.boards) || value.boards.length === 0) throw where(`"boards" must be a non-empty list`);
+  if (!JUDGES.includes(judge)) return yield* where(`unknown judge "${judge}" (expected one of ${JUDGES.join(", ")})`);
+  if (value.judge !== judge) return yield* where(`"judge" is ${JSON.stringify(value.judge)}, expected "${judge}"`);
+  if (value.round !== round) return yield* where(`"round" is ${JSON.stringify(value.round)}, expected ${round}`);
+  if (!Array.isArray(value.boards) || value.boards.length === 0) return yield* where(`"boards" must be a non-empty list`);
   const seen = new Set<string>();
-  const boards = value.boards.map((raw: unknown, index: number): BoardScore => {
+  const boards: BoardScore[] = [];
+  for (const [index, raw] of (value.boards as unknown[]).entries()) {
     const board = raw as Record<string, unknown>;
     const brief = board?.brief;
-    if (typeof brief !== "string" || !setOf(sets, brief)) throw where(`boards[${index}].brief ${JSON.stringify(brief)} is in no set`);
-    if (seen.has(brief)) throw where(`brief ${brief} is scored twice`);
+    if (typeof brief !== "string" || !setOf(sets, brief)) return yield* where(`boards[${index}].brief ${JSON.stringify(brief)} is in no set`);
+    if (seen.has(brief)) return yield* where(`brief ${brief} is scored twice`);
     seen.add(brief);
     const scores = board.scores as Record<string, unknown> | undefined;
-    if (!scores || typeof scores !== "object") throw where(`${brief}: "scores" is missing`);
+    if (!scores || typeof scores !== "object") return yield* where(`${brief}: "scores" is missing`);
     const keys = Object.keys(scores);
     const extra = keys.find((key) => !CATEGORY_KEYS.includes(key));
-    if (extra) throw where(`${brief}: unknown category "${extra}"`);
+    if (extra) return yield* where(`${brief}: unknown category "${extra}"`);
     for (const key of CATEGORY_KEYS) {
       const score = scores[key];
       if (typeof score !== "number" || tenthsOf(score) === null) {
-        throw where(`${brief}: ${key} must be a number from 1.0 to 10.0 with at most one decimal, got ${JSON.stringify(score)}`);
+        return yield* where(`${brief}: ${key} must be a number from 1.0 to 10.0 with at most one decimal, got ${JSON.stringify(score)}`);
       }
     }
     const findings = board.findings ?? [];
-    if (!Array.isArray(findings)) throw where(`${brief}: "findings" must be a list`);
-    return { brief, scores: scores as Record<Category, number>, findings: findings as BoardScore["findings"] };
-  });
-  return { judge, round, boards };
-}
+    if (!Array.isArray(findings)) return yield* where(`${brief}: "findings" must be a list`);
+    boards.push({ brief, scores: scores as Record<Category, number>, findings: findings as BoardScore["findings"] });
+  }
+  const file: ScoreFile = { judge, round, boards };
+  return file;
+});
 
-export function readRoundScores(climbRoot: string, round: number, sets: BriefSets): ScoreFile[] {
+/** Every judge's score file of one round, by file name. A round with no scores folder has none. */
+export const readRoundScores = (climbRoot: string, round: number, sets: BriefSets) => {
   const dir = resolve(roundDir(climbRoot, round), "scores");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .sort()
-    .map((name) => parseScoreFile(resolve(dir, name), round, sets));
-}
+  if (!existsSync(dir)) return Effect.succeed([] as ScoreFile[]);
+  const names = readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
+  return Effect.forEach(names, (name) => parseScoreFile(resolve(dir, name), round, sets));
+};
 
 export interface CategoryResult { mean: number; min: number; meanPass: boolean; floorPass: boolean; pass: boolean }
 export interface JudgeSetResult {
@@ -179,10 +184,12 @@ export function gateVerdict(files: ScoreFile[], sets: BriefSets, round: number, 
  * held-out mean beside it when that round scored the held-out set. The
  * jester's rows never appear.
  */
-export function prTable(climbRoot: string, sets: BriefSets, round: number): string {
-  const rounds = Array.from({ length: round + 1 }, (_, index) => index)
-    .map((index) => ({ index, files: readRoundScores(climbRoot, index, sets) }))
-    .filter(({ files }) => files.length > 0);
+export const prTable = Effect.fn("prTable")(function* (climbRoot: string, sets: BriefSets, round: number) {
+  const everyRound = yield* Effect.forEach(
+    Array.from({ length: round + 1 }, (_, index) => index),
+    (index) => readRoundScores(climbRoot, index, sets).pipe(Effect.map((files) => ({ index, files }))),
+  );
+  const rounds = everyRound.filter(({ files }) => files.length > 0);
   const judges = [...STAGE_JUDGES[3]].filter((judge) => rounds.some(({ files }) => files.some((file) => file.judge === judge)));
   const mean = (file: ScoreFile | undefined, briefs: string[], key: Category): string | null => {
     const values = (file?.boards ?? []).filter((board) => briefs.includes(board.brief)).map((board) => board.scores[key]);
@@ -210,20 +217,22 @@ export function prTable(climbRoot: string, sets: BriefSets, round: number): stri
     ...lines,
     "",
   ].join("\n");
-}
+});
 
-export async function runScore(argv: string[]): Promise<void> {
-  const flags = parseFlags(argv, ["--round", "--stage", "--climb-root", "--sets"]);
-  const round = roundNumber(flags.get("--round"));
+export const runScore = Effect.fn("runScore")(function* (argv: string[]) {
+  const flags = yield* parseFlags(argv, ["--round", "--stage", "--climb-root", "--sets"]);
+  const round = yield* roundNumber(flags.get("--round"));
   const stage = Number(flags.get("--stage"));
-  if (stage !== 1 && stage !== 2 && stage !== 3) throw new Error("--stage must be 1, 2 or 3");
+  if (stage !== 1 && stage !== 2 && stage !== 3) return yield* new InvalidInput({ message: "--stage must be 1, 2 or 3" });
   const climbRoot = resolve(flags.get("--climb-root") ?? DEFAULT_CLIMB_ROOT);
-  const sets = readSets(resolve(flags.get("--sets") ?? DEFAULT_SETS_PATH));
-  const files = readRoundScores(climbRoot, round, sets);
-  if (files.length === 0) throw new Error(`No score files in ${resolve(roundDir(climbRoot, round), "scores")}`);
+  const sets = yield* readSets(resolve(flags.get("--sets") ?? DEFAULT_SETS_PATH));
+  const files = yield* readRoundScores(climbRoot, round, sets);
+  if (files.length === 0) {
+    return yield* new MissingPath({ message: `No score files in ${resolve(roundDir(climbRoot, round), "scores")}` });
+  }
   const verdict = gateVerdict(files, sets, round, stage);
   const tablePath = resolve(roundDir(climbRoot, round), "pr-table.md");
-  writeFileSync(tablePath, prTable(climbRoot, sets, round));
-  process.stdout.write(`${JSON.stringify({ ...verdict, prTable: tablePath }, null, 2)}\n`);
-  if (!verdict.pass) process.exitCode = 1;
-}
+  yield* writeText(tablePath, yield* prTable(climbRoot, sets, round));
+  yield* Console.log(JSON.stringify({ ...verdict, prTable: tablePath }, null, 2));
+  if (!verdict.pass) return yield* new CommandFailed({ reason: "the stage gate did not pass" });
+});

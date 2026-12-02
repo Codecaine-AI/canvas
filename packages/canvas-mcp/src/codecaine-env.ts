@@ -1,12 +1,14 @@
 // Shared Codecaine environment: one private KEY=value file every Codecaine service reads.
 // Background services do not inherit the user's shell, so keys live here instead of in .zshrc.
-// The same file is copied into canvas-mcp and prompt-kit-mcp; keep the copies identical.
-import { readFileSync } from 'node:fs';
+// The file is a Config source behind the process environment: a variable that is set and not empty wins.
+import { Config, ConfigProvider, Effect, FileSystem, Path } from 'effect';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-/** CODECAINE_ENV_FILE overrides the location, for tests and isolated services. */
-export const codecaineEnvPath = () => process.env.CODECAINE_ENV_FILE || join(homedir(), '.config', 'codecaine', 'env');
+/** The env file: CODECAINE_ENV_FILE overrides the location, for tests and isolated services. */
+export const codecaineEnvFile = Config.String('CODECAINE_ENV_FILE').pipe(
+ Config.withDefault(join(homedir(), '.config', 'codecaine', 'env')),
+);
 
 /** Parse KEY=value lines. Comments, blank lines, malformed lines, and empty values are skipped. */
 export function parseCodecaineEnv(text: string): Record<string, string> {
@@ -15,31 +17,31 @@ export function parseCodecaineEnv(text: string): Record<string, string> {
   const line = raw.trim();
   if (!line || line.startsWith('#')) continue;
   const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-  if (!match) continue;
-  let value = match[2]!.trim();
+  const [, name, rawValue] = match ?? [];
+  if (name === undefined || rawValue === undefined) continue;
+  let value = rawValue.trim();
   if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
-  if (value) out[match[1]!] = value;
+  if (value) out[name] = value;
  }
  return out;
 }
 
 /** The file's variables. A missing or unreadable file reads as empty. */
-export function readCodecaineEnv(path = codecaineEnvPath()): Record<string, string> {
- try { return parseCodecaineEnv(readFileSync(path, 'utf8')); } catch { return {}; }
-}
+export const readCodecaineEnv = Effect.fn('readCodecaineEnv')(function* (file?: string) {
+ const fs = yield* FileSystem.FileSystem;
+ const path = yield* Path.Path;
+ const at = path.resolve(file ?? (yield* codecaineEnvFile));
+ const text = yield* fs.readFileString(at).pipe(Effect.orElseSucceed(() => ''));
+ return parseCodecaineEnv(text);
+});
 
-/** One variable, read at call time so a newly added key works without a restart. The process environment wins. */
-export function codecaineEnv(name: string): string | undefined {
- return process.env[name] || readCodecaineEnv()[name];
-}
+/**
+ * The process environment, then the env file. An empty variable counts as unset, so the file fills it,
+ * as it did when the file was copied into process.env at startup.
+ */
+export const codecaineEnvProvider = readCodecaineEnv().pipe(
+ Effect.map((vars) => ConfigProvider.orElse(ConfigProvider.fromEnv(), ConfigProvider.fromUnknown(vars))),
+);
 
-/** Copy the file's variables into process.env at startup. Variables already set are kept. */
-export function loadCodecaineEnv(path = codecaineEnvPath()): string[] {
- const loaded: string[] = [];
- for (const [name, value] of Object.entries(readCodecaineEnv(path))) {
-  if (process.env[name]) continue;
-  process.env[name] = value;
-  loaded.push(name);
- }
- return loaded;
-}
+/** Install the process environment plus the env file as the Config source. */
+export const CodecaineEnvLive = ConfigProvider.layer(codecaineEnvProvider);

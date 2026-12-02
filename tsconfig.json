@@ -1,4 +1,10 @@
 {
+  // The shared compiler options (packages/canvas and packages/text-measure
+  // extend them) and the gate project for `port-gate --root .`. The gate
+  // checks the Effect side of the canvas root unit: the canvas MCP, the eval
+  // suite runner, and the tools scripts. The test preloads are bun
+  // test setup, so the gate leaves them out (preset/gate.json). Each package also
+  // has its own tsconfig, which its typecheck script uses.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -12,7 +18,22 @@
     "sourceMap": true,
     "outDir": "dist",
     "isolatedModules": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    // The gate project's own needs. Each package tsconfig sets these too.
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "types": ["bun", "node"]
   },
+  "include": [
+    "packages/canvas-mcp/src/**/*",
+    "packages/eval-suite/runner/src/**/*",
+    "packages/eval-suite/runner/scripts/**/*",
+    "tools/lib/*.ts",
+    "tools/dev-icons/*.ts",
+    "tools/nucleo-icons/*.ts",
+    "tools/migrate-canvas-docs/*.ts",
+    "tools/migrate-operational-vocab/*.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

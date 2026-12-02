@@ -10,6 +10,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
+
+import { InvalidInput, IoFailed, MissingPath, parseJsonRaw } from "../lib/files.ts";
 
 const RUNNER_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const EVAL_SUITE_ROOT = resolve(RUNNER_ROOT, "..");
@@ -27,56 +30,64 @@ export function roundDir(climbRoot: string, round: number): string {
   return resolve(climbRoot, `round-${round}`);
 }
 
-export function readSets(path = DEFAULT_SETS_PATH): BriefSets {
-  const value = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+/** The brief sets file. It reads synchronously, so a test can run it with Effect.runSync. */
+export const readSets = Effect.fn("readSets")(function* (path: string = DEFAULT_SETS_PATH) {
+  const text = yield* Effect.try({ try: () => readFileSync(path, "utf8"), catch: (cause) => new IoFailed({ path, cause }) });
+  const value = (yield* parseJsonRaw(text)) as Record<string, unknown>;
   const sets = {} as BriefSets;
   for (const name of SET_NAMES) {
     const ids = value[name];
     if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id) => typeof id === "string" && id)) {
-      throw new Error(`${path}: "${name}" must be a non-empty list of brief ids`);
+      return yield* new InvalidInput({ message: `${path}: "${name}" must be a non-empty list of brief ids` });
     }
     sets[name] = ids as string[];
   }
   const all = [...sets.climb, ...sets.heldOut];
   const repeated = all.find((id, index) => all.indexOf(id) !== index);
-  if (repeated) throw new Error(`${path}: brief ${repeated} is in more than one set`);
+  if (repeated) return yield* new InvalidInput({ message: `${path}: brief ${repeated} is in more than one set` });
   return sets;
-}
+});
 
 /** The set a brief belongs to, or undefined when no set lists it. */
 export function setOf(sets: BriefSets, brief: string): SetName | undefined {
   return SET_NAMES.find((name) => sets[name].includes(brief));
 }
 
-export function briefPath(brief: string): string {
+export function briefPath(brief: string): Effect.Effect<string, MissingPath> {
   const path = resolve(SCENARIOS_ROOT, brief, "brief.md");
-  if (!existsSync(path)) throw new Error(`No brief for ${brief}: ${path}`);
-  return path;
+  if (!existsSync(path)) return Effect.fail(new MissingPath({ message: `No brief for ${brief}: ${path}` }));
+  return Effect.succeed(path);
 }
 
-export function roundNumber(value: string | undefined, flag = "--round"): number {
+export function roundNumber(value: string | undefined, flag = "--round"): Effect.Effect<number, InvalidInput> {
   const round = Number(value);
   if (value === undefined || !Number.isInteger(round) || round < 0) {
-    throw new Error(`${flag} must be a round number (0, 1, 2, ...)`);
+    return Effect.fail(new InvalidInput({ message: `${flag} must be a round number (0, 1, 2, ...)` }));
   }
-  return round;
+  return Effect.succeed(round);
 }
 
 /** `--flag value` pairs and bare `--switch`es, in any order. */
-export function parseFlags(argv: string[], valued: readonly string[], switches: readonly string[] = []): Map<string, string> {
+export function parseFlags(
+  argv: string[],
+  valued: readonly string[],
+  switches: readonly string[] = [],
+): Effect.Effect<Map<string, string>, InvalidInput> {
   const flags = new Map<string, string>();
   for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index];
+    const flag = argv[index] ?? "";
     if (switches.includes(flag)) {
       flags.set(flag, "true");
     } else if (valued.includes(flag)) {
       const value = argv[index + 1];
-      if (value === undefined || value.startsWith("--")) throw new Error(`${flag} requires a value`);
+      if (value === undefined || value.startsWith("--")) {
+        return Effect.fail(new InvalidInput({ message: `${flag} requires a value` }));
+      }
       flags.set(flag, value);
       index += 1;
     } else {
-      throw new Error(`Unknown argument: ${flag}`);
+      return Effect.fail(new InvalidInput({ message: `Unknown argument: ${flag}` }));
     }
   }
-  return flags;
+  return Effect.succeed(flags);
 }

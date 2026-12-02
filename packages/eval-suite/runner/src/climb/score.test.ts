@@ -2,16 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Effect } from "effect";
 
 import { readSets } from "./paths.ts";
 import { CATEGORIES, gateVerdict, prTable, readRoundScores, tenthsOf, type ScoreFile, type Stage } from "./score.ts";
 
 const FIXTURES = resolve(import.meta.dir, "fixtures", "score");
-const sets = readSets(resolve(FIXTURES, "sets.json"));
+const sets = Effect.runSync(readSets(resolve(FIXTURES, "sets.json")));
 
 function verdictFor(fixture: string, stage: Stage) {
   const climbRoot = resolve(FIXTURES, fixture);
-  return gateVerdict(readRoundScores(climbRoot, 1, sets), sets, 1, stage);
+  return gateVerdict(Effect.runSync(readRoundScores(climbRoot, 1, sets)), sets, 1, stage);
 }
 
 describe("climb score gate", () => {
@@ -19,7 +20,7 @@ describe("climb score gate", () => {
     const verdict = verdictFor("pass", 1);
     expect(verdict.failures).toEqual([]);
     expect(verdict.pass).toBe(true);
-    expect(verdict.sets.climb.judges.sol.categories.craft).toEqual({ mean: 9.5, min: 9, meanPass: true, floorPass: true, pass: true });
+    expect(verdict.sets.climb.judges.sol?.categories.craft).toEqual({ mean: 9.5, min: 9, meanPass: true, floorPass: true, pass: true });
   });
 
   test("fails a category whose climb mean is below the gate", () => {
@@ -31,7 +32,7 @@ describe("climb score gate", () => {
   test("fails a category where one board scores below 9 even when the mean passes", () => {
     const verdict = verdictFor("board-below-9", 1);
     expect(verdict.pass).toBe(false);
-    expect(verdict.sets.climb.judges.sol.categories.craft).toEqual({ mean: 9.5, min: 8, meanPass: true, floorPass: false, pass: false });
+    expect(verdict.sets.climb.judges.sol?.categories.craft).toEqual({ mean: 9.5, min: 8, meanPass: true, floorPass: false, pass: false });
     expect(verdict.failures).toEqual(["sol climb craft: a board scored 8, below 9"]);
   });
 
@@ -48,7 +49,7 @@ describe("climb score gate", () => {
     expect(verdict.countingJudges).toEqual(["sol", "opus", "muse", "fable"]);
     expect(verdict.ignoredJudges).toEqual(["gemini"]);
     expect(verdict.pass).toBe(true);
-    const table = prTable(resolve(FIXTURES, "jester-ignored"), sets, 1);
+    const table = Effect.runSync(prTable(resolve(FIXTURES, "jester-ignored"), sets, 1));
     expect(table).toContain("| fable | Craft | 9.50 (held out 9.50) |");
     expect(table).not.toContain("gemini");
   });
@@ -73,7 +74,7 @@ describe("climb score gate", () => {
       })),
     });
     const verdict = gateVerdict([file("sol"), file("opus")], six, 1, 1);
-    expect(verdict.sets.climb.judges.sol.categories.craft?.pass).toBe(true);
+    expect(verdict.sets.climb.judges.sol?.categories.craft?.pass).toBe(true);
     expect(verdict.sets.climb.pass).toBe(true);
     expect(verdict.failures).toEqual([]);
     expect(verdict.pass).toBe(true);

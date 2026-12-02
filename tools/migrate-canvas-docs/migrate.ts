@@ -55,6 +55,7 @@ import { reconcileSectionMembership } from "../../packages/canvas/src/state/sect
 import type { InteractiveCanvasDocument } from "../../packages/canvas/src/state/schema";
 import type { CanvasColor, CanvasHue } from "../../packages/canvas/src/state/schema/colors";
 import { isCanvasColor } from "../../packages/canvas/src/state/schema/colors";
+import { invariant } from "../lib/invariant";
 
 type JsonObject = Record<string, unknown>;
 
@@ -118,7 +119,7 @@ const CHROMATIC_HUES: readonly CanvasHue[] = [
 /** Per-hue anchor angles, derived from the palette table itself. */
 const HUE_ANCHORS = CHROMATIC_HUES.map((hue) => {
   const swatch = hexToHsl(CANVAS_PALETTE[hue].swatch);
-  if (!swatch) throw new Error(`palette swatch for "${hue}" is not a parsable hex`);
+  invariant(swatch, `palette swatch for "${hue}" is not a parsable hex`);
   return { hue, angle: swatch.h };
 });
 
@@ -134,6 +135,7 @@ export function nearestCanvasColor(hex: string): CanvasColor {
     return hsl.l >= 0.96 ? "white" : "gray";
   }
   let best = HUE_ANCHORS[0];
+  invariant(best, "the palette has chromatic hues");
   let bestDistance = Infinity;
   for (const anchor of HUE_ANCHORS) {
     const distance = hueDistance(hsl.h, anchor.angle);

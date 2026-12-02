@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Effect } from "effect";
 
 import { readFingerprint } from "./assemble.ts";
 
@@ -38,7 +39,7 @@ describe("readFingerprint", () => {
       "- judge client: model `fixture-judge`, effort `low`, base URL `fixture`",
     ]);
 
-    const fingerprint = await readFingerprint(path);
+    const fingerprint = await Effect.runPromise(readFingerprint(path));
 
     expect(fingerprint.prompt).toBe("11111111");
     expect(fingerprint.lints).toBe("22222222");
@@ -57,7 +58,7 @@ describe("readFingerprint", () => {
       "- judge client: model `fixture-judge`, effort `low`, base URL `fixture`",
     ]);
 
-    const fingerprint = await readFingerprint(path);
+    const fingerprint = await Effect.runPromise(readFingerprint(path));
 
     expect(fingerprint.surface).toBeUndefined();
     expect(fingerprint.line).toBe(
@@ -72,7 +73,7 @@ describe("readFingerprint", () => {
       "- surface hash: `44444444`",
     ]);
 
-    const fingerprint = await readFingerprint(path);
+    const fingerprint = await Effect.runPromise(readFingerprint(path));
 
     expect(fingerprint.toolCallCap).toBeUndefined();
     expect(fingerprint.toolCallCapSource).toBeUndefined();
@@ -87,7 +88,7 @@ describe("readFingerprint", () => {
       "SUT: pinned-line",
     ]);
 
-    const fingerprint = await readFingerprint(path);
+    const fingerprint = await Effect.runPromise(readFingerprint(path));
 
     expect(fingerprint.line).toBe("pinned-line");
     expect(fingerprint.surface).toBe("44444444");

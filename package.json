@@ -17,8 +17,10 @@
     "dev:studio": "bun run --cwd packages/studio dev"
   },
   "devDependencies": {
+    "@effect/platform-bun": "4.1.6",
     "@happy-dom/global-registrator": "^20.9.0",
     "@types/bun": "latest",
+    "effect": "4.1.6",
     "typescript": "^5"
   }
 }

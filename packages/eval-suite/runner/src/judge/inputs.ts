@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
 
 import { OBJECT_PREFERENCES } from "../../../../canvas/src/objects/registry/index.ts";
 import {
@@ -9,6 +9,7 @@ import {
   resolveIconGlyph,
 } from "../../../../canvas/src/objects/shapes/icon/icon-glyphs.ts";
 import { CANVAS_COLORS } from "../../../../canvas/src/state/schema/colors.ts";
+import { InvalidInput, MissingPath, parseJson, readDir, readText } from "../lib/files.ts";
 import type {
   AxisCode,
   ScenarioId,
@@ -122,32 +123,24 @@ export interface GatherJudgeInputOptions {
   runsRoot?: string;
 }
 
-function assertIdentifiers(runId: string, scenario: string): asserts scenario is ScenarioId {
+/** The run id and the scenario id, checked: both name folders under the runs root. */
+function checkIdentifiers(runId: string, scenario: string): Effect.Effect<ScenarioId, InvalidInput> {
   if (!/^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9._-]*$/.test(runId)) {
-    throw new Error(`Invalid run id: ${runId}`);
+    return Effect.fail(new InvalidInput({ message: `Invalid run id: ${runId}` }));
   }
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(scenario)) {
-    throw new Error(`Invalid scenario id: ${scenario}`);
+    return Effect.fail(new InvalidInput({ message: `Invalid scenario id: ${scenario}` }));
   }
+  return Effect.succeed(scenario);
 }
 
-async function readText(path: string): Promise<string> {
-  return readFile(path, "utf8");
-}
+const readTextIfPresent = (path: string) => existsSync(path) ? readText(path) : Effect.succeed(null);
 
-async function readTextIfPresent(path: string): Promise<string | null> {
-  return existsSync(path) ? readText(path) : null;
-}
-
-async function readJsonIfPresent(path: string): Promise<unknown | null> {
-  const text = await readTextIfPresent(path);
+const readJsonIfPresent = Effect.fn("readJsonIfPresent")(function* (path: string) {
+  const text = yield* readTextIfPresent(path);
   if (text === null) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch (error: unknown) {
-    throw new Error(`Invalid JSON at ${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
+  return yield* parseJson(text, path);
+});
 
 function formatPayload(sections: Record<string, unknown>): string {
   return JSON.stringify(sections, null, 2);
@@ -177,7 +170,8 @@ function stagesFromFilenames(filenames: string[]): StageId[] {
   const stages = new Set<StageId>();
   for (const filename of filenames) {
     const match = /^(stage0|e[1-9]\d*)\.(json|png)$/.exec(filename);
-    if (match && isStageId(match[1])) stages.add(match[1]);
+    const stage = match?.[1];
+    if (stage !== undefined && isStageId(stage)) stages.add(stage);
   }
   return [...stages].sort((left, right) => stageNumber(left) - stageNumber(right));
 }
@@ -187,7 +181,7 @@ function parseSessions(markdown: string): Map<StageId, SessionRecord> {
   const records = new Map<StageId, SessionRecord>();
   headings.forEach((heading, index) => {
     const stage = heading[1];
-    if (!isStageId(stage)) return;
+    if (stage === undefined || !isStageId(stage)) return;
     const start = heading.index ?? 0;
     const end = headings[index + 1]?.index ?? markdown.length;
     const raw = markdown.slice(start, end).trim();
@@ -206,46 +200,45 @@ function finalStageFromSessions(markdown: string): StageId | null {
   return stage && isStageId(stage) ? stage : null;
 }
 
-async function readSystemScenario(scenario: ScenarioId): Promise<{
-  brief: string;
-  edits: SystemEditSpec[];
-}> {
+const readSystemScenario = Effect.fn("readSystemScenario")(function* (scenario: ScenarioId) {
   const scenarioRoot = resolve(SYSTEM_SCENARIOS_ROOT, scenario);
   const briefPath = resolve(scenarioRoot, "brief.md");
   const configPath = resolve(scenarioRoot, "config.json");
-  const [brief, configValue] = await Promise.all([
+  const [brief, configValue] = yield* Effect.all([
     readText(briefPath),
     readJsonIfPresent(configPath),
-  ]);
-  if (!brief.trim()) throw new Error(`System brief is empty: ${briefPath}`);
+  ], { concurrency: "unbounded" });
+  const invalid = (message: string) => new InvalidInput({ message });
+  if (!brief.trim()) return yield* invalid(`System brief is empty: ${briefPath}`);
   if (typeof configValue !== "object" || configValue === null || Array.isArray(configValue)) {
-    throw new Error(`System scenario config must be an object: ${configPath}`);
+    return yield* invalid(`System scenario config must be an object: ${configPath}`);
   }
-  const editsValue = (configValue as Record<string, unknown>).edits ?? [];
+  const editsValue: unknown = (configValue as Record<string, unknown>).edits ?? [];
   if (!Array.isArray(editsValue)) {
-    throw new Error(`System scenario edits must be an array: ${configPath}`);
+    return yield* invalid(`System scenario edits must be an array: ${configPath}`);
   }
-  const edits = editsValue.map((value, index): SystemEditSpec => {
+  const edits: SystemEditSpec[] = [];
+  for (const [index, value] of editsValue.entries()) {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      throw new Error(`System scenario edit ${index + 1} must be an object: ${configPath}`);
+      return yield* invalid(`System scenario edit ${index + 1} must be an object: ${configPath}`);
     }
     const record = value as Record<string, unknown>;
     if (typeof record.title !== "string" || !record.title.trim()) {
-      throw new Error(`System scenario edit ${index + 1} has no title: ${configPath}`);
+      return yield* invalid(`System scenario edit ${index + 1} has no title: ${configPath}`);
     }
     if (typeof record.instruction !== "string" || !record.instruction.trim()) {
-      throw new Error(`System scenario edit ${index + 1} has no instruction: ${configPath}`);
+      return yield* invalid(`System scenario edit ${index + 1} has no instruction: ${configPath}`);
     }
-    return {
+    edits.push({
       stage: `e${index + 1}`,
       title: record.title,
       instruction: record.instruction,
-    };
-  });
+    });
+  }
   return { brief, edits };
-}
+});
 
-async function loadRubrics(): Promise<Record<AxisCode, string>> {
+const loadRubrics = Effect.fn("loadRubrics")(function* () {
   const paths: Record<AxisCode, string> = {
     sf: resolve(SYSTEM_AXES_ROOT, "system-fidelity.md"),
     rc: resolve(SYSTEM_AXES_ROOT, "requirement-coverage.md"),
@@ -254,15 +247,13 @@ async function loadRubrics(): Promise<Record<AxisCode, string>> {
     sd: resolve(SYSTEM_AXES_ROOT, "scope-discipline.md"),
     ph: resolve(SYSTEM_AXES_ROOT, "process-health.md"),
   };
-  return Object.fromEntries(
-    await Promise.all(
-      (Object.entries(paths) as Array<[AxisCode, string]>).map(async ([axis, path]) => [
-        axis,
-        await readText(path),
-      ]),
-    ),
-  ) as Record<AxisCode, string>;
-}
+  const texts = yield* Effect.forEach(
+    Object.entries(paths) as Array<[AxisCode, string]>,
+    ([axis, path]) => readText(path).pipe(Effect.map((text) => [axis, text] as const)),
+    { concurrency: "unbounded" },
+  );
+  return Object.fromEntries(texts) as Record<AxisCode, string>;
+});
 
 function summarizeCollectionDiff(
   beforeValue: unknown,
@@ -302,20 +293,20 @@ function missingPath(path: string, description: string, missing: string[]): void
   if (!existsSync(path)) missing.push(`missing ${description}`);
 }
 
-async function buildPromptHygieneInput(options: {
+const buildPromptHygieneInput = Effect.fn("buildPromptHygieneInput")(function* (options: {
   runId: string;
   scenario: ScenarioId;
   scenarioDir: string;
   stages: StageId[];
   sessions: Map<StageId, SessionRecord>;
   sessionsText: string | null;
-}): Promise<PreparedJudgeInput> {
+}) {
   const missing: string[] = [];
   if (!options.sessionsText) missing.push("missing sessions metadata");
   const transcriptPayloads: Array<{ stage: StageId; transcript: unknown }> = [];
   for (const session of options.sessions.values()) {
     const transcriptPath = resolve(options.scenarioDir, "transcripts", `${session.stage}.json`);
-    const transcript = await readJsonIfPresent(transcriptPath);
+    const transcript = yield* readJsonIfPresent(transcriptPath);
     if (transcript === null) {
       missing.push(`missing transcript for ${session.stage}`);
     } else {
@@ -340,8 +331,8 @@ async function buildPromptHygieneInput(options: {
       : number === 1
         ? "stage0"
         : `e${number - 1}`;
-    const beforeJson = await readJsonIfPresent(resolve(options.scenarioDir, `${before}.json`));
-    const afterJson = await readJsonIfPresent(resolve(options.scenarioDir, `${stage}.json`));
+    const beforeJson = yield* readJsonIfPresent(resolve(options.scenarioDir, `${before}.json`));
+    const afterJson = yield* readJsonIfPresent(resolve(options.scenarioDir, `${stage}.json`));
     if (beforeJson === null || afterJson === null) {
       missing.push(`missing stage diff input for ${stage}`);
     } else {
@@ -359,7 +350,7 @@ async function buildPromptHygieneInput(options: {
     [],
     [...new Set(missing)],
   );
-}
+});
 
 export function buildSystemFidelityScorerPayload(
   base: PreparedJudgeInput,
@@ -369,37 +360,40 @@ export function buildSystemFidelityScorerPayload(
   return formatPayload({ ...parsed, blind_reconstruction: reconstruction });
 }
 
-export async function gatherScenarioJudgeInputs(
+/** Everything the six judges of one scenario read, gathered from its run folder and the scenario's brief. */
+export const gatherScenarioJudgeInputs = Effect.fn("gatherScenarioJudgeInputs")(function* (
   options: GatherJudgeInputOptions,
-): Promise<GatheredJudgeInputs> {
-  assertIdentifiers(options.runId, options.scenario);
+) {
+  const scenario = yield* checkIdentifiers(options.runId, options.scenario);
   const runsRoot = options.runsRoot ? resolve(options.runsRoot) : resolve(EVAL_SUITE_ROOT, "runs");
   const runDir = resolve(runsRoot, options.runId);
   const scenarioDir = resolve(runDir, options.scenario);
-  if (!existsSync(scenarioDir)) throw new Error(`Scenario run directory does not exist: ${scenarioDir}`);
+  if (!existsSync(scenarioDir)) {
+    return yield* new MissingPath({ message: `Scenario run directory does not exist: ${scenarioDir}` });
+  }
 
   const sharedRules = SHARED_JUDGE_RULES;
-  const rubrics = await loadRubrics();
+  const rubrics = yield* loadRubrics();
 
-  const filenames = await readdir(scenarioDir);
+  const filenames = yield* readDir(scenarioDir);
   const stages = stagesFromFilenames(filenames);
-  const sessionsText = await readTextIfPresent(resolve(scenarioDir, "sessions.md"));
+  const sessionsText = yield* readTextIfPresent(resolve(scenarioDir, "sessions.md"));
   const sessions = parseSessions(sessionsText ?? "");
   const recordedFinal = sessionsText ? finalStageFromSessions(sessionsText) : null;
   const finalStage = recordedFinal ?? stages.at(-1) ?? null;
   const finalJsonPath = finalStage ? resolve(scenarioDir, `${finalStage}.json`) : resolve(scenarioDir, "missing.json");
   const finalPngPath = finalStage ? resolve(scenarioDir, `${finalStage}.png`) : resolve(scenarioDir, "missing.png");
-  const finalCanvas = finalStage ? await readJsonIfPresent(finalJsonPath) : null;
-  const promptHygiene = await buildPromptHygieneInput({
+  const finalCanvas = finalStage ? yield* readJsonIfPresent(finalJsonPath) : null;
+  const promptHygiene = yield* buildPromptHygieneInput({
     runId: options.runId,
-    scenario: options.scenario,
+    scenario,
     scenarioDir,
     stages,
     sessions,
     sessionsText,
   });
 
-  const { brief, edits: editSpecs } = await readSystemScenario(options.scenario);
+  const { brief, edits: editSpecs } = yield* readSystemScenario(scenario);
     const sfBlindMissing: string[] = [];
     missingPath(finalPngPath, "final PNG", sfBlindMissing);
     const sfBlind = prepared(
@@ -454,8 +448,8 @@ export async function gatherScenarioJudgeInputs(
       const postJsonPath = resolve(scenarioDir, `${spec.stage}.json`);
       const prePngPath = resolve(scenarioDir, `${previousStage}.png`);
       const postPngPath = resolve(scenarioDir, `${spec.stage}.png`);
-      const preCanvas = await readJsonIfPresent(preJsonPath);
-      const postCanvas = await readJsonIfPresent(postJsonPath);
+      const preCanvas = yield* readJsonIfPresent(preJsonPath);
+      const postCanvas = yield* readJsonIfPresent(postJsonPath);
       const session = sessions.get(spec.stage);
       const missing: string[] = [];
       missingPath(preJsonPath, `${spec.stage} pre-edit JSON`, missing);
@@ -503,9 +497,9 @@ export async function gatherScenarioJudgeInputs(
         reason: "system scenario has no follow-up edits",
       });
     }
-  return {
+  const gathered: GatheredJudgeInputs = {
     run_id: options.runId,
-    scenario: options.scenario,
+    scenario,
     scenario_dir: scenarioDir,
     final_stage: finalStage,
     shared_rules: sharedRules,
@@ -519,4 +513,5 @@ export async function gatherScenarioJudgeInputs(
     skipped_scope_discipline_edits: skippedScopeDisciplineEdits,
     prompt_hygiene: promptHygiene,
   };
-}
+  return gathered;
+});

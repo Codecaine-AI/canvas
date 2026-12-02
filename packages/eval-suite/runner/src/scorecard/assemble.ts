@@ -1,6 +1,9 @@
-import { readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
+
+import { InvalidInput, IoFailed, isNotFound, parseJsonRaw, readText } from "../lib/files.ts";
 
 import type {
   AnyJudgeEnvelope,
@@ -138,24 +141,25 @@ export interface ScorecardResult {
   jsonPath: string;
 }
 
-export async function assembleScorecard(
+/** Build scorecard.md and scorecard.json for one run from its progress, fingerprint and verdicts. */
+export const assembleScorecard = Effect.fn("assembleScorecard")(function* (
   options: AssembleScorecardOptions,
-): Promise<ScorecardResult> {
-  const runId = requireRunId(options.runId);
+) {
+  const runId = yield* requireRunId(options.runId);
   const runsDir = resolve(options.runsDir ?? join(DEFAULT_EVAL_SUITE_DIR, "runs"));
   const runDir = join(runsDir, runId);
   const axesDir = resolve(options.axesDir ?? DEFAULT_AXES_DIR);
-  const axes = await readAxes(axesDir);
-  const progress = await readProgress(join(runDir, "run_progress.json"), runId);
-  const scenarios = await readScenarios(runDir, progress);
-  const fingerprint = await readFingerprint(join(runDir, "fingerprint.md"));
+  const axes = yield* readAxes(axesDir);
+  const progress = yield* readProgress(join(runDir, "run_progress.json"), runId);
+  const scenarios = yield* readScenarios(runDir, progress);
+  const fingerprint = yield* readFingerprint(join(runDir, "fingerprint.md"));
   const requestedPreviousRunId = options.previousRunId ?? options.previous;
   const selectedPreviousRunId =
     requestedPreviousRunId === undefined
-      ? await findPreviousRunId(runsDir, runId)
-      : requireRunId(requestedPreviousRunId);
+      ? yield* findPreviousRunId(runsDir, runId)
+      : yield* requireRunId(requestedPreviousRunId);
   const previous = selectedPreviousRunId
-    ? await readPreviousIfPresent(runsDir, selectedPreviousRunId)
+    ? yield* readPreviousIfPresent(runsDir, selectedPreviousRunId)
     : null;
   const currentAxisCodes = axes.map((axis) => axis.code);
   const axisSetChanged =
@@ -173,7 +177,7 @@ export async function assembleScorecard(
       );
       scenarioJudges.set(
         axis.code,
-        await readJudgeIfPresent(judgePath, {
+        yield* readJudgeIfPresent(judgePath, {
           runId,
           scenario: scenario.id,
           axis: axis.code,
@@ -220,7 +224,7 @@ export async function assembleScorecard(
     };
   });
 
-  const movements = collectMovements(
+  const movements = yield* collectMovements(
     scenarioRows,
     axes,
     judges,
@@ -233,14 +237,14 @@ export async function assembleScorecard(
   const scoreMeans = Object.fromEntries(
     axes.map((axis) => [
       axis.code,
-      mean(scenarioRows.map((row) => row.scores[axis.code])),
+      mean(scenarioRows.map((row) => row.scores[axis.code] ?? null)),
     ]),
   );
   const deltaMeans = Object.fromEntries(
     axes.map((axis) => [
       axis.code,
       comparable
-        ? mean(scenarioRows.map((row) => row.deltas[axis.code]))
+        ? mean(scenarioRows.map((row) => row.deltas[axis.code] ?? null))
         : null,
     ]),
   );
@@ -317,18 +321,19 @@ export async function assembleScorecard(
   });
   const markdownPath = join(runDir, "scorecard.md");
   const jsonPath = join(runDir, "scorecard.json");
-  await writeAtomic(markdownPath, markdown);
-  await writeAtomic(jsonPath, `${JSON.stringify(json, null, 2)}\n`);
+  yield* writeAtomic(markdownPath, markdown);
+  yield* writeAtomic(jsonPath, `${JSON.stringify(json, null, 2)}\n`);
 
-  return { markdown, json, markdownPath, jsonPath };
-}
+  const result: ScorecardResult = { markdown, json, markdownPath, jsonPath };
+  return result;
+});
 
-async function readScenarios(
+const readScenarios = Effect.fn("readScenarios")(function* (
   runDir: string,
   progress: ProgressSummary,
-): Promise<ScenarioDefinition[]> {
+) {
   const scenarioIds = new Set(progress.scenarioRecords.keys());
-  const entries = await readdir(runDir, { withFileTypes: true });
+  const entries = yield* readEntries(runDir);
   for (const entry of entries) {
     if (entry.isDirectory() && !RUN_SUPPORT_DIRECTORIES.has(entry.name)) {
       scenarioIds.add(entry.name);
@@ -337,22 +342,22 @@ async function readScenarios(
 
   return [...scenarioIds]
     .sort(compareScenarioIds)
-    .map((id) => ({ id, label: id }));
-}
+    .map((id): ScenarioDefinition => ({ id, label: id }));
+});
 
 function compareScenarioIds(left: string, right: string): number {
   return left.localeCompare(right, "en", { numeric: true });
 }
 
-async function readAxes(axesDir: string): Promise<AxisDefinition[]> {
-  const entries = await readdir(axesDir, { withFileTypes: true });
+const readAxes = Effect.fn("readAxes")(function* (axesDir: string) {
+  const entries = yield* readEntries(axesDir);
   const axes: AxisDefinition[] = [];
 
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith(".md")) {
       continue;
     }
-    const markdown = await readFile(join(axesDir, entry.name), "utf8");
+    const markdown = yield* readText(join(axesDir, entry.name));
     const code = markdown.match(/^- code:\s*([A-Za-z0-9_-]+)\s*$/m)?.[1];
     const orderText = markdown.match(/^- scorecard-order:\s*(\d+)\s*$/m)?.[1];
     if (code === undefined || orderText === undefined) {
@@ -367,30 +372,30 @@ async function readAxes(axesDir: string): Promise<AxisDefinition[]> {
 
   axes.sort((left, right) => left.order - right.order || left.code.localeCompare(right.code));
   if (axes.length === 0) {
-    throw new Error(`No scorecard axes found in ${axesDir}`);
+    return yield* new InvalidInput({ message: `No scorecard axes found in ${axesDir}` });
   }
   const codes = new Set<string>();
   const orders = new Set<number>();
   for (const axis of axes) {
     if (codes.has(axis.code)) {
-      throw new Error(`Duplicate scorecard axis code ${axis.code}`);
+      return yield* new InvalidInput({ message: `Duplicate scorecard axis code ${axis.code}` });
     }
     if (orders.has(axis.order)) {
-      throw new Error(`Duplicate scorecard order ${axis.order}`);
+      return yield* new InvalidInput({ message: `Duplicate scorecard order ${axis.order}` });
     }
     codes.add(axis.code);
     orders.add(axis.order);
   }
   return axes;
-}
+});
 
-async function readProgress(path: string, runId: string): Promise<ProgressSummary> {
-  const parsed = asRecord(JSON.parse(await readFile(path, "utf8")), path);
+const readProgress = Effect.fn("readProgress")(function* (path: string, runId: string) {
+  const parsed = yield* asRecord(yield* parseJsonRaw(yield* readText(path)), path);
   const progressRunId = stringValue(parsed.run_id);
   if (progressRunId !== runId) {
-    throw new Error(
-      `${path} has run_id ${progressRunId ?? "<missing>"}, expected ${runId}`,
-    );
+    return yield* new InvalidInput({
+      message: `${path} has run_id ${progressRunId ?? "<missing>"}, expected ${runId}`,
+    });
   }
   const scenarioObject = recordValue(parsed.scenarios) ?? {};
   const scenarioRecords = new Map<string, JsonRecord>();
@@ -406,8 +411,8 @@ async function readProgress(path: string, runId: string): Promise<ProgressSummar
     status: stringValue(parsed.status) ?? "unknown",
     sessions: readSessionCounts(parsed, scenarioRecords),
     scenarioRecords,
-  };
-}
+  } satisfies ProgressSummary;
+});
 
 function readSessionCounts(
   progress: JsonRecord,
@@ -494,8 +499,9 @@ function incrementOutcome(counts: SessionCounts, value: unknown): void {
   }
 }
 
-export async function readFingerprint(path: string): Promise<FingerprintSummary> {
-  const markdown = await readFile(path, "utf8");
+/** The run's fingerprint.md, summarized for the scorecard header. */
+export const readFingerprint = Effect.fn("readFingerprint")(function* (path: string) {
+  const markdown = yield* readText(path);
   const exactLine = markdown.match(/^SUT:\s*(.+)$/m)?.[1]?.trim();
   const repo = normalizedRepo(
     bulletValue(markdown, "repo") ?? bulletValue(markdown, "git") ?? "unknown",
@@ -520,10 +526,10 @@ export async function readFingerprint(path: string): Promise<FingerprintSummary>
     bulletValue(markdown, "surface") ?? bulletValue(markdown, "surface hash");
   const surface =
     surfaceBullet === undefined ? undefined : normalizedHash(surfaceBullet);
-  const toolCallCap = normalizedToolCallCap(
+  const toolCallCap = yield* normalizedToolCallCap(
     bulletValue(markdown, "tool-call cap"),
   );
-  return {
+  const summary: FingerprintSummary = {
     line:
       exactLine ??
       `${repo} · model ${model} · prompt ${prompt} · lints ${lints} · styles ${styles}` +
@@ -544,7 +550,8 @@ export async function readFingerprint(path: string): Promise<FingerprintSummary>
           toolCallCapSource: toolCallCap.source,
         }),
   };
-}
+  return summary;
+});
 
 function bulletValue(markdown: string, name: string): string | undefined {
   const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -577,18 +584,18 @@ function normalizedFingerprintModel(markdown: string): string {
 
 function normalizedToolCallCap(
   value: string | undefined,
-): { value: ToolCallCap; source: ToolCallCapSource } | undefined {
-  if (value === undefined) return undefined;
+): Effect.Effect<{ value: ToolCallCap; source: ToolCallCapSource } | undefined, InvalidInput> {
+  if (value === undefined) return Effect.succeed(undefined);
   const match = value.replaceAll("`", "").match(
     /^([123])\s+\((agent default|--tool-call-cap)\)$/,
   );
   if (!match) {
-    throw new Error(`Invalid tool-call cap fingerprint value: ${value}`);
+    return Effect.fail(new InvalidInput({ message: `Invalid tool-call cap fingerprint value: ${value}` }));
   }
-  return {
+  return Effect.succeed({
     value: Number(match[1]) as ToolCallCap,
     source: match[2] as ToolCallCapSource,
-  };
+  });
 }
 
 function normalizedHash(value: string): string {
@@ -599,34 +606,30 @@ function normalizedHash(value: string): string {
   );
 }
 
-async function readJudgeIfPresent(
+const readJudgeIfPresent = Effect.fn("readJudgeIfPresent")(function* (
   path: string,
   expected: { runId: string; scenario: string; axis: string },
-): Promise<JudgeEnvelope | null> {
-  let source: string;
-  try {
-    source = await readFile(path, "utf8");
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) {
-      return null;
-    }
-    throw error;
+) {
+  const source = yield* readTextIfPresent(path);
+  if (source === null) {
+    return null;
   }
 
-  const parsed = asRecord(JSON.parse(source), path);
+  const parsed = yield* asRecord(yield* parseJsonRaw(source), path);
+  const invalid = (message: string) => new InvalidInput({ message });
   const axis = stringValue(parsed.axis);
   const scenario = stringValue(parsed.scenario);
   const runId = stringValue(parsed.run_id);
   if (axis?.toUpperCase() !== expected.axis) {
-    throw new Error(`${path} has axis ${axis ?? "<missing>"}, expected ${expected.axis}`);
+    return yield* invalid(`${path} has axis ${axis ?? "<missing>"}, expected ${expected.axis}`);
   }
   if (scenario !== expected.scenario) {
-    throw new Error(
+    return yield* invalid(
       `${path} has scenario ${scenario ?? "<missing>"}, expected ${expected.scenario}`,
     );
   }
   if (runId !== expected.runId) {
-    throw new Error(
+    return yield* invalid(
       `${path} has run_id ${runId ?? "<missing>"}, expected ${expected.runId}`,
     );
   }
@@ -638,60 +641,54 @@ async function readJudgeIfPresent(
       rawScore < 1 ||
       rawScore > 10)
   ) {
-    throw new Error(`${path} score must be null or a finite number from 1 to 10`);
+    return yield* invalid(`${path} score must be null or a finite number from 1 to 10`);
   }
-  const rawFlags = parsed.flags;
-  const flags =
-    rawFlags === undefined
-      ? []
-      : arrayValue(rawFlags)?.map((flag) => {
-          if (typeof flag !== "string") {
-            throw new Error(`${path} flags must contain only strings`);
-          }
-          return flag;
-        }) ?? (() => {
-          throw new Error(`${path} flags must be an array`);
-        })();
+  const rawFlags = parsed.flags === undefined ? [] : arrayValue(parsed.flags);
+  if (rawFlags === null) {
+    return yield* invalid(`${path} flags must be an array`);
+  }
+  const flags: string[] = [];
+  for (const flag of rawFlags) {
+    if (typeof flag !== "string") {
+      return yield* invalid(`${path} flags must contain only strings`);
+    }
+    flags.push(flag);
+  }
 
-  return { score: rawScore, verdict: parsed.verdict, flags };
-}
+  const envelope: JudgeEnvelope = { score: rawScore, verdict: parsed.verdict, flags };
+  return envelope;
+});
 
-async function findPreviousRunId(
+const findPreviousRunId = Effect.fn("findPreviousRunId")(function* (
   runsDir: string,
   runId: string,
-): Promise<string | undefined> {
-  const entries = await readdir(runsDir, { withFileTypes: true });
+) {
+  const entries = yield* readEntries(runsDir);
   const candidates = entries
     .filter((entry) => entry.isDirectory() && entry.name.localeCompare(runId) < 0)
     .map((entry) => entry.name)
     .sort((left, right) => right.localeCompare(left));
   for (const candidate of candidates) {
-    if (await pathIsFile(join(runsDir, candidate, "scorecard.md"))) {
+    if (yield* pathIsFile(join(runsDir, candidate, "scorecard.md"))) {
       return candidate;
     }
   }
   return undefined;
-}
+});
 
-async function readPreviousIfPresent(
+const readPreviousIfPresent = Effect.fn("readPreviousIfPresent")(function* (
   runsDir: string,
   runId: string,
-): Promise<PreviousScorecard | null> {
+) {
   const path = join(runsDir, runId, "scorecard.md");
-  try {
-    return parsePreviousScorecard(await readFile(path, "utf8"), path);
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) {
-      return null;
-    }
-    throw error;
-  }
-}
+  const markdown = yield* readTextIfPresent(path);
+  return markdown === null ? null : yield* parsePreviousScorecard(markdown, path);
+});
 
-export function parsePreviousScorecard(
+export const parsePreviousScorecard = Effect.fn("parsePreviousScorecard")(function* (
   markdown: string,
   source = "scorecard.md",
-): PreviousScorecard {
+) {
   const lines = markdown.split(/\r?\n/);
   const headerIndex = lines.findIndex((line) => {
     const cells = splitTableRow(line);
@@ -701,7 +698,7 @@ export function parsePreviousScorecard(
     );
   });
   if (headerIndex < 0) {
-    throw new Error(`${source} has no scorecard table`);
+    return yield* new InvalidInput({ message: `${source} has no scorecard table` });
   }
   const headers = splitTableRow(lines[headerIndex]!);
   const axes = headers.filter(
@@ -711,7 +708,7 @@ export function parsePreviousScorecard(
       !header.startsWith("Δ"),
   );
   if (axes.length === 0) {
-    throw new Error(`${source} has no axis columns`);
+    return yield* new InvalidInput({ message: `${source} has no axis columns` });
   }
   const scores = new Map<string, Map<string, number | null>>();
 
@@ -733,8 +730,9 @@ export function parsePreviousScorecard(
     scores.set(scenarioId, rowScores);
   }
 
-  return { axes, scores };
-}
+  const previous: PreviousScorecard = { axes, scores };
+  return previous;
+});
 
 function collectScenarioFlags(
   scenarioId: string,
@@ -802,20 +800,20 @@ function addOutcomeFlags(
   }
 }
 
-function collectMovements(
+const collectMovements = Effect.fn("collectMovements")(function* (
   scenarios: ScenarioAssembly[],
   axes: AxisDefinition[],
   judges: Map<string, Map<string, JudgeEnvelope | null>>,
   previous: PreviousScorecard | null,
   comparable: boolean,
-): Movement[] {
+) {
   if (!comparable || previous === null) {
-    return [];
+    return [] as Movement[];
   }
   const movements: Movement[] = [];
   for (const scenario of scenarios) {
     for (const axis of axes) {
-      const current = scenario.scores[axis.code];
+      const current = scenario.scores[axis.code] ?? null;
       const old = previous.scores.get(scenario.id)?.get(axis.code) ?? null;
       if (current === null || old === null || Math.abs(current - old) < 1 - 1e-9) {
         continue;
@@ -824,9 +822,9 @@ function collectMovements(
         judges.get(scenario.id)?.get(axis.code)?.verdict,
       );
       if (evidence === null) {
-        throw new Error(
-          `Movement ${scenario.label}/${axis.code} requires evidence in judge-${axis.code.toLowerCase()}.json`,
-        );
+        return yield* new InvalidInput({
+          message: `Movement ${scenario.label}/${axis.code} requires evidence in judge-${axis.code.toLowerCase()}.json`,
+        });
       }
       movements.push({
         scenario: scenario.label,
@@ -839,7 +837,7 @@ function collectMovements(
     }
   }
   return movements;
-}
+});
 
 function strongestEvidence(verdict: unknown): string | null {
   const preferredKeys = [
@@ -917,8 +915,8 @@ function findLockstepPairs(
       const right = axes[rightIndex]!;
       const matchingScenarios = scenarios
         .filter((scenario) => {
-          const leftDelta = scenario.deltas[left];
-          const rightDelta = scenario.deltas[right];
+          const leftDelta = scenario.deltas[left] ?? null;
+          const rightDelta = scenario.deltas[right] ?? null;
           return (
             leftDelta !== null &&
             rightDelta !== null &&
@@ -999,9 +997,9 @@ function renderMarkdown(input: {
   for (const scenario of scenarioRows) {
     const cells = [scenario.label];
     for (const axis of axes) {
-      cells.push(formatScore(scenario.scores[axis.code]));
+      cells.push(formatScore(scenario.scores[axis.code] ?? null));
       if (comparable) {
-        cells.push(formatDelta(scenario.deltas[axis.code]));
+        cells.push(formatDelta(scenario.deltas[axis.code] ?? null));
       }
     }
     cells.push(scenario.flags.join(", "));
@@ -1010,9 +1008,9 @@ function renderMarkdown(input: {
 
   const meanCells = ["**mean**"];
   for (const axis of axes) {
-    meanCells.push(formatMean(scoreMeans[axis.code]));
+    meanCells.push(formatMean(scoreMeans[axis.code] ?? null));
     if (comparable) {
-      meanCells.push(formatMeanDelta(deltaMeans[axis.code]));
+      meanCells.push(formatMeanDelta(deltaMeans[axis.code] ?? null));
     }
   }
   meanCells.push(meanFlags.join(", "));
@@ -1071,12 +1069,12 @@ function renderPreviousHeader(
   return previousRunId;
 }
 
-function requireRunId(runId: string): string {
+function requireRunId(runId: string): Effect.Effect<string, InvalidInput> {
   const trimmed = runId.trim();
   if (trimmed === "" || trimmed.includes("/") || trimmed === "." || trimmed === "..") {
-    throw new Error(`Invalid run id: ${JSON.stringify(runId)}`);
+    return Effect.fail(new InvalidInput({ message: `Invalid run id: ${JSON.stringify(runId)}` }));
   }
-  return trimmed;
+  return Effect.succeed(trimmed);
 }
 
 function sameAxisSet(current: string[], previous: string[]): boolean {
@@ -1194,12 +1192,12 @@ function round(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-function asRecord(value: unknown, source: string): JsonRecord {
+function asRecord(value: unknown, source: string): Effect.Effect<JsonRecord, InvalidInput> {
   const record = recordValue(value);
   if (record === null) {
-    throw new Error(`${source} must contain a JSON object`);
+    return Effect.fail(new InvalidInput({ message: `${source} must contain a JSON object` }));
   }
-  return record;
+  return Effect.succeed(record);
 }
 
 function recordValue(value: unknown): JsonRecord | null {
@@ -1216,28 +1214,24 @@ function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function isErrno(error: unknown, code: string): boolean {
-  return (
-    error !== null &&
-    typeof error === "object" &&
-    "code" in error &&
-    (error as { code?: unknown }).code === code
+/** A file's text, or null when there is no file. Any other read failure fails. */
+const readTextIfPresent = (path: string) =>
+  readText(path).pipe(
+    Effect.catchTag("IoFailed", (error) => isNotFound(error) ? Effect.succeed(null) : Effect.fail(error)),
   );
-}
 
-async function pathIsFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) {
-      return false;
-    }
-    throw error;
-  }
-}
+const readEntries = (dir: string) =>
+  Effect.tryPromise({ try: () => readdir(dir, { withFileTypes: true }), catch: (cause) => new IoFailed({ path: dir, cause }) });
 
-async function writeAtomic(path: string, contents: string): Promise<void> {
+const pathIsFile = (path: string) =>
+  Effect.tryPromise({ try: () => stat(path), catch: (cause) => new IoFailed({ path, cause }) }).pipe(
+    Effect.map((info) => info.isFile()),
+    Effect.catchTag("IoFailed", (error) => isNotFound(error) ? Effect.succeed(false) : Effect.fail(error)),
+  );
+
+/** Write through a temp file next to the target, then rename it over the target. */
+const writeAtomic = Effect.fn("writeAtomic")(function* (path: string, contents: string) {
   const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(temporaryPath, contents, "utf8");
-  await rename(temporaryPath, path);
-}
+  yield* Effect.tryPromise({ try: () => writeFile(temporaryPath, contents, "utf8"), catch: (cause) => new IoFailed({ path: temporaryPath, cause }) });
+  yield* Effect.tryPromise({ try: () => rename(temporaryPath, path), catch: (cause) => new IoFailed({ path, cause }) });
+});

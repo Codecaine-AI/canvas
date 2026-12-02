@@ -1,4 +1,6 @@
 import { Collector, type HTTPRequest } from "@boundaryml/baml";
+import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { Cause, Console, Data, Effect } from "effect";
 import { b } from "../baml_client/index.js";
 import type { SystemReconstruction } from "../src/contract.ts";
 import {
@@ -11,6 +13,16 @@ import {
   resolveJudgeClient,
   runtimeClientRegistry,
 } from "../src/judge/run_judges.ts";
+import { InvalidInput, messageOf } from "../src/lib/files.ts";
+
+/** A BAML request build or a live judge call rejected. */
+class BamlFailed extends Data.TaggedError("BamlFailed")<{ readonly cause: unknown }> {
+  override get message(): string {
+    return messageOf(this.cause);
+  }
+}
+
+const baml = <A>(call: Promise<A>) => Effect.tryPromise({ try: () => call, catch: (cause) => new BamlFailed({ cause }) });
 
 const DEFAULT_RUN_ID = "2026-07-23-system-smoke";
 const DEFAULT_SCENARIO = "incident-response";
@@ -79,7 +91,7 @@ interface SmokeArgs {
   live: boolean;
 }
 
-function parseArgs(argv: string[]): SmokeArgs {
+const parseArgs = Effect.fn("parseArgs")(function* (argv: string[]) {
   let runId = DEFAULT_RUN_ID;
   let scenario = DEFAULT_SCENARIO;
   let live = false;
@@ -87,17 +99,18 @@ function parseArgs(argv: string[]): SmokeArgs {
     const flag = argv[index];
     const value = () => {
       const next = argv[index + 1];
-      if (!next || next.startsWith("--")) throw new Error(`${flag} requires a value`);
+      if (!next || next.startsWith("--")) return Effect.fail(new InvalidInput({ message: `${flag} requires a value` }));
       index += 1;
-      return next;
+      return Effect.succeed(next);
     };
-    if (flag === "--run-id") runId = value();
-    else if (flag === "--scenario") scenario = value();
+    if (flag === "--run-id") runId = yield* value();
+    else if (flag === "--scenario") scenario = yield* value();
     else if (flag === "--live") live = true;
-    else throw new Error(`Unknown argument: ${flag}`);
+    else return yield* new InvalidInput({ message: `Unknown argument: ${flag}` });
   }
-  return { runId, scenario, live };
-}
+  const args: SmokeArgs = { runId, scenario, live };
+  return args;
+});
 
 function redactImageData(value: unknown): unknown {
   if (typeof value === "string" && value.startsWith("data:image/")) {
@@ -113,14 +126,13 @@ function redactImageData(value: unknown): unknown {
   return value;
 }
 
-function requestPreview(name: string, request: HTTPRequest): void {
-  process.stdout.write(`\n===== ${name} =====\n`);
-  process.stdout.write(`${JSON.stringify({
+function requestPreview(name: string, request: HTTPRequest) {
+  return Console.log(`\n===== ${name} =====\n${JSON.stringify({
     method: request.method,
     url: request.url,
     headers: request.headers,
     body: redactImageData(request.body.json()),
-  }, null, 2)}\n`);
+  }, null, 2)}`);
 }
 
 const EMPTY_SYSTEM_RECONSTRUCTION: SystemReconstruction = {
@@ -132,9 +144,8 @@ const EMPTY_SYSTEM_RECONSTRUCTION: SystemReconstruction = {
   uncertain: [],
 };
 
-async function images(input: PreparedJudgeInput) {
-  return input.skip_reason ? [] : loadBamlImages(input.images);
-}
+const images = (input: PreparedJudgeInput) =>
+  input.skip_reason ? Effect.succeed([]) : loadBamlImages(input.images);
 
 function inputSummary(input: PreparedJudgeInput) {
   let payload: unknown = input.payload;
@@ -150,13 +161,13 @@ function inputSummary(input: PreparedJudgeInput) {
   };
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
-  const inputs = await gatherScenarioJudgeInputs({
+const main = Effect.gen(function* () {
+  const args = yield* parseArgs(process.argv.slice(2));
+  const inputs = yield* gatherScenarioJudgeInputs({
     runId: args.runId,
     scenario: args.scenario,
   });
-  const client = resolveJudgeClient();
+  const client = yield* resolveJudgeClient();
   const clientRegistry = runtimeClientRegistry(client);
   const requestOptions = {
     clientRegistry,
@@ -166,8 +177,8 @@ async function main(): Promise<void> {
     },
   };
 
-  process.stdout.write("===== SYSTEM INPUT MANIFEST =====\n");
-  process.stdout.write(`${JSON.stringify({
+  yield* Console.log("===== SYSTEM INPUT MANIFEST =====");
+  yield* Console.log(`${JSON.stringify({
     run_id: inputs.run_id,
     scenario: inputs.scenario,
     final_stage: inputs.final_stage,
@@ -186,23 +197,23 @@ async function main(): Promise<void> {
       skipped_edits: inputs.skipped_scope_discipline_edits,
     },
     prompt_hygiene: inputSummary(inputs.prompt_hygiene),
-  }, null, 2)}\n`);
+  }, null, 2)}`);
 
-  process.stdout.write("\n===== SYSTEM VERDICT SCHEMAS =====\n");
-  process.stdout.write(`${JSON.stringify(VERDICT_SCHEMAS, null, 2)}\n`);
+  yield* Console.log("\n===== SYSTEM VERDICT SCHEMAS =====");
+  yield* Console.log(JSON.stringify(VERDICT_SCHEMAS, null, 2));
 
-  requestPreview(
+  yield* requestPreview(
     "SF ReconstructSystem prompt + schema",
-    await b.request.ReconstructSystem(
+    yield* baml(b.request.ReconstructSystem(
       inputs.sf_blind.payload,
-      await images(inputs.sf_blind),
+      yield* images(inputs.sf_blind),
       requestOptions,
-    ),
+    )),
   );
 
-  requestPreview(
+  yield* requestPreview(
     "SF ScoreSystemFidelity prompt + schema",
-    await b.request.ScoreSystemFidelity(
+    yield* baml(b.request.ScoreSystemFidelity(
       inputs.rubrics.sf,
       inputs.shared_rules,
       buildSystemFidelityScorerPayload(
@@ -211,74 +222,74 @@ async function main(): Promise<void> {
       ),
       [],
       requestOptions,
-    ),
+    )),
   );
 
-  requestPreview(
+  yield* requestPreview(
     "RC JudgeRequirementCoverage prompt + schema",
-    await b.request.JudgeRequirementCoverage(
+    yield* baml(b.request.JudgeRequirementCoverage(
       inputs.rubrics.rc,
       inputs.shared_rules,
       inputs.requirement_coverage.payload,
-      await images(inputs.requirement_coverage),
+      yield* images(inputs.requirement_coverage),
       requestOptions,
-    ),
+    )),
   );
 
-  const readabilityImages = await images(inputs.readability);
-  requestPreview(
+  const readabilityImages = yield* images(inputs.readability);
+  yield* requestPreview(
     "RD JudgeReadability prompt + schema",
-    await b.request.JudgeReadability(
+    yield* baml(b.request.JudgeReadability(
       inputs.rubrics.rd,
       inputs.shared_rules,
       inputs.readability.payload,
       readabilityImages,
       requestOptions,
-    ),
+    )),
   );
 
-  const craftImages = await images(inputs.craft);
-  requestPreview(
+  const craftImages = yield* images(inputs.craft);
+  yield* requestPreview(
     "CF JudgeCraft prompt + schema",
-    await b.request.JudgeCraft(
+    yield* baml(b.request.JudgeCraft(
       inputs.rubrics.cf,
       inputs.shared_rules,
       inputs.craft.payload,
       craftImages,
       requestOptions,
-    ),
+    )),
   );
 
   for (const edit of inputs.scope_discipline_edits) {
-    requestPreview(
+    yield* requestPreview(
       `SD JudgeScopeDiscipline ${edit.stage} prompt + schema`,
-      await b.request.JudgeScopeDiscipline(
+      yield* baml(b.request.JudgeScopeDiscipline(
         inputs.rubrics.sd,
         inputs.shared_rules,
         edit.payload,
-        await images(edit),
+        yield* images(edit),
         requestOptions,
-      ),
+      )),
     );
   }
 
-  requestPreview(
+  yield* requestPreview(
     "PH JudgePromptHygiene prompt + schema",
-    await b.request.JudgePromptHygiene(
+    yield* baml(b.request.JudgePromptHygiene(
       inputs.rubrics.ph,
       inputs.shared_rules,
       inputs.prompt_hygiene.payload,
       [],
       requestOptions,
-    ),
+    )),
   );
 
   if (args.live) {
     if (inputs.readability.skip_reason) {
-      throw new Error(`Cannot run live RD smoke: ${inputs.readability.skip_reason}`);
+      return yield* new InvalidInput({ message: `Cannot run live RD smoke: ${inputs.readability.skip_reason}` });
     }
     const rdCollector = new Collector(`smoke-${inputs.run_id}-${inputs.scenario}-rd`);
-    const rdVerdict = await b.JudgeReadability(
+    const rdVerdict = yield* baml(b.JudgeReadability(
       inputs.rubrics.rd,
       inputs.shared_rules,
       inputs.readability.payload,
@@ -288,18 +299,18 @@ async function main(): Promise<void> {
         collector: rdCollector,
         tags: { pipeline: "eval-suite-smoke", axis: "rd", scenario: inputs.scenario },
       },
-    );
-    process.stdout.write("\n===== LIVE RD VERDICT =====\n");
-    process.stdout.write(`${JSON.stringify({
+    ));
+    yield* Console.log("\n===== LIVE RD VERDICT =====");
+    yield* Console.log(`${JSON.stringify({
       verdict: rdVerdict,
       usage: {
         input_tokens: rdCollector.usage.inputTokens ?? 0,
         output_tokens: rdCollector.usage.outputTokens ?? 0,
       },
-    }, null, 2)}\n`);
+    }, null, 2)}`);
 
     const cfCollector = new Collector(`smoke-${inputs.run_id}-${inputs.scenario}-cf`);
-    const cfVerdict = await b.JudgeCraft(
+    const cfVerdict = yield* baml(b.JudgeCraft(
       inputs.rubrics.cf,
       inputs.shared_rules,
       inputs.craft.payload,
@@ -309,19 +320,24 @@ async function main(): Promise<void> {
         collector: cfCollector,
         tags: { pipeline: "eval-suite-smoke", axis: "cf", scenario: inputs.scenario },
       },
-    );
-    process.stdout.write("\n===== LIVE CF VERDICT =====\n");
-    process.stdout.write(`${JSON.stringify({
+    ));
+    yield* Console.log("\n===== LIVE CF VERDICT =====");
+    yield* Console.log(`${JSON.stringify({
       verdict: cfVerdict,
       usage: {
         input_tokens: cfCollector.usage.inputTokens ?? 0,
         output_tokens: cfCollector.usage.outputTokens ?? 0,
       },
-    }, null, 2)}\n`);
+    }, null, 2)}`);
   }
-}
-
-main().catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
-  process.exitCode = 1;
 });
+
+main.pipe(
+  Effect.tapCause((cause) => {
+    if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+    const error = Cause.squash(cause);
+    return Console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+  }),
+  Effect.provide(BunServices.layer),
+  BunRuntime.runMain({ disableErrorReporting: true }),
+);

@@ -8,12 +8,13 @@
  * comes from the user settings file passed with `--settings` (its
  * `apiKeyHelper`), the only setting bare mode reads from it that matters here.
  */
-import { spawn } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { Console, Data, Effect, FileSystem, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { Semaphore } from "../semaphore.ts";
+import { InvalidInput, makeDir, parseJsonRaw, readText, removeTree, writeText } from "../lib/files.ts";
 import {
   CANVAS_REPO_ROOT,
   DEFAULT_CLIMB_ROOT,
@@ -70,13 +71,16 @@ export function drawerPrompt(brief: string, briefText: string): string {
   ].join("\n");
 }
 
-function drawerEnv(dir: string): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  for (const name of PARENT_SESSION_VARIABLES) delete env[name];
+/** The drawer's environment on top of this process's: the parent session variables removed. */
+function drawerEnv(dir: string): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = Object.fromEntries(PARENT_SESSION_VARIABLES.map((name) => [name, undefined]));
   // The drawer's canvas calls go to a log in its own folder, not the shared action log.
   env.CODECAINE_ACTION_LOG = resolve(dir, "action-log.sqlite");
   return env;
 }
+
+/** The signal a process died of, from the spawner's failure text, else null. */
+const signalOf = (error: unknown): string | null => /signal: '([A-Z0-9]+)'/.exec(String(error))?.[1] ?? null;
 
 export function drawerArgs(dir: string, prompt: string, settingsPath: string): string[] {
   const mcpConfig = {
@@ -105,57 +109,63 @@ export function drawerArgs(dir: string, prompt: string, settingsPath: string): s
   ];
 }
 
-async function drawOne(options: {
+/** Draw one brief in its own folder, unless a finished board is already there. */
+const drawOne = Effect.fn("drawOne")(function* (options: {
   brief: string;
   round: number;
   climbRoot: string;
   settingsPath: string;
   timeoutMs: number;
-}): Promise<DrawRecord> {
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const { brief, round } = options;
   const dir = resolve(roundDir(options.climbRoot, round), brief);
   // A rerun of a round redraws only the briefs that have no finished board.
   const recordPath = resolve(dir, "draw.json");
   if (existsSync(recordPath)) {
-    const previous = JSON.parse(readFileSync(recordPath, "utf8")) as DrawRecord;
+    const previous = (yield* parseJsonRaw(yield* readText(recordPath))) as DrawRecord;
     if (previous.exitCode === 0 && previous.board) {
-      process.stdout.write(`${brief}: already drawn in round ${round}, skipped\n`);
+      yield* Console.log(`${brief}: already drawn in round ${round}, skipped`);
       return previous;
     }
   }
-  rmSync(dir, { recursive: true, force: true });
+  yield* removeTree(dir);
   const canvasesDir = resolve(dir, "canvases");
-  mkdirSync(canvasesDir, { recursive: true });
+  yield* makeDir(canvasesDir);
 
-  const prompt = drawerPrompt(brief, readFileSync(briefPath(brief), "utf8"));
+  const prompt = drawerPrompt(brief, yield* readText(yield* briefPath(brief)));
   const startedAt = new Date();
-  const transcript = createWriteStream(resolve(dir, "transcript.jsonl"));
-  const stderr = createWriteStream(resolve(dir, "stderr.log"));
-  const child = spawn("claude", drawerArgs(dir, prompt, options.settingsPath), {
-    cwd: dir,
-    env: drawerEnv(dir),
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stdout.pipe(transcript);
-  child.stderr.pipe(stderr);
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    child.kill("SIGTERM");
-  }, options.timeoutMs);
-  const [exitCode, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((done, fail) => {
-    child.on("error", fail);
-    child.on("close", (code, sig) => done([code, sig]));
-  });
-  clearTimeout(timer);
-  await Promise.all([transcript, stderr].map((stream) => new Promise((done) => stream.end(done))));
+  const [exitCode, signal] = yield* Effect.scoped(Effect.gen(function* () {
+    const child = yield* spawner.spawn(ChildProcess.make("claude", drawerArgs(dir, prompt, options.settingsPath), {
+      cwd: dir,
+      env: drawerEnv(dir),
+      extendEnv: true,
+      stdin: "ignore",
+    }));
+    yield* Effect.forkScoped(Effect.sleep(options.timeoutMs).pipe(
+      Effect.andThen(Effect.sync(() => { timedOut = true; })),
+      Effect.andThen(child.kill({ killSignal: "SIGTERM" })),
+      Effect.ignore,
+    ));
+    const [, , code] = yield* Effect.all([
+      Stream.run(child.stdout, fs.sink(resolve(dir, "transcript.jsonl"))),
+      Stream.run(child.stderr, fs.sink(resolve(dir, "stderr.log"))),
+      child.exitCode.pipe(Effect.result),
+    ], { concurrency: "unbounded" });
+    // A drawer killed by a signal has no exit code: the record keeps the signal instead.
+    return code._tag === "Success"
+      ? [Number(code.success), null] as const
+      : [null, signalOf(code.failure)] as const;
+  }));
 
   // The board moves up beside its transcript; the empty canvases folder goes.
   const created = resolve(canvasesDir, `${brief}.canvas.json`);
   const board = `${brief}.canvas.json`;
   const hasBoard = existsSync(created);
   if (hasBoard) renameSync(created, resolve(dir, board));
-  try { rmdirSync(canvasesDir); } catch { /* keep a folder the drawer put other files in */ }
+  yield* Effect.sync(() => rmdirSync(canvasesDir)).pipe(Effect.ignore); // keep a folder the drawer put other files in
 
   const record: DrawRecord = {
     brief,
@@ -169,41 +179,52 @@ async function drawOne(options: {
     startedAt: startedAt.toISOString(),
     board: hasBoard ? board : null,
   };
-  writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  yield* writeText(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   const seconds = Math.round(record.durationMs / 1000);
-  process.stdout.write(`${brief}: exit ${exitCode ?? signal}${timedOut ? " (timed out)" : ""} · ${seconds} s · board ${hasBoard ? "saved" : "missing"}\n`);
+  yield* Console.log(`${brief}: exit ${exitCode ?? signal}${timedOut ? " (timed out)" : ""} · ${seconds} s · board ${hasBoard ? "saved" : "missing"}`);
   return record;
+});
+
+/** The drawers that did not finish a board. The climb CLI exits 1 after it prints them. */
+export class DrawersFailed extends Data.TaggedError("DrawersFailed")<{ readonly failed: readonly string[]; readonly total: number }> {
+  override get message(): string {
+    return `${this.failed.length} of ${this.total} drawers failed: ${this.failed.join(", ")}`;
+  }
 }
 
-export async function runDraw(argv: string[]): Promise<void> {
-  const flags = parseFlags(argv, ["--round", "--set", "--briefs", "--climb-root", "--settings", "--timeout-min"]);
-  const round = roundNumber(flags.get("--round"));
-  const sets = readSets();
+export const runDraw = Effect.fn("runDraw")(function* (argv: string[]) {
+  const flags = yield* parseFlags(argv, ["--round", "--set", "--briefs", "--climb-root", "--settings", "--timeout-min"]);
+  const round = yield* roundNumber(flags.get("--round"));
+  const sets = yield* readSets();
   const setName = flags.get("--set") ?? (flags.has("--briefs") ? undefined : "climb");
   let briefs: string[];
   if (setName === "climb" || setName === "heldOut") briefs = sets[setName];
   else if (setName === "all") briefs = [...sets.climb, ...sets.heldOut];
   else if (setName === undefined) briefs = [];
-  else throw new Error(`--set must be climb, heldOut or all, not ${setName}`);
-  if (flags.has("--briefs")) {
-    const picked = flags.get("--briefs")!.split(",").map((id) => id.trim()).filter(Boolean);
+  else return yield* new InvalidInput({ message: `--set must be climb, heldOut or all, not ${setName}` });
+  const briefsFlag = flags.get("--briefs");
+  if (briefsFlag !== undefined) {
+    const picked = briefsFlag.split(",").map((id) => id.trim()).filter(Boolean);
     briefs = setName === undefined ? picked : briefs.filter((id) => picked.includes(id));
   }
-  if (briefs.length === 0) throw new Error("No briefs to draw");
-  for (const brief of briefs) briefPath(brief);
+  if (briefs.length === 0) return yield* new InvalidInput({ message: "No briefs to draw" });
+  for (const brief of briefs) yield* briefPath(brief);
 
   const timeoutMinutes = Number(flags.get("--timeout-min") ?? DEFAULT_TIMEOUT_MINUTES);
-  if (!(timeoutMinutes > 0)) throw new Error("--timeout-min must be a positive number");
+  if (!(timeoutMinutes > 0)) return yield* new InvalidInput({ message: "--timeout-min must be a positive number" });
   const settingsPath = flags.get("--settings") ?? resolve(homedir(), ".claude", "settings.json");
-  if (!existsSync(settingsPath)) throw new Error(`No Claude Code settings file at ${settingsPath} (pass --settings)`);
+  if (!existsSync(settingsPath)) {
+    return yield* new InvalidInput({ message: `No Claude Code settings file at ${settingsPath} (pass --settings)` });
+  }
   const climbRoot = resolve(flags.get("--climb-root") ?? DEFAULT_CLIMB_ROOT);
 
-  const gate = new Semaphore(MAX_PARALLEL);
-  const records = await Promise.all(briefs.map((brief) => gate.run(() =>
-    drawOne({ brief, round, climbRoot, settingsPath, timeoutMs: timeoutMinutes * 60_000 }))));
+  const records = yield* Effect.forEach(
+    briefs,
+    (brief) => drawOne({ brief, round, climbRoot, settingsPath, timeoutMs: timeoutMinutes * 60_000 }),
+    { concurrency: MAX_PARALLEL },
+  );
   const failed = records.filter((record) => record.exitCode !== 0 || !record.board);
   if (failed.length > 0) {
-    process.stderr.write(`${failed.length} of ${records.length} drawers failed: ${failed.map((record) => record.brief).join(", ")}\n`);
-    process.exitCode = 1;
+    return yield* new DrawersFailed({ failed: failed.map((record) => record.brief), total: records.length });
   }
-}
+});
