@@ -1,0 +1,15 @@
+{
+  "lane": "effect",
+  "exclude": [
+    "packages/canvas-mcp",
+    "packages/eval-suite",
+    "tools",
+    "packages/studio/src"
+  ],
+  "reason": {
+    "packages/canvas-mcp": "Batch 1.2 ports the canvas root unit, the MCP server included, on its own branch.",
+    "packages/eval-suite": "Part of the canvas root unit, which batch 1.2 owns.",
+    "tools": "Part of the canvas root unit, which batch 1.2 owns. tools/docs-framework is a vendored submodule.",
+    "packages/studio/src": "The Studio React app. It stays on React through the server facades until its UI batch (4.2)."
+  }
+}

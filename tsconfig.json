@@ -1,4 +1,8 @@
 {
+  // The shared compiler options (packages/canvas and packages/text-measure
+  // extend them) and the gate project for `port-gate --root .`. The gate
+  // checks the Effect side of the batch 1.7 units: each package also has its
+  // own tsconfig, which its typecheck script and the per-package gate use.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -14,5 +18,14 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
+  "include": [
+    "packages/text-measure/src/**/*",
+    "packages/text-measure/scripts/**/*",
+    "packages/text-measure/test/**/*",
+    "packages/canvas/src/**/*",
+    "packages/studio/electron/**/*.ts",
+    "packages/studio/server/**/*.ts",
+    "packages/studio/vite.config.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }
