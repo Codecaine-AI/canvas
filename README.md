@@ -34,7 +34,7 @@ docs-framework/canvas embedding is circular, so a recursive init loops):
 ```bash
 git submodule update --init tools/docs-framework
 git -C tools/docs-framework submodule update --init packages/canvas
-bun install
+(cd .. && bun install)   # install from the Codecaine Core root
 bun test packages/canvas/src   # engine test suite
 bun run dev:studio             # standalone board editor, http://localhost:3999
 make studio                    # build and open the Mac Electron app
