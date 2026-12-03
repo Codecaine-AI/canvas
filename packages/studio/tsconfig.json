@@ -1,6 +1,6 @@
 {
   // The Node side: the Electron main, the dev server API and the Vite config.
-  // The gate checks this project. tsconfig.app.json holds the React app.
+  // The gate checks this project. tsconfig.app.json holds the app.
   "compilerOptions": {
     "target": "ES2017",
     "lib": ["dom", "dom.iterable", "esnext"],
@@ -14,7 +14,6 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "jsx": "react-jsx",
     "types": ["vite/client", "node"],
     "paths": {
       "@/*": ["./src/*"]
