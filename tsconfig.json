@@ -23,7 +23,6 @@
     // The gate project's own needs. Each package tsconfig sets these too.
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "jsx": "react-jsx",
     "types": ["bun", "node"]
   },
   "include": [

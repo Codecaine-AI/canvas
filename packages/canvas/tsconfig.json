@@ -1,7 +1,6 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "jsx": "react-jsx",
     "noEmit": true,
     "exactOptionalPropertyTypes": true,
     // Nothing is emitted, and the toolkit's tool descriptors infer types from
