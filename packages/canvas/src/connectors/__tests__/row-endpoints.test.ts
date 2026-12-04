@@ -8,7 +8,7 @@ import { describe, expect, it } from "bun:test";
 import { entityCardBounds, layoutEntityCard } from "../../objects/entity/layout";
 import type { InteractiveCanvasConnection, InteractiveCanvasObject } from "../../state/schema";
 import { rowEndResolution } from "../row-endpoints";
-import { routeConnection } from "../routing";
+import { routeConnection, routeThroughBoxIds } from "../routing";
 
 function card(id: string, x: number, y: number, extra: Partial<InteractiveCanvasObject> = {}): InteractiveCanvasObject {
   const object: InteractiveCanvasObject = {
@@ -216,9 +216,9 @@ describe("row ends · one row, many wires", () => {
     expect(flatRoute.points!.map(({ x, y }) => [x, y])).toEqual([[160, 72], [600, 72]]);
   });
 
-  it("keeps a row end on its pin's y when a box in front of the card blocks its lane", () => {
+  it("moves a row end to a free spot in its row when a box in front of the card blocks its lane", () => {
     // A small box right in front of r2's lower pin (y=86) blocks it. The
-    // wire may leave from the row's other end, but stays on its own pin.
+    // wire may move to a spot its row leaves free, on either end of the row.
     const target: InteractiveCanvasObject = { id: "target", type: "process", text: "target", geometry: { x: 600, y: 300, width: 160, height: 80 } };
     const high: InteractiveCanvasObject = { id: "high", type: "process", text: "high", geometry: { x: 600, y: -240, width: 160, height: 80 } };
     const block: InteractiveCanvasObject = { id: "block", type: "process", text: "block", geometry: { x: 168, y: 84, width: 40, height: 80 } };
@@ -228,7 +228,12 @@ describe("row ends · one row, many wires", () => {
     ];
     const all = [runs, target, high, block];
     const down = routeConnection(runs, target, connections[0]!, all, undefined, connections);
-    expect(down.start.y).toBe(86);
+    const up = routeConnection(runs, high, connections[1]!, all, undefined, connections);
+    // Inside the row band (68..96), off the other wire's pin, and through no box.
+    expect(down.start.y).toBeGreaterThan(68);
+    expect(down.start.y).toBeLessThan(96);
+    expect(Math.abs(down.start.y - up.start.y)).toBeGreaterThanOrEqual(4);
+    expect(routeThroughBoxIds(runs, target, connections[0]!, all, undefined, connections)).toEqual([]);
   });
 
   it("keeps every stored bend of a row-to-row wire whichever end it is drawn from", () => {
@@ -244,6 +249,72 @@ describe("row ends · one row, many wires", () => {
     const backward = routeConnection(other, runs, reversedWire, [runs, other], undefined, [reversedWire]).points!.map(({ x, y }) => [x, y]);
     expect(forward).toEqual([[160, 82], [300, 82], [300, 92], [500, 92], [500, 100], [720, 100]]);
     expect(backward).toEqual([...forward].reverse());
+  });
+
+  it("takes no pin a wire already holds on the row's other end when a detour leaves from there", () => {
+    // A wall in front of r2's right end blocks it. "left" already leaves r2's
+    // left end at y=82, so the detour must leave from another spot.
+    const right: InteractiveCanvasObject = { id: "right", type: "process", text: "right", geometry: { x: 600, y: 300, width: 160, height: 80 } };
+    const left: InteractiveCanvasObject = { id: "left", type: "process", text: "left", geometry: { x: -600, y: 42, width: 160, height: 80 } };
+    const wall: InteractiveCanvasObject = { id: "wall", type: "process", text: "wall", geometry: { x: 168, y: 80, width: 40, height: 88 } };
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "escape", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "right", anchor: "left" } },
+      { id: "left", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "left", anchor: "right" } },
+    ];
+    const all = [runs, right, left, wall];
+    const escape = routeConnection(runs, right, connections[0]!, all, undefined, connections).start;
+    const held = routeConnection(runs, left, connections[1]!, all, undefined, connections).start;
+    expect(held).toEqual({ x: 0, y: 82 });
+    expect(escape.x === held.x && Math.abs(escape.y - held.y) < 4).toBe(false);
+  });
+
+  it("leaves from a free spot in its row, not through a box, when both ends of its row are blocked at its pin", () => {
+    const right: InteractiveCanvasObject = { id: "right", type: "process", text: "right", geometry: { x: 600, y: 300, width: 160, height: 80 } };
+    const narrowRight: InteractiveCanvasObject = { id: "narrow-right", type: "process", text: "nr", geometry: { x: 168, y: 78, width: 40, height: 8 } };
+    const narrowLeft: InteractiveCanvasObject = { id: "narrow-left", type: "process", text: "nl", geometry: { x: -48, y: 78, width: 40, height: 8 } };
+    const connection: InteractiveCanvasConnection = { id: "escape", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "right", anchor: "left" } };
+    const all = [runs, right, narrowRight, narrowLeft];
+    const routed = routeConnection(runs, right, connection, all, undefined, [connection]);
+    expect(routeThroughBoxIds(runs, right, connection, all, undefined, [connection])).toEqual([]);
+    expect(routed.start.y).toBeGreaterThan(68);
+    expect(routed.start.y).toBeLessThan(96);
+  });
+
+  it("leaves and meets each row end level, out from its card, when the two cards touch corner to corner", () => {
+    // upper's left edge is lower's right edge (x=160), so a plain elbow's
+    // stubs double back and collapse into one upright run along both edges.
+    const lower = card("lower", 0, 400);
+    const upper = card("upper", 160, 0);
+    const connection: InteractiveCanvasConnection = { id: "c", from: { objectId: "lower", rowId: "r2" }, to: { objectId: "upper", rowId: "r1" } };
+    const points = routeConnection(lower, upper, connection, [lower, upper], undefined, [connection]).points!;
+    const [first, second] = [points[0]!, points[1]!];
+    const [last, beforeLast] = [points[points.length - 1]!, points[points.length - 2]!];
+    expect(second.y).toBe(first.y);
+    expect(second.x).toBeGreaterThan(first.x);
+    expect(beforeLast.y).toBe(last.y);
+    expect(beforeLast.x).toBeLessThan(last.x);
+  });
+
+  it("moves a stored level run both row ends claim to their pin when both pins share one y", () => {
+    // Each row has one more wire, heading up, so both of the joint's pins
+    // sit 4px under the middle (86). Its stored run lies on both card edges at 82.
+    const otherRow = card("other-row", 800, 0);
+    const up: InteractiveCanvasObject = { id: "up", type: "process", text: "up", geometry: { x: 500, y: -440, width: 160, height: 80 } };
+    const up2: InteractiveCanvasObject = { id: "up2", type: "process", text: "up2", geometry: { x: 500, y: -540, width: 160, height: 80 } };
+    const joint: InteractiveCanvasConnection = {
+      id: "joint",
+      from: { objectId: "runs", rowId: "r2" },
+      to: { objectId: "other-row", rowId: "r2", anchor: "left" },
+      waypoints: [[160, 82], [800, 82]],
+    };
+    const connections: InteractiveCanvasConnection[] = [
+      joint,
+      { id: "left-up", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up", anchor: "left" } },
+      { id: "right-up", from: { objectId: "other-row", rowId: "r2" }, to: { objectId: "up2", anchor: "right" } },
+    ];
+    const all = [runs, otherRow, up, up2];
+    const points = routeConnection(runs, otherRow, joint, all, undefined, connections).points!.map(({ x, y }) => [x, y]);
+    expect(points).toEqual([[160, 86], [800, 86]]);
   });
 
   it("moves stored bends drawn on the row's middle to the wire's pin, so the wire keeps its corners", () => {

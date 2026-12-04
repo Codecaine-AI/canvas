@@ -75,7 +75,7 @@ function drawnRowSides(document: InteractiveCanvasDocument): Record<string, stri
 
 describe("arrange · tighten_wires", () => {
   test("never moves a card so a row end drawn round the card's left side ends up on its right", () => {
-    // Boxes just right of runs and above and below it block the right side,
+    // A wall just right of runs and caps above and below it block the right side,
     // so both row wires leave from the left and loop round to the targets on
     // the right. The targets stay right of runs whatever moves, so the side
     // each end faces never changes; only the drawn side can.
@@ -87,8 +87,7 @@ describe("arrange · tighten_wires", () => {
         card("runs", 100, 200),
         inPage(box("down", 1200, 600, 160, 80)),
         inPage(box("up", 1200, 120, 160, 80)),
-        inPage(box("wall-a", 268, 200, 40, 80)),
-        inPage(box("wall-b", 268, 284, 40, 80)),
+        inPage(box("wall", 268, 200, 40, 164)),
         inPage(box("cap-top", 90, 152, 180, 40)),
         inPage(box("cap-bottom", 90, 336, 180, 40)),
       ],
