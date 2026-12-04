@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CANVAS_COLORS, CANVAS_ICON_GLYPHS, type CanvasIconGlyph } from "../../state/schema";
 import { CANVAS_THEME_IDS } from "../../theme/canvas-style";
 import { getCanvasAuthoringGuidance } from "../../authoring";
+import { FAMILY_LIMITS } from "../../board/lints/family-limits";
 import { NAME_MAX_CHARS, NAME_MAX_WORDS, NAME_TARGET_WORDS } from "../../board/text-rules";
 import { OBJECT_PREFERENCES } from "../../objects/registry";
 import { ICON_GLYPH_CATEGORIES, resolveIconGlyph } from "../../objects/shapes/icon/icon-glyphs";
@@ -97,6 +98,28 @@ describe("shared Canvas authoring guidance", () => {
     for (const color of ["blue", "green", "yellow", "violet", "red", "gray"]) {
       expect(CANVAS_COLORS).toContain(color);
       expect(core).toContain(`\`${color}\``);
+    }
+  });
+
+  test("every family guide quotes the exact numbers from FAMILY_LIMITS", () => {
+    for (const [family, limits] of Object.entries(FAMILY_LIMITS)) {
+      const text = topicText(family);
+      expect(text, `${family} maxNodes`).toMatch(new RegExp(`\\b${limits.maxNodes} (?:nodes|states|entities)\\b`));
+      if ("maxArrows" in limits && limits.maxArrows !== undefined) {
+        expect(text, `${family} maxArrows`).toMatch(new RegExp(`\\b${limits.maxArrows} (?:arrows|transitions|links)\\b`));
+      }
+      if ("maxSections" in limits && limits.maxSections !== undefined) {
+        expect(text, `${family} maxSections`).toMatch(new RegExp(`\\b${limits.maxSections} ownership zones\\b`));
+      }
+      if ("maxDepth" in limits && limits.maxDepth !== undefined) {
+        expect(text, `${family} maxDepth`).toMatch(new RegExp(`\\bdepth ${limits.maxDepth}\\b`));
+      }
+      if ("maxDecisionExits" in limits && limits.maxDecisionExits !== undefined) {
+        expect(text, `${family} maxDecisionExits`).toMatch(new RegExp(`\\b${limits.maxDecisionExits} exits\\b`));
+      }
+      if ("maxEntityRows" in limits && limits.maxEntityRows !== undefined) {
+        expect(text, `${family} maxEntityRows`).toMatch(new RegExp(`\\b${limits.maxEntityRows} field rows\\b`));
+      }
     }
   });
 });

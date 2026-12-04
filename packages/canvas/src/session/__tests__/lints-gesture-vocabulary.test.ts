@@ -78,6 +78,14 @@ function fixtures(): { name: string; document: InteractiveCanvasDocument }[] {
         connect("escape", "inside", "outside"),
       ]),
     },
+    {
+      // family-limit: a flow board over its node budget.
+      name: "family-limit",
+      document: {
+        ...makeDocument(Array.from({ length: 10 }, (_, index) => box(`step-${index}`, index * 200, 0))),
+        family: "flow",
+      },
+    },
   ];
 }
 

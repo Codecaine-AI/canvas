@@ -14,7 +14,9 @@
  * clear path). Wire length,
  * crossings and label chips that found no clear spot are layout numbers
  * (canvas_check prints them), not findings; the eval harness (`climb
- * render`) reports the board's long edge.
+ * render`) reports the board's long edge. family-limit is advice, not a
+ * defect: a board that declares a family gets a warning (never an error) for
+ * each count over its FAMILY_LIMITS row, and a board with no family gets none.
  *
  * The diagnostics runner calls each registry's lints in order and then floats
  * error-severity findings ahead of warnings when assigning ids, so registry
@@ -23,10 +25,12 @@
 import type { LayoutRule } from "./types";
 
 import { rule as coveredContent } from "./rules/covered-content";
+import { rule as familyLimit } from "./rules/family-limit";
 import { rule as integrity } from "./rules/integrity";
 
-export const LAYOUT_RULES: readonly LayoutRule[] = [coveredContent, integrity];
+export const LAYOUT_RULES: readonly LayoutRule[] = [coveredContent, integrity, familyLimit];
 
 export const FINISHING_RULES: readonly LayoutRule[] = [...LAYOUT_RULES];
 
+export { FAMILY_LIMITS, type FamilyLimits } from "./family-limits";
 export type { Diagnostic, LayoutRule } from "./types";

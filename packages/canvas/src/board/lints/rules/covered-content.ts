@@ -11,7 +11,9 @@
  *   than 25% of the smaller painted area or cover a box's text center;
  * - section-on-section: two sections whose frames overlap when neither
  *   contains the other in the section tree (sections grow to hold their
- *   children, and a grow can push one frame into its neighbor);
+ *   children, and a grow can push one frame into its neighbor). The page
+ *   frame is exempt: it is the page, not content, so a section that hangs
+ *   past the page edge covers nothing (as section-on-box exempts it too);
  * - section-on-box: a section frame partly over a box it does not hold, by
  *   the box-on-box measure (more than 25% of what the box paints, or its
  *   text center). A box wholly inside the frame reads as grouped, not
@@ -75,7 +77,7 @@ function isAncestor(byParent: ReadonlyMap<string, string | null>, ancestorId: st
 const GUIDANCE = `Nothing sits on content. Blocking (error tier):
 - a box overlap that swallows more than a quarter of what the smaller box paints (an icon's
   tile and caption, a shape's face), or lands on its text;
-- two section frames overlapping when neither holds the other;
+- two section frames overlapping when neither holds the other (the page frame is exempt);
 - a section frame over a box it does not hold.
 Fix it by moving a box, or a section and its children, clear. Stickies float above the
 diagram and are exempt. Overlap and integrity are the only checks: wire routes, label chips,
@@ -134,6 +136,7 @@ export const rule: LayoutRule = {
       for (let j = i + 1; j < sections.length; j += 1) {
         const a = sections[i]!;
         const b = sections[j]!;
+        if (a.id === PAGE_FRAME_ID || b.id === PAGE_FRAME_ID) continue;
         if (isAncestor(byParent, a.id, b.id) || isAncestor(byParent, b.id, a.id)) continue;
         const shared = intersection(a.geometry, b.geometry);
         if (!shared) continue;

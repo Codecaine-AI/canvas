@@ -387,7 +387,8 @@ function plural(count: number, one: string, many = `${one}s`): string {
 
 /**
  * The whole-board check: every lint, the finishing rules included, grouped
- * by severity, the node and edge counts, one render of the board's full
+ * by severity, the node and edge counts, the board's diagram family when it
+ * declares one (a FAMILY line under the header), one render of the board's full
  * painted bounds at the judged size (render/judge-size.ts: 1:1 world scale,
  * the long edge capped at 2576px), and the LAYOUT numbers (wire length,
  * crossings, section traversals, longest wires, label chips with no clear
@@ -434,6 +435,7 @@ function checkedBoard(file: CanvasFileSession, label: string): LayoutToolRenderR
   const lines = [
     `CHECKED · ${label} · ${plural(nodes, "node")} · ${plural(board.connections.length, "edge")}`
     + ` · ${plural(sections, "section")} · ${plural(stickies, "sticky", "stickies")}`,
+    ...(board.family !== undefined ? [`FAMILY · ${board.family}`] : []),
   ];
   const pngs: Buffer[] = [];
   try {

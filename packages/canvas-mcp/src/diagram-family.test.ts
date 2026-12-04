@@ -90,4 +90,45 @@ describe("board diagram family", () => {
     const saved = JSON.parse(readFileSync(join(workspace, "canvases", "conflict-meta.canvas.json"), "utf8"));
     expect(saved.family).toBe("system-map");
   });
+
+  test("canvas_check prints the family and warns, without an error, when the board is over its budget", async () => {
+    const { service } = await workflowService();
+    await service.call("canvas_create", { canvas: "states", title: "States", family: "state-machine" });
+    for (let index = 0; index < 10; index += 1) {
+      const placed = await service.call("place_shape", {
+        id: `s${index}`,
+        type: "rectangle",
+        text: `State ${index}`,
+        at: [80 + (index % 5) * 320, 80 + Math.floor(index / 5) * 200],
+      });
+      expect(placed.isError, textOf(placed)).toBeFalsy();
+    }
+
+    const checked = textOf(await service.call("canvas_check", {}));
+    const lines = checked.split("\n");
+    expect(lines[0]).toStartWith("CHECKED · states");
+    expect(lines[1]).toBe("FAMILY · state-machine");
+    expect(checked).toContain("0 errors · 1 warning");
+    expect(checked).toContain(
+      "W1 family-limit: state-machine board has 10 states, over its budget of 9"
+      + " (Split into a top-level state board and one board per composite state, each at most 9 states)",
+    );
+  });
+
+  test("canvas_check prints no FAMILY line and no family-limit warning for a board with no family", async () => {
+    const { service } = await workflowService();
+    await service.call("canvas_create", { canvas: "loose", title: "Loose" });
+    for (let index = 0; index < 13; index += 1) {
+      await service.call("place_shape", {
+        id: `n${index}`,
+        type: "rectangle",
+        text: `Node ${index}`,
+        at: [80 + (index % 5) * 320, 80 + Math.floor(index / 5) * 200],
+      });
+    }
+
+    const checked = textOf(await service.call("canvas_check", {}));
+    expect(checked).not.toContain("FAMILY");
+    expect(checked).not.toContain("family-limit");
+  });
 });
