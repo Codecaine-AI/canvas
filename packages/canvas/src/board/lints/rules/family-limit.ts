@@ -26,7 +26,7 @@ const GUIDANCE = `A board that declares a family is held to that family's budget
 - flow: 9 nodes, 12 arrows, 3 exits from one decision;
 - hierarchy: depth 4, 12 nodes;
 - state-machine: 9 states, 12 transitions (a self-loop is one), 2 self-loops per state;
-- data-model: 9 entities, 12 links, 8 field rows in a box drawn as text (entity-row-budget owns an entity card's rows).
+- data-model: 9 entities per section, 8 field rows in a box drawn as text (entity-row-budget owns an entity card's rows).
 Each warning names a split: an overview board plus detail boards. A board with no family has no budget.`;
 
 /** What each family calls its boxes and wires, for the message. */
@@ -87,6 +87,30 @@ function textRows(object: InteractiveCanvasObject): number {
   return Math.max(0, lines.length - 1);
 }
 
+/**
+ * Nearest owning domain section for a node via parentId.
+ * Walks up parentId chains (guarding against cycles) until it finds a domain
+ * section in `domainSectionIds`. A node with no parentId, an orphan parentId,
+ * or whose only ancestor section is the page frame returns null (ungrouped).
+ */
+function owningDomainSection(
+  object: InteractiveCanvasObject,
+  byId: ReadonlyMap<string, InteractiveCanvasObject>,
+  domainSectionIds: ReadonlySet<string>,
+): string | null {
+  const seen = new Set<string>([object.id]);
+  let parentId = object.parentId ?? null;
+  while (parentId !== null) {
+    if (seen.has(parentId)) return null;
+    seen.add(parentId);
+    if (domainSectionIds.has(parentId)) return parentId;
+    const parent = byId.get(parentId);
+    if (!parent) return null;
+    parentId = parent.parentId ?? null;
+  }
+  return null;
+}
+
 export function familyLimitFindings(document: InteractiveCanvasDocument): Finding[] {
   const family = document.family;
   if (family === undefined) return [];
@@ -95,9 +119,17 @@ export function familyLimitFindings(document: InteractiveCanvasDocument): Findin
   const split = SPLIT[family];
   const findings: Finding[] = [];
   const boxes = document.objects.filter((object) => kindOf(object) === "node");
-  const page = pageFrameOf(document)?.id;
-  const sections = document.objects.filter((object) =>
-    kindOf(object) === "section" && object.id !== PAGE_FRAME_ID && object.id !== page);
+  const page = pageFrameOf(document);
+  const isPageFrame = (section: InteractiveCanvasObject): boolean => {
+    if (section.id === PAGE_FRAME_ID) return true;
+    if (!page || section.id !== page.id) return false;
+    return document.objects.some(
+      (child) => kindOf(child) === "section" && child.parentId === section.id,
+    );
+  };
+  const sections = document.objects.filter(
+    (object) => kindOf(object) === "section" && !isPageFrame(object),
+  );
 
   if (limits.maxNodes !== undefined && boxes.length > limits.maxNodes) {
     findings.push(warning(
@@ -105,6 +137,39 @@ export function familyLimitFindings(document: InteractiveCanvasDocument): Findin
       `${family} board has ${boxes.length} ${nouns.nodes}, over its budget of ${limits.maxNodes}`,
       `${split}, each at most ${limits.maxNodes} ${nouns.nodes}`,
     ));
+  }
+  if (limits.maxNodesPerSection !== undefined) {
+    const byId = new Map(document.objects.map((object) => [object.id, object]));
+    const domainSectionIds = new Set(sections.map((section) => section.id));
+    const countsBySection = new Map<string, InteractiveCanvasObject[]>();
+    const ungrouped: InteractiveCanvasObject[] = [];
+    for (const box of boxes) {
+      const owner = owningDomainSection(box, byId, domainSectionIds);
+      if (owner === null) {
+        ungrouped.push(box);
+      } else {
+        const list = countsBySection.get(owner);
+        if (list) list.push(box);
+        else countsBySection.set(owner, [box]);
+      }
+    }
+    for (const section of sections) {
+      const members = countsBySection.get(section.id) ?? [];
+      if (members.length <= limits.maxNodesPerSection) continue;
+      findings.push(warning(
+        [section.id, ...members.map((box) => box.id)],
+        `section ${section.id} has ${members.length} ${nouns.nodes}, over the ${family} budget of ${limits.maxNodesPerSection} per section`,
+        `${split}, each at most ${limits.maxNodesPerSection} ${nouns.nodes} per section`,
+        rectOf(section),
+      ));
+    }
+    if (ungrouped.length > limits.maxNodesPerSection) {
+      findings.push(warning(
+        ungrouped.map((box) => box.id),
+        `${family} board has ${ungrouped.length} ungrouped ${nouns.nodes}, over its budget of ${limits.maxNodesPerSection} per section`,
+        `${split}, or group related ${nouns.nodes} into domain sections of at most ${limits.maxNodesPerSection} ${nouns.nodes}`,
+      ));
+    }
   }
   if (limits.maxArrows !== undefined && document.connections.length > limits.maxArrows) {
     findings.push(warning(

@@ -59,14 +59,14 @@
               "type": "listItem",
               "id": "item-limits-1",
               "content": [
-                "Warning budget: 9 entities, 12 links, and at most 8 field rows per entity (show PK, FK, and core fields; omit audit columns like `created_at`/`updated_at`)."
+                "Warning budget: at most 9 entities per domain section (or ungrouped) and at most 8 field rows per entity (show PK, FK, and core fields; omit audit columns like `created_at`/`updated_at`)."
               ]
             },
             {
               "type": "listItem",
               "id": "item-limits-2",
               "content": [
-                "Split large schemas by bounded context into separate `data-model` boards."
+                "Group multi-domain schemas into domain sections on one holistic `data-model` board when they share relations, or split into separate boards when domains are independent."
               ]
             }
           ]

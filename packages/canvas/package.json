@@ -20,6 +20,7 @@
     "./agent-schema": "./src/agent-schema.ts",
     "./lints": "./src/lints.ts",
     "./authoring": "./src/authoring/index.ts",
+    "./family-guides": "./src/authoring/family-guides.ts",
     "./toolkit": "./src/toolkit/index.ts",
     "./geometry": "./src/state/geometry.ts",
     "./ui/cn": "./src/ui/cn.ts",

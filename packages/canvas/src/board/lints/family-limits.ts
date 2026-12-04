@@ -6,8 +6,11 @@
  *
  * What each count measures (rules/family-limit.ts):
  * - maxNodes: boxes (shapes and icons; never sections or stickies). A
- *   state-machine's states and a data-model's entities are its boxes.
- * - maxArrows: wires. A state-machine's transitions and a data-model's links.
+ *   state-machine's states are its boxes.
+ * - maxNodesPerSection: boxes per domain section (and per ungrouped pool when
+ *   not inside a domain section). A data-model's entities use this instead of
+ *   a flat per-board cap so multi-domain schemas can stay on one board.
+ * - maxArrows: wires. A state-machine's transitions.
  * - maxSections: sections other than the page frame.
  * - maxDecisionExits: wires leaving one decision box.
  * - maxDepth: levels in the longest root-to-leaf wire path (a root is level 1).
@@ -20,6 +23,7 @@ import type { CanvasDiagramFamily } from "../../state/schema";
 
 export interface FamilyLimits {
   readonly maxNodes?: number;
+  readonly maxNodesPerSection?: number;
   readonly maxArrows?: number;
   readonly maxSections?: number;
   readonly maxDecisionExits?: number;
@@ -33,5 +37,5 @@ export const FAMILY_LIMITS: Readonly<Record<CanvasDiagramFamily, FamilyLimits>> 
   flow: { maxNodes: 9, maxArrows: 12, maxDecisionExits: 3 },
   hierarchy: { maxDepth: 4, maxNodes: 12 },
   "state-machine": { maxNodes: 9, maxArrows: 12, maxSelfLoops: 2 },
-  "data-model": { maxNodes: 9, maxArrows: 12, maxEntityRows: 8 },
+  "data-model": { maxNodesPerSection: 9, maxEntityRows: 8 },
 };

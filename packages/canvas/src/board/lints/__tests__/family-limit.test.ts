@@ -42,7 +42,7 @@ describe("family-limit", () => {
       flow: { maxNodes: 9, maxArrows: 12, maxDecisionExits: 3 },
       hierarchy: { maxDepth: 4, maxNodes: 12 },
       "state-machine": { maxNodes: 9, maxArrows: 12, maxSelfLoops: 2 },
-      "data-model": { maxNodes: 9, maxArrows: 12, maxEntityRows: 8 },
+      "data-model": { maxNodesPerSection: 9, maxEntityRows: 8 },
     });
   });
 
@@ -106,13 +106,55 @@ describe("family-limit", () => {
   }
 
   test("each family's node and wire budgets warn one over the limit", () => {
-    for (const family of ["system-map", "flow", "state-machine", "data-model"] as const) {
+    for (const family of ["system-map", "flow", "state-machine"] as const) {
       const findings = familyFindings(withFamily(chain(14), family));
       expect(findings.map((finding) => finding.message).filter((message) => message.includes("over its budget of 9")), family).toHaveLength(1);
       expect(findings.map((finding) => finding.message).filter((message) => message.includes("over its budget of 12")), family).toHaveLength(1);
     }
     const hierarchy = familyFindings(withFamily(makeDocument([page, ...boxes(13)]), "hierarchy"));
     expect(hierarchy.map((finding) => finding.message)).toEqual(["hierarchy board has 13 nodes, over its budget of 12"]);
+  });
+
+  test("data-model counts entities per domain section and has no flat per-board entity or link cap", () => {
+    const s1 = { ...box("domain-a", 40, 40, 1200, 1000, "section"), parentId: "page-frame" };
+    const s2 = { ...box("domain-b", 1300, 40, 1200, 1000, "section"), parentId: "page-frame" };
+    const aEntities = boxes(8).map((node, index) => ({ ...node, id: `a${index}`, parentId: "domain-a" }));
+    const bEntities = boxes(8).map((node, index) => ({ ...node, id: `b${index}`, parentId: "domain-b" }));
+    // 16 entities total and 15 links across 2 domain sections: under 9 per section, so 0 warnings.
+    const links = Array.from({ length: 15 }, (_, index) =>
+      connect(`l${index}`, index < 8 ? `a${index}` : `b${index - 8}`, index < 7 ? `a${index + 1}` : `b${(index - 7) % 8}`),
+    );
+    expect(familyFindings(withFamily(makeDocument([page, s1, s2, ...aEntities, ...bEntities], links), "data-model"))).toEqual([]);
+
+    // 10 entities in domain-a warns on domain-a specifically.
+    const crowdedA = boxes(10).map((node, index) => ({ ...node, id: `a${index}`, parentId: "domain-a" }));
+    const findings = familyFindings(withFamily(makeDocument([page, s1, s2, ...crowdedA, ...bEntities]), "data-model"));
+    expect(findings.map((finding) => finding.message)).toEqual([
+      "section domain-a has 10 entities, over the data-model budget of 9 per section",
+    ]);
+  });
+
+  test("data-model counts page-frame children and orphan parentIds as ungrouped and handles single domain section without page-frame", () => {
+    // 6 page-frame children + 4 orphan parentIds = 10 ungrouped entities -> warns.
+    const pageChildren = boxes(6).map((node, index) => ({ ...node, id: `p${index}`, parentId: "page-frame" }));
+    const orphans = boxes(4).map((node, index) => ({ ...node, id: `o${index}`, parentId: "missing-section" }));
+    const ungroupedFindings = familyFindings(withFamily(makeDocument([page, ...pageChildren, ...orphans]), "data-model"));
+    expect(ungroupedFindings.map((finding) => finding.message)).toEqual([
+      "data-model board has 10 ungrouped entities, over its budget of 9 per section",
+    ]);
+
+    // Single parentless domain section (no page-frame) with 6 entities + 6 ungrouped entities -> 0 warnings.
+    const onlyDomain = box("core-domain", 40, 40, 1200, 1000, "section");
+    const inside = boxes(6).map((node, index) => ({ ...node, id: `in${index}`, parentId: "core-domain" }));
+    const outside = boxes(6).map((node, index) => ({ ...node, id: `out${index}` }));
+    expect(familyFindings(withFamily(makeDocument([onlyDomain, ...inside, ...outside]), "data-model"))).toEqual([]);
+
+    // Nested domain sections: each entity counts once under its nearest owning domain section.
+    const outer = { ...box("outer", 40, 40, 1200, 1000, "section"), parentId: "page-frame" };
+    const inner = { ...box("inner", 80, 80, 600, 600, "section"), parentId: "outer" };
+    const outerNodes = boxes(5).map((node, index) => ({ ...node, id: `on${index}`, parentId: "outer" }));
+    const innerNodes = boxes(5).map((node, index) => ({ ...node, id: `in${index}`, parentId: "inner" }));
+    expect(familyFindings(withFamily(makeDocument([page, outer, inner, ...outerNodes, ...innerNodes]), "data-model"))).toEqual([]);
   });
 
   test("boards at their budget get no family-limit warning", () => {
