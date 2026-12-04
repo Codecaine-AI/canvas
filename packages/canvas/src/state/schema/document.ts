@@ -32,6 +32,30 @@ export function isCanvasDiagramFamily(value: unknown): value is CanvasDiagramFam
   return typeof value === "string" && CANVAS_DIAGRAM_FAMILY_SET.has(value);
 }
 
+/**
+ * How a board draws its cardinality marks. One setting for the whole board,
+ * so a board never mixes the two notations.
+ */
+export const CANVAS_CARDINALITY_NOTATIONS = ["text", "crows-foot"] as const;
+
+export type CanvasCardinalityNotation = (typeof CANVAS_CARDINALITY_NOTATIONS)[number];
+
+/** The notation of a board that sets none. */
+export const DEFAULT_CARDINALITY_NOTATION: CanvasCardinalityNotation = "text";
+
+const CANVAS_CARDINALITY_NOTATION_SET: ReadonlySet<string> = new Set(CANVAS_CARDINALITY_NOTATIONS);
+
+export function isCanvasCardinalityNotation(value: unknown): value is CanvasCardinalityNotation {
+  return typeof value === "string" && CANVAS_CARDINALITY_NOTATION_SET.has(value);
+}
+
+/** The notation `document` draws its cardinality marks in. */
+export function cardinalityNotationOf(
+  document: Pick<InteractiveCanvasDocument, "cardinalityNotation">,
+): CanvasCardinalityNotation {
+  return document.cardinalityNotation ?? DEFAULT_CARDINALITY_NOTATION;
+}
+
 export type InteractiveCanvasDocument = {
   schemaVersion: 1;
   id: string;
@@ -44,6 +68,12 @@ export type InteractiveCanvasDocument = {
    * newer or older pin still loads.
    */
   family?: CanvasDiagramFamily | undefined;
+  /**
+   * How the board draws cardinality marks: as text ends (`1`, `0..*`) or as
+   * crow's-foot marks. Absent means "text". The validator drops an unknown
+   * value with a warning.
+   */
+  cardinalityNotation?: CanvasCardinalityNotation | undefined;
   mode: InteractiveCanvasMode;
   viewport?: CanvasViewport | undefined;
   size?: {

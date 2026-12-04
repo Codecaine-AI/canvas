@@ -54,9 +54,14 @@ export function describePatchOperation(operation: CanvasAgentPatchOperation): st
 }
 
 /** The meta keys an updateBoardMeta op touches, for summary lines. */
-export function boardMetaText(meta: { family?: string | null | undefined }): string {
-  if (!Object.prototype.hasOwnProperty.call(meta, "family")) return "(no change)";
-  return meta.family ? `family=${meta.family}` : "family cleared";
+export function boardMetaText(meta: {
+  family?: string | null | undefined;
+  cardinalityNotation?: string | null | undefined;
+}): string {
+  const parts = (["family", "cardinalityNotation"] as const)
+    .filter((key) => Object.prototype.hasOwnProperty.call(meta, key))
+    .map((key) => (meta[key] ? `${key}=${meta[key]}` : `${key} cleared`));
+  return parts.length === 0 ? "(no change)" : parts.join(", ");
 }
 
 /** The id a thread anchors to, in the queue's target grammar. */
@@ -175,16 +180,7 @@ export function applyOperationToDraft(
     }
     case "addConnection": {
       const requested = operation.connection as unknown as InteractiveCanvasConnection;
-      if (requested.from.objectId === requested.to.objectId) {
-        return {
-          document,
-          // Same rewrite as op-context's requireDistinctEndpoints: point at
-          // buildable alternatives. There is no "badge" object on this canvas.
-          summary: `${label} ${requested.id}: skipped — self-loops are not supported by the connector router; `
-            + "say the loop in the node's own text, or place a sticky beside it, or leave it out and say so",
-          touched: [requested.from.objectId],
-        };
-      }
+      // Both ends on one object is a self-loop, which routeSelfLoop draws.
       const valid = document.objects.some((object) => object.id === requested.from.objectId)
         && document.objects.some((object) => object.id === requested.to.objectId);
       if (!valid) {

@@ -75,6 +75,7 @@ import {
   zoomTo100Viewport,
 } from "../../navigation/canvas-viewport";
 import type { ShapeCatalogEntry } from "../../objects/catalog";
+import { entityCollapsePatch, isEntity } from "../../objects/entity/layout";
 import { fitNotesToText, noteTextStyleKey } from "../../objects/sticky/note-fit";
 import { exportDocumentAsPngEffect, exportDocumentAsSvgEffect } from "../../render/download";
 import {
@@ -162,6 +163,7 @@ import {
   TextEditingStateSchema,
 } from "./features/text-editing/text-editing-model";
 import { HotkeyKeySchema, TrackHotkeys } from "./hotkey-input";
+import { isLockedForManipulation } from "./pipeline/core";
 import { InteractionFeedbackScreen, InteractionFeedbackWorld } from "./pipeline/InteractionFeedback";
 import {
   initialPipelineState,
@@ -348,6 +350,7 @@ export const CanvasEditorMessage = UiSchema.TaggedEnum({
   HoveredStage: { point: StagePointSchema },
   LeftStage: {},
   DoubleClickedStage: { point: StagePointSchema, sectionObjectId: Schema.NullOr(Schema.String) },
+  ClickedEntityToggle: { objectId: Schema.String },
   OpenedStageContextMenu: { point: StagePointSchema },
   // The keyboard mount.
   PressedHotkey: HotkeyKeySchema.fields,
@@ -890,6 +893,15 @@ const transition = (turn: Turn, message: Message): void =>
           return;
       }
     },
+    ClickedEntityToggle: ({ objectId }) => {
+      // The editor stores the toggle on the object, as one undoable edit, so
+      // the board saves collapsed. It is an edit: the camera lock, another
+      // tool and a lock on the card or its frame all leave the card alone.
+      if (turn.cameraOnly || turn.activeTool !== "select") return;
+      const card = turn.document.objects.find((object) => object.id === objectId);
+      if (!card || !isEntity(card) || isLockedForManipulation(objectId, turn.document)) return;
+      turn.dispatch([{ type: "canvas.updateObject", objectId, patch: entityCollapsePatch(card) }]);
+    },
     OpenedStageContextMenu: ({ point }) => {
       if (turn.cameraOnly) return;
       const menuPoint = {
@@ -1199,6 +1211,8 @@ const stageInputMessage = (result: StageInputResult): Message | Component.Noop =
       return Message.DoubleClickedStage({ point: stagePointOf(result), sectionObjectId: result.sectionObjectId });
     case "ContextMenu":
       return Message.OpenedStageContextMenu({ point: stagePointOf(result) });
+    case "EntityToggleClicked":
+      return Message.ClickedEntityToggle({ objectId: result.objectId });
     case "Clicked":
       return Component.noop;
   }

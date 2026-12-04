@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
 import { textFitReport } from "../../board/text-fit";
+import { layoutEntityCard } from "../../objects/entity/layout";
 import { makeTestSession, runOp } from "./helpers";
 import { box, makeDocument } from "./synthetic";
 
@@ -271,5 +272,34 @@ describe("auto-size · fixed aspect", () => {
     expect(stop.geometry.width).toBe(stop.geometry.height);
     expect(stop.geometry.width).toBeGreaterThan(120);
     expect(fits(stop)).toBe(true);
+  });
+});
+
+describe("auto-size · entity card", () => {
+  /** A card on the page, its stored box left at whatever a writer gave it. */
+  function card(id: string, x: number, y: number, width: number, height: number): InteractiveCanvasObject {
+    return {
+      ...box(id, x, y, width, height, "entity"),
+      parentId: "page",
+      rows: [
+        { id: "r1", name: "id", type: "text", key: "PK" },
+        { id: "r2", name: "started_at", type: "number" },
+      ],
+    };
+  }
+
+  test("a rename sizes the card to its rows, holding its top-left corner, with no text note", () => {
+    const session = makeTestSession(pageBoard([card("runs", 200, 200, 400, 400)]), ["page"]);
+
+    const result = runOp(session, "update_text", { id: "runs", text: "agent_runs_with_a_very_long_table_name" });
+
+    expect(result.isError).toBeUndefined();
+    const runs = objectOf(session.draft, "runs");
+    const { size } = layoutEntityCard(runs);
+    expect(runs.geometry).toEqual({ x: 200, y: 200, width: size.width, height: size.height });
+    // The long name widened the card past its two short rows, and the 400px-tall box shrank to them.
+    expect(size.width).toBeGreaterThan(layoutEntityCard({ ...runs, text: "runs" }).size.width);
+    expect(size.height).toBeLessThan(400);
+    expect(fits(runs)).toBe(true);
   });
 });

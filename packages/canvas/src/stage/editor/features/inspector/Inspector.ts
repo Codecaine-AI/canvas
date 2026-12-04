@@ -47,7 +47,7 @@ import { selectedObjectIds } from "../../../../interaction/types";
 import { resolveSwatchPreview } from "../../../../theme/palette";
 import { naturalAspectOf } from "../../../../objects/natural-aspect";
 import { noteNeededHeight, noteTextPatch } from "../../../../objects/sticky/note-fit";
-import { CANVAS_COLORS } from "../../../../state/schema";
+import { CANVAS_COLORS, connectionArrow } from "../../../../state/schema";
 import { CANVAS_ICON_GLYPHS } from "../../../../state/schema/object-types";
 import { snapGeometry } from "../../../../state/geometry";
 import type { CanvasStyle } from "../../../../theme/canvas-style";
@@ -355,7 +355,7 @@ const ConnectionSection = (h: Html.H<InspectorMessage>, connection: InteractiveC
       h.select
         .attr("aria-label", "Connector arrow")
         .class(SELECT_CLASS)
-        .value(connection.arrow ?? "forward")
+        .value(connectionArrow(connection))
         .on("change", ({ value }) => InspectorMessage.ChangedConnectorArrow({ value }))
         .children(
           h.option.attr("value", "none").children("None"),

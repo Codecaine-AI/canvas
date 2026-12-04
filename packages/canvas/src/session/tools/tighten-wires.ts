@@ -254,8 +254,7 @@ function crossesOwnCaption(
   byId: ReadonlyMap<string, InteractiveCanvasObject>,
   canvasStyle: CanvasStyle,
 ): boolean {
-  if (edge.from.objectId === edge.to.objectId) return false;
-  return [edge.from.objectId, edge.to.objectId].some((id) => {
+  return [...new Set([edge.from.objectId, edge.to.objectId])].some((id) => {
     const object = byId.get(id);
     const band = object ? captionBand(object, canvasStyle) : null;
     return band !== null && polylineLengthInRect(path, band) >= CAPTION_RUN;

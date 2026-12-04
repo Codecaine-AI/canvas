@@ -21,6 +21,47 @@
     },
     {
       "type": "section",
+      "id": "sec-visual_story",
+      "tag": "visual_story_and_craft",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-visual_story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-visual_story-1",
+              "content": [
+                "One focal node: before placing, name the one focal node the board is about. Put it where the reading axis starts or at its center, give it the clearest surrounding space, and let it carry the primary accent. In the `canvas_check` PNG, your eye must land on it first; if it does not, remove competing color."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-visual_story-2",
+              "content": [
+                "One primary reading axis: lead the eye left-to-right for causality and flow, or top-to-bottom for ownership and hierarchy, so the main story reads as a clean spine and secondary paths tuck quietly to the side."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-visual_story-3",
+              "content": [
+                "Group with spacing before borders: use the standard gap between siblings and double it (200 -> 400 px) between distinct groups or phases. Add a section only when a named boundary is the point. Keep side paths at least one row (100 px) below the spine in `gray` or a secondary role color, never the focal accent."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-visual_story-4",
+              "content": [
+                "Two-scale visual check: judge the finished `canvas_check` PNG as a whole to trace the main path and focal point in one glance, then call `look` up close to verify group boundaries, wire labels, and source details."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
       "id": "sec-family_pick",
       "tag": "family_selection",
       "children": [
@@ -87,7 +128,7 @@
               "type": "listItem",
               "id": "item-workflow-3",
               "content": [
-                "3. Verify: call `canvas_check` (returns lints and the full-board PNG) and fix errors. Call `look` on dense regions to confirm readable labels and clean routing."
+                "3. Verify: call `canvas_check` (returns lints and the full-board PNG) and fix errors. Call `look` on dense regions to inspect visual balance, label legibility, and routing calm."
               ]
             }
           ]

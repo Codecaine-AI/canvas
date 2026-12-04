@@ -63,6 +63,9 @@ export const OBJECT_TYPE_DEFAULTS: Readonly<
   triangle: { geometry: { x: 160, y: 160, width: 140, height: 120 }, shape: "triangle", label: "Triangle" },
   octagon: { geometry: { x: 160, y: 160, width: 140, height: 140 }, shape: "octagon", label: "Octagon" },
   icon: { geometry: { x: 160, y: 160, width: 120, height: 120 }, shape: "icon", label: "Icon" },
+  // An entity's size comes from its rows (objects/entity/layout.ts): this box
+  // is only where a fresh, empty card lands before the first layout.
+  entity: { geometry: { x: 160, y: 160, width: 240, height: 80 }, shape: "entity", label: "Entity" },
 };
 
 /** The full defaults row for a type (the same object the registry stamps onto its def). */

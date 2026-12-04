@@ -1,7 +1,7 @@
 /**
  * The layout editor's toolkit, bound to a canvas file.
  *
- * A board is edited through one surface: the 18 gesture tools
+ * A board is edited through one surface: the 22 gesture tools
  * (`operationTools`) and the workflow tools (`workflowTools`), dispatched
  * through a `LayoutToolRuntime` bound to a `LayoutSession`.
  * `createToolRuntime(host)` asks its host for "the current session" and every
@@ -45,6 +45,7 @@ import {
 import {
   CanvasDocumentInvalidError,
   validateInteractiveCanvasDocument,
+  type CanvasCardinalityNotation,
   type CanvasDiagramFamily,
   type InteractiveCanvasDocument,
 } from "../state/schema";
@@ -109,7 +110,7 @@ export interface ToolkitTool {
 }
 
 /**
- * The file-session surface, in the agent's registration order: the 18 gestures
+ * The file-session surface, in the agent's registration order: the 22 gestures
  * first, then every workflow tool except the run-only ones. `resolve_request`
  * stays — its disposition is a reply and a status change on the annotation
  * thread, which is document content and persists like any edit.
@@ -345,17 +346,20 @@ export function openCanvasFile(
  * Write a new board to `canvasPath` and open it. The board holds only its page
  * frame, titled like the board, as a board Studio creates does. The write
  * refuses a file that already exists, so a create never replaces a board.
+ * `family` and `cardinalityNotation` are the board metadata it starts with.
  */
 export const createCanvasFileEffect = Effect.fn("canvas.toolkit.createCanvasFile")(function* (
   canvasPath: string,
   title: string,
   family?: CanvasDiagramFamily,
+  cardinalityNotation?: CanvasCardinalityNotation,
 ) {
   const document = yield* validated(draftWithPageFrame({
     schemaVersion: 1,
     id: canvasIdOf(canvasPath),
     title,
     ...(family !== undefined ? { family } : {}),
+    ...(cardinalityNotation !== undefined ? { cardinalityNotation } : {}),
     mode: "diagram",
     viewport: { x: 0, y: 0, zoom: 1 },
     objects: [],
@@ -371,8 +375,9 @@ export function createCanvasFile(
   canvasPath: string,
   title: string,
   family?: CanvasDiagramFamily,
+  cardinalityNotation?: CanvasCardinalityNotation,
 ): CanvasFileSession {
-  return runSyncFacade(createCanvasFileEffect(canvasPath, title, family));
+  return runSyncFacade(createCanvasFileEffect(canvasPath, title, family, cardinalityNotation));
 }
 
 const SEVERITY_GROUPS: ReadonlyArray<[Diagnostic["severity"], string]> = [

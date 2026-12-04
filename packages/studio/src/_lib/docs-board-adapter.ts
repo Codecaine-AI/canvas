@@ -88,6 +88,11 @@ export function adaptProjectCanvasToStudio(raw: unknown): AdaptToStudioResult {
       direction: entry.direction,
       author: entry.author,
       icon: entry.icon,
+      rows: entry.rows,
+      collapsed: entry.collapsed,
+      stereotype: entry.stereotype,
+      methods: entry.methods,
+      stateShapeRef: entry.stateShapeRef,
     };
   });
 
@@ -96,6 +101,8 @@ export function adaptProjectCanvasToStudio(raw: unknown): AdaptToStudioResult {
     id: raw.id,
     title: raw.title,
     description: raw.description,
+    family: raw.family,
+    cardinalityNotation: raw.cardinalityNotation,
     mode: raw.mode,
     viewport: raw.viewport,
     size: raw.size,
@@ -127,7 +134,19 @@ function adaptObjectToDocs(
   };
   for (const key of ["label", "title", "body", "tint"]) delete out[key];
   // Explicitly clear optional editor-owned fields removed by an edit.
-  for (const key of ["color", "layout", "locked", "direction", "author", "icon"] as const) {
+  for (const key of [
+    "color",
+    "layout",
+    "locked",
+    "direction",
+    "author",
+    "icon",
+    "rows",
+    "collapsed",
+    "stereotype",
+    "methods",
+    "stateShapeRef",
+  ] as const) {
     if (object[key] === undefined) delete out[key];
   }
 
@@ -179,6 +198,7 @@ export function adaptStudioDocumentToProject(
     };
     // Reconnecting clears waypoints so the router can pick a new path.
     if (connection.waypoints === undefined) delete out.waypoints;
+    if (connection.cardinality === undefined) delete out.cardinality;
     return out;
   });
 
@@ -194,6 +214,10 @@ export function adaptStudioDocumentToProject(
     connections,
     annotations: framedDocument.annotations ?? [],
   };
+  if (framedDocument.family !== undefined) out.family = framedDocument.family;
+  else delete out.family;
+  if (framedDocument.cardinalityNotation !== undefined) out.cardinalityNotation = framedDocument.cardinalityNotation;
+  else delete out.cardinalityNotation;
   // Studio edits Markdown. Other description formats belong to the Docs sidecar.
   if (framedDocument.description !== undefined) out.description = framedDocument.description;
   else if (typeof rawDoc.description === "string") delete out.description;

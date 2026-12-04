@@ -41,7 +41,7 @@ function tempWorkspace(): string {
 }
 
 describe("canvas MCP server", () => {
-  test("tools/list exposes all 20 operation tools with their exact names, descriptions, and schemas", async () => {
+  test("tools/list exposes all 22 operation tools with their exact names, descriptions, and schemas", async () => {
     const server = createCanvasMcpServer({ workspace: tempWorkspace() });
     const client = new Client({ name: "canvas-mcp-test", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -52,7 +52,7 @@ describe("canvas MCP server", () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
-    expect(operationTools).toHaveLength(20);
+    expect(operationTools).toHaveLength(22);
     for (const operation of operationTools) {
       const listed = byName.get(operation.name);
       expect(listed, operation.name).toBeDefined();
@@ -66,7 +66,7 @@ describe("canvas MCP server", () => {
     expect(tools.slice(0, 6).map((tool) => tool.name)).toEqual([
       "canvas_capabilities", "canvas_list", "canvas_open", "canvas_guidance", "canvas_create", "canvas_check",
     ]);
-    expect(tools).toHaveLength(7 + 20 + 4);
+    expect(tools).toHaveLength(7 + 22 + 4);
   });
 
   test("the prompt block fits 12 lines and 800 bytes, names canvas_capabilities first and says when to call it again", () => {

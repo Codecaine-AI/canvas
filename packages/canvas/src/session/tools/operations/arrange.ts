@@ -361,6 +361,13 @@ export const resize = defineOperationTool({
   },
   validate: (ctx, p) => {
     const errors = ctx.requirePositionable(p.id);
+    // An entity card's box is the size its rows give (objects/entity/layout.ts).
+    if (errors.length === 0 && objectOf(ctx, p.id).type === "entity") {
+      return [
+        `id "${p.id}" is an entity card — it is as large as its rows, so it takes no size. Change its rows with`
+        + " edit_rows, or send edit_rows collapsed true to draw it as a pill.",
+      ];
+    }
     if (errors.length === 0) errors.push(...ctx.requireUnlocked(p.id));
     const hasDimensions = p.width != null || p.height != null;
     if (p.like != null) {

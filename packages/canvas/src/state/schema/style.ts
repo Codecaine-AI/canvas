@@ -26,6 +26,9 @@ export type CanvasObjectStyle = {
     | "triangle"
     | "octagon"
     | "icon"
+    // The entity card. Like "section", it is drawn by TYPE: the variant on
+    // another type falls to the default trim.
+    | "entity"
     | undefined;
   /**
    * Stroke width in logical px. Overrides the workspace canvas style's

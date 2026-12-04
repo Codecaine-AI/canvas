@@ -79,9 +79,11 @@ function toIdle(): ConnectorGestureResult {
  * connection cascade (W3b - connection-cascade.ts): anchor snap within 8 view
  * px, else nearest-outline-point snap within 8 world px, else inside-the-
  * shape, else no candidate. Candidates are passed topmost-first by shared
- * paint order, matching hitTestObjects, so an overlapping upper object wins,
- * and `excludeId` (the connector's other endpoint's object) can never
- * candidate-snap into a self-loop.
+ * paint order, matching hitTestObjects, so an overlapping upper object wins.
+ * `excludeId` leaves one object out: a new connector's source until the
+ * pointer has left it (stepFromConnectorCreate). No other object is left out,
+ * so an end dropped on the object its other end is on makes a self-loop
+ * (./self-loop.ts).
  *
  * The candidate always carries the coarse nearest `anchor` side; `position`
  * is set only when the exact snapped point is not the plain bbox side
@@ -308,13 +310,8 @@ export function stepFromConnectorEndpointDrag(
 
   if (event.type !== "move") return { state, dispatch: [], overlay: { connectorDrag: state } };
 
-  const candidate = connectorCandidateAt(
-    ctx.document,
-    event.world,
-    state.otherObjectId,
-    ctx.viewport.zoom,
-    ctx.canvasStyle,
-  );
+  // The other end's object is a candidate too: dropping there makes a self-loop.
+  const candidate = connectorCandidateAt(ctx.document, event.world, null, ctx.viewport.zoom, ctx.canvasStyle);
   const nextState: ConnectorEndpointDragGesture = { ...state, point: event.world, candidate };
   return { state: nextState, dispatch: [], overlay: { connectorDrag: nextState } };
 }
@@ -376,10 +373,17 @@ export function stepFromConnectorCreate(
 
   const hasDragged =
     state.hasDragged || worldDistance(state.startWorld, event.world) >= DRAG_THRESHOLD;
-  const candidate = hasDragged
-    ? connectorCandidateAt(ctx.document, event.world, state.fromObjectId, ctx.viewport.zoom, ctx.canvasStyle)
+  // Every drag starts on the source object, so it is a target only once the
+  // pointer has left it and come back: that drop makes a self-loop.
+  const open = hasDragged
+    ? connectorCandidateAt(ctx.document, event.world, null, ctx.viewport.zoom, ctx.canvasStyle)
     : undefined;
-  const nextState: ConnectorCreateGesture = { ...state, point: event.world, hasDragged, candidate };
+  const leftSource = state.leftSource === true || (hasDragged && open?.objectId !== state.fromObjectId);
+  const candidate =
+    !hasDragged || leftSource
+      ? open
+      : connectorCandidateAt(ctx.document, event.world, state.fromObjectId, ctx.viewport.zoom, ctx.canvasStyle);
+  const nextState: ConnectorCreateGesture = { ...state, point: event.world, hasDragged, leftSource, candidate };
   return { state: nextState, dispatch: [], overlay: { connectorDrag: nextState } };
 }
 

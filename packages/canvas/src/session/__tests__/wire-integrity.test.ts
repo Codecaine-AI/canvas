@@ -45,13 +45,12 @@ describe("wire integrity at edit time", () => {
     expect(brokenWires(session.draft).map((wire) => wire.kind)).toEqual(["zero-length"]);
   });
 
-  test("brokenWires names self-loops, dangling ends and zero-length wires", () => {
+  test("brokenWires names dangling ends and zero-length wires, and never a self-loop", () => {
     const document = makeDocument(
       [box("a", 0, 0), box("twin", 0, 0), box("b", 400, 0)],
       [connect("loop", "a", "a"), connect("ghost", "a", "nobody"), connect("flat", "a", "twin"), connect("fine", "a", "b")],
     );
     expect(brokenWires(document).map((wire) => [wire.id, wire.kind])).toEqual([
-      ["loop", "self-loop"],
       ["ghost", "dangling"],
       ["flat", "zero-length"],
     ]);

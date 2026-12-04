@@ -115,10 +115,13 @@ export interface OpContext {
    */
   requireShape(id: string): string[];
   requireConnection(id: string): string[];
-  /** Validate a supplied endpoint; an omitted endpoint is valid. */
+  /**
+   * Validate a supplied endpoint; an omitted endpoint is valid. The object
+   * must be on the board. A row end (`rowId`) must name a row of an entity
+   * card, and it attaches on "left" or "right" with no `position`: the row
+   * decides where on the side the end lands.
+   */
   requireEndpoint(field: "from" | "to", endpoint?: Endpoint): string[];
-  /** Compare supplied endpoints only when both sides of a patch are present. */
-  requireDistinctEndpoints(from?: Pick<Endpoint, "objectId">, to?: Pick<Endpoint, "objectId">): string[];
   requireNotLastSection(id: string): string[];
 
   // ── Lock gates ───────────────────────────────────────────────────────────
@@ -354,6 +357,12 @@ export function createOpContext(
           : [`id "${id}" is not on the board.`];
       }
       const kind = entityKindOf(target);
+      if (target.type === "entity") {
+        return [
+          `id "${id}" is an entity card — a record is not a shape to swap; change its rows, its`
+          + " collapsed state and its stereotype with edit_rows.",
+        ];
+      }
       if (kind === "shape") return [];
       if (kind === "section") {
         return [
@@ -375,22 +384,35 @@ export function createOpContext(
 
     requireEndpoint(field, endpoint) {
       if (endpoint === undefined) return [];
-      return draft.objects.some((object) => object.id === endpoint.objectId)
-        ? []
-        : [`${field}.objectId "${endpoint.objectId}" is not on the board.`];
-    },
-
-    requireDistinctEndpoints(from, to) {
-      if (from === undefined || to === undefined || from.objectId !== to.objectId) {
-        return [];
+      const target = draft.objects.find((object) => object.id === endpoint.objectId);
+      if (!target) return [`${field}.objectId "${endpoint.objectId}" is not on the board.`];
+      if (endpoint.rowId === undefined) return [];
+      if (target.type !== "entity") {
+        return [
+          `${field}.rowId "${endpoint.rowId}" needs an entity card, and "${endpoint.objectId}" is a ${target.type}`
+          + " — leave rowId out to meet the object, or place the record with place_entity.",
+        ];
       }
-      return [
-        // The alternatives named here have to be things this surface can
-        // actually build. A "badge" is not one of them — no such object exists
-        // in the document model — so the redirect points at the two that do:
-        // the node's own text field, and a sticky placed beside it.
-        `from and to are both "${from.objectId}" — self-loops are not supported by the connector router; say the loop in the node's own text ("repeats until…"), or place a sticky beside it, or leave it out and say so.`,
-      ];
+      const rows = target.rows ?? [];
+      const errors: string[] = [];
+      if (!rows.some((row) => row.id === endpoint.rowId)) {
+        errors.push(
+          `${field}.rowId "${endpoint.rowId}" is not a row of "${endpoint.objectId}" — `
+          + (rows.length === 0
+            ? "the card has no rows; add one with edit_rows."
+            : `its rows are ${rows.map((row) => row.id).join(", ")}.`),
+        );
+      }
+      if (endpoint.anchor !== undefined && endpoint.anchor !== "left" && endpoint.anchor !== "right") {
+        errors.push(
+          `${field}.anchor "${endpoint.anchor}" cannot hold a row end — a row end attaches on "left" or "right";`
+          + " omit anchor for the side that faces the other end.",
+        );
+      }
+      if (endpoint.position !== undefined) {
+        errors.push(`${field}.position cannot go with rowId — the row decides where on the side the end lands.`);
+      }
+      return errors;
     },
 
     requireNotLastSection(id) {

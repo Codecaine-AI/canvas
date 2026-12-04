@@ -698,6 +698,9 @@ function measuredReport(
     if (text.trim() === "") return nothingToFit("none", "no label to fit");
     return edgeLabelReport(size, text, canvasStyle);
   }
+  // An entity card sizes itself to its name and rows (objects/entity/layout.ts),
+  // so its text always shows whole: it is not a single string in a text slot.
+  if (object.type === "entity") return nothingToFit("none", "an entity card sizes itself to its rows");
   // A section's header carries its own icon, so an empty title may still
   // have a header to fit.
   const hasText = object.type === "section" ? titleChipHasContent({ ...object, text }, canvasStyle) : text !== "";

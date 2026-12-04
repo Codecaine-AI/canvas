@@ -46,6 +46,12 @@
  *    `resize`, in both its modes, a taller asked height stays. Top-left held,
  *    width as set, never a peer.
  *
+ * An ENTITY card also comes before the three rules: its box becomes the size
+ * its rows give (objects/entity/layout.ts layoutEntityCard), the pill when it
+ * is collapsed, shrinking as well as growing. Top-left held, so its rows stay
+ * where their wires meet them. It is never a peer: no row or column match may
+ * resize a card whose size its rows own.
+ *
  * Left alone: paper stickies (their square is their own business), sections (their
  * frames fit their contents), icons as peers (the glyph tile does not grow;
  * an icon's caption band sizes itself to its name), and any
@@ -62,6 +68,7 @@ import { applyOperationToDraft } from "../../apply-ops";
 import { effectiveRenderShape } from "../../../render/static-svg";
 import type { CanvasStyle } from "../../../theme/canvas-style";
 import { grownToAspect, naturalAspectOf } from "../../../objects/natural-aspect";
+import { entityCardBounds, isEntity } from "../../../objects/entity/layout";
 import { fittedNoteGeometry, isCardNote } from "../../../objects/sticky/note-fit";
 import { AGENT_GRID, snapCoordinate } from "../grid";
 import { lockHolding, type OpOutcome } from "./op-context";
@@ -105,9 +112,14 @@ function aroundCenter(geometry: Geometry, width: number, height: number): Geomet
   };
 }
 
-/** Text that grows a box: everything but stickies and sections. */
+/** Text that grows a box: everything but stickies, sections and entity cards (a card sizes itself to its rows). */
 function growsForText(object: InteractiveCanvasObject): boolean {
-  return object.type !== "section" && object.type !== "sticky" && effectiveRenderShape(object) !== "note";
+  return (
+    object.type !== "section" &&
+    object.type !== "sticky" &&
+    object.type !== "entity" &&
+    effectiveRenderShape(object) !== "note"
+  );
 }
 
 /** A node that can be matched to its row or column. Icons size by their tile; a fixed-aspect shape by its ratio. */
@@ -195,6 +207,17 @@ export function autoSizeObjects(
       if (geometry !== object.geometry) {
         write(id, geometry);
         notes.push(`fitted ${id} to ${sizeOf(geometry)}: a note is as tall as its text`);
+      }
+      continue;
+    }
+    // AN ENTITY CARD takes the size its rows give (objects/entity/layout.ts):
+    // exactly. Top-left held, no peers.
+    if (isEntity(object)) {
+      const { width, height } = entityCardBounds(object);
+      if (width !== object.geometry.width || height !== object.geometry.height) {
+        const geometry = { ...object.geometry, width, height };
+        write(id, geometry);
+        notes.push(`sized ${id} to ${sizeOf(geometry)}: an entity card is as large as its rows`);
       }
       continue;
     }

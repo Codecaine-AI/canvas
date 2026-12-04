@@ -45,6 +45,7 @@ export const ALL_OBJECT_TYPES = [
   "triangle",
   "octagon",
   "icon",
+  "entity",
 ] as const satisfies readonly InteractiveCanvasObjectType[];
 
 type ShapeName = NonNullable<CanvasObjectStyle["shape"]>;
@@ -61,6 +62,7 @@ const ALL_SHAPES = [
   "triangle",
   "octagon",
   "icon",
+  "entity",
 ] as const satisfies readonly ShapeName[];
 
 // Compile-time exhaustiveness: these aliases error if the schema unions grow
@@ -214,6 +216,9 @@ function buildAllShapesDoc(): InteractiveCanvasDocument {
   };
   const variants: Variant[] = [];
   for (const shape of ALL_SHAPES) {
+    // "entity" is appended after every other variant (below), so the variants
+    // recorded before that shape existed keep their index: ids and grid cells.
+    if (shape === "entity") continue;
     variants.push({ slug: `base-${shape}`, shape });
   }
   for (const shape of ["arrow-shape"] as const) {
@@ -237,6 +242,7 @@ function buildAllShapesDoc(): InteractiveCanvasDocument {
     variants.push({ slug: `styled-bold-${shape}`, shape, color: "violet" });
     variants.push({ slug: `styled-soft2-${shape}`, shape, color: "orange" });
   }
+  variants.push({ slug: "base-entity", shape: "entity" });
   const objects: InteractiveCanvasObject[] = variants.map((variant, index) => {
     const col = index % GRID_COLS;
     const row = Math.floor(index / GRID_COLS);

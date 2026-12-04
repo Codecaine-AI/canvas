@@ -1403,7 +1403,7 @@ describe("interactive canvas: connection actions", () => {
     expect(state.history.past.length).toBe(initialState.history.past.length);
   });
 
-  it("rejects a self-loop connection update", () => {
+  it("moves an end onto the other end's object: a self-loop, in one history entry", () => {
     const initialState = createInteractiveCanvasState(makeConnectionDocument());
 
     const state = reduceInteractiveCanvasState(initialState, {
@@ -1412,10 +1412,10 @@ describe("interactive canvas: connection actions", () => {
       patch: { to: { objectId: "process-a", anchor: "left" } },
     });
 
-    expect(state).toBe(initialState);
-    expect(state.document.connections.find((connection) => connection.id === "connection-a")?.to.objectId)
-      .toBe("process-b");
-    expect(state.history.past.length).toBe(initialState.history.past.length);
+    const loop = state.document.connections.find((connection) => connection.id === "connection-a")!;
+    expect(loop.from.objectId).toBe("process-a");
+    expect(loop.to).toEqual({ objectId: "process-a", anchor: "left" });
+    expect(state.history.past.length).toBe(initialState.history.past.length + 1);
   });
 
   it("deletes a connection and its connection annotations", () => {
@@ -1745,17 +1745,22 @@ describe("interactive canvas: quickConnect action (3.3.2)", () => {
     ).toBe(false);
   });
 
-  it("rejects a self-connect to the same object", () => {
+  it("connects an object to itself: a drop on the source makes a self-loop", () => {
     const initialState = createInteractiveCanvasState(makeConnectionDocument());
 
     const state = reduceInteractiveCanvasState(initialState, {
       type: "canvas.quickConnect",
       fromObjectId: "process-a",
       fromAnchor: "right",
-      drop: { objectId: "process-a", anchor: "left" },
+      drop: { objectId: "process-a", anchor: "right" },
     });
 
-    expect(state).toBe(initialState);
+    expect(state.document.objects).toHaveLength(initialState.document.objects.length);
+    expect(state.document.connections).toHaveLength(initialState.document.connections.length + 1);
+    const loop = state.document.connections.at(-1)!;
+    expect(loop.from).toEqual({ objectId: "process-a", anchor: "right" });
+    expect(loop.to).toEqual({ objectId: "process-a", anchor: "right" });
+    expect(state.selection).toEqual({ kind: "connection", connectionId: loop.id });
   });
 
   it("rejects an unknown drop target", () => {

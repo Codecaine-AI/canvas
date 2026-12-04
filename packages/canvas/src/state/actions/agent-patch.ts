@@ -3,20 +3,22 @@
 /**
  * canvas.applyAgentPatch — the agent apply path (KERNEL-PROPOSAL §2.3–2.4).
  *
- * Folds a CanvasAgentPatchOperation[] onto the document by reusing the same
- * per-domain logic the human actions use, then commits the result as ONE
- * withHistory entry stamped `source: "agent"` — a single ⌘Z reverts the
- * whole patch, and `lastChange` carries changed-id sets for objects,
- * connections, and annotations.
+ * `applyAgentPatchOperations` is the pure fold: a CanvasAgentPatchOperation[]
+ * onto a document, by the same per-domain logic the human actions use. It
+ * reads no state and writes none, so a host with no reducer (the docs server)
+ * applies a patch with it and lands the document Studio lands.
+ * `handleApplyAgentPatch` commits that fold as ONE withHistory entry stamped
+ * `source: "agent"` — a single ⌘Z reverts the whole patch, and `lastChange`
+ * carries changed-id sets for objects, connections, and annotations.
  * A description-only patch touches no changed-id set but still produces that
  * one history entry.
  *
- * Error policy: this is a reducer, so it cannot log or throw usefully — an
- * operation referencing an unknown objectId/connectionId/annotationId (or an
+ * Error policy: the fold cannot log or throw usefully — an operation
+ * referencing an unknown objectId/connectionId/annotationId (or an
  * addObject/addConnection/addAnnotation whose id, endpoints, or target are
- * invalid) is SKIPPED and the remaining operations still apply. Callers who
- * need strict validation should pre-validate against the document before
- * dispatching.
+ * invalid) is SKIPPED and the remaining operations still apply. The result
+ * names each skipped operation with its reason, so a caller that needs strict
+ * validation refuses the patch when `skipped` is not empty.
  *
  * parentId is NEVER written from patch ops: an added object's parentId is
  * nulled and updateObject patches have parentId stripped. After the whole
@@ -43,6 +45,8 @@ import { mergeObjectPatch, withoutDetail } from "./objects";
 import type {
   CanvasAction,
   CanvasAgentPatchOperation,
+  CanvasAgentPatchResult,
+  CanvasAgentPatchSkip,
   CanvasSelection,
   InteractiveCanvasState,
 } from "./types";
@@ -67,29 +71,44 @@ export function clearsAsUndefined<Patch extends object>(
   ) as { [K in keyof Patch]: Exclude<Patch[K], null> };
 }
 
+/** The board-metadata keys an updateBoardMeta op can set or clear. */
+const BOARD_META_KEYS = ["family", "cardinalityNotation"] as const;
+
 /**
- * Merge an updateBoardMeta op onto the document. A present `family` key sets
- * the family; `null` or an own `undefined` clears it. An omitted key leaves
- * it alone. Returns the same document when nothing changes.
+ * Merge an updateBoardMeta op onto the document. A present `family` or
+ * `cardinalityNotation` key sets that field; `null` or an own `undefined`
+ * clears it. An omitted key leaves its field alone. Returns the same document
+ * when nothing changes.
  */
 export function applyBoardMeta(
   document: InteractiveCanvasDocument,
   meta: Extract<CanvasAgentPatchOperation, { type: "updateBoardMeta" }>["meta"],
 ): InteractiveCanvasDocument {
-  if (!Object.prototype.hasOwnProperty.call(meta, "family")) return document;
-  const family = meta.family ?? undefined;
-  if (document.family === family) return document;
-  if (family === undefined) {
-    const { family: _cleared, ...rest } = document;
-    return rest;
+  let next = document;
+  for (const key of BOARD_META_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(meta, key)) continue;
+    const value = meta[key] ?? undefined;
+    if (next[key] === value) continue;
+    if (value === undefined) {
+      const { [key]: _cleared, ...rest } = next;
+      next = rest;
+    } else {
+      next = { ...next, [key]: value };
+    }
   }
-  return { ...document, family };
+  return next;
 }
 
+/**
+ * Fold one operation onto the accumulator. Returns the reason when the
+ * operation is skipped, and undefined when it applied. An operation that asks
+ * for what the document already holds (an unchanged title, a status already
+ * set) applied: the document is where the operation wanted it.
+ */
 function applyOperation(
   accumulator: PatchAccumulator,
   operation: CanvasAgentPatchOperation,
-): void {
+): string | undefined {
   const { document } = accumulator;
 
   switch (operation.type) {
@@ -98,7 +117,8 @@ function applyOperation(
       // canvas.updateDocumentTitle): trim, and treat an empty or unchanged
       // title as nothing to do — a board is never left nameless.
       const title = operation.title.trim();
-      if (!title || document.title === title) return;
+      if (!title) return "the title is empty: a board is never left nameless";
+      if (document.title === title) return;
       accumulator.document = { ...document, title };
       return;
     }
@@ -115,7 +135,9 @@ function applyOperation(
     case "addObject": {
       // Colliding id → skip (agent ids are minted upstream against the
       // baseline document; a collision means the op is stale).
-      if (document.objects.some((object) => object.id === operation.object.id)) return;
+      if (document.objects.some((object) => object.id === operation.object.id)) {
+        return `object id "${operation.object.id}" is already on the board`;
+      }
       accumulator.document = {
         ...document,
         // parentId is derived, never written — see module doc. A new object
@@ -130,7 +152,7 @@ function applyOperation(
     }
     case "updateObject": {
       const existing = document.objects.find((object) => object.id === operation.objectId);
-      if (!existing) return; // unknown id → skip
+      if (!existing) return `no object "${operation.objectId}" on the board`;
       // Strip parentId — membership is derived from geometry downstream.
       const { parentId: _ignored, ...patch } = clearsAsUndefined(operation.patch);
       accumulator.document = {
@@ -146,9 +168,12 @@ function applyOperation(
       const { connection } = operation;
       // Endpoints must resolve against the document as patched so far (an
       // object added by an earlier op in the same patch counts).
-      if (!hasValidEndpoint(document, connection.from)) return;
-      if (!hasValidEndpoint(document, connection.to)) return;
-      if (connection.from.objectId === connection.to.objectId) return;
+      if (!hasValidEndpoint(document, connection.from)) {
+        return `connection "${connection.id}" starts on "${connection.from.objectId}", which is not on the board`;
+      }
+      if (!hasValidEndpoint(document, connection.to)) {
+        return `connection "${connection.id}" ends on "${connection.to.objectId}", which is not on the board`;
+      }
       const id = document.connections.some((candidate) => candidate.id === connection.id)
         ? nextId(
             "connection",
@@ -166,7 +191,7 @@ function applyOperation(
       const existing = document.connections.find(
         (connection) => connection.id === operation.connectionId,
       );
-      if (!existing) return; // unknown id → skip
+      if (!existing) return `no connection "${operation.connectionId}" on the board`;
       // Waypoints apply verbatim — they are part of the agent's routing
       // steering surface; post-reduce reconcile still clears them when an
       // endpoint object later moves asymmetrically.
@@ -183,19 +208,21 @@ function applyOperation(
     }
     case "addAnnotation": {
       const annotations = document.annotations ?? [];
-      if (annotations.some((annotation) => annotation.id === operation.annotation.id)) return;
+      if (annotations.some((annotation) => annotation.id === operation.annotation.id)) {
+        return `annotation id "${operation.annotation.id}" is already on the board`;
+      }
       const { target } = operation.annotation;
       if (
         target.kind === "object" &&
         !document.objects.some((object) => object.id === target.objectId)
       ) {
-        return;
+        return `annotation "${operation.annotation.id}" targets object "${target.objectId}", which is not on the board`;
       }
       if (
         target.kind === "connection" &&
         !document.connections.some((connection) => connection.id === target.connectionId)
       ) {
-        return;
+        return `annotation "${operation.annotation.id}" targets connection "${target.connectionId}", which is not on the board`;
       }
       accumulator.document = {
         ...document,
@@ -212,8 +239,10 @@ function applyOperation(
       const existing = annotations.find(
         (annotation) => annotation.id === operation.annotationId,
       );
-      if (!existing) return;
-      if (existing.replies.some((reply) => reply.id === operation.reply.id)) return;
+      if (!existing) return `no annotation "${operation.annotationId}" on the board`;
+      if (existing.replies.some((reply) => reply.id === operation.reply.id)) {
+        return `reply id "${operation.reply.id}" is already in annotation "${operation.annotationId}"`;
+      }
       accumulator.document = {
         ...document,
         annotations: annotations.map((annotation) =>
@@ -230,7 +259,8 @@ function applyOperation(
       const existing = annotations.find(
         (annotation) => annotation.id === operation.annotationId,
       );
-      if (!existing || existing.status === operation.status) return;
+      if (!existing) return `no annotation "${operation.annotationId}" on the board`;
+      if (existing.status === operation.status) return;
       accumulator.document = {
         ...document,
         annotations: annotations.map((annotation) =>
@@ -244,7 +274,7 @@ function applyOperation(
     }
     case "removeObject": {
       const existing = document.objects.find((object) => object.id === operation.objectId);
-      if (!existing) return; // unknown id → skip
+      if (!existing) return `no object "${operation.objectId}" on the board`;
       // Mirror handleDeleteSelection: deleting a section deletes its recorded
       // descendants, and connections touching any removed object cascade away.
       const idSet = new Set([operation.objectId]);
@@ -284,7 +314,7 @@ function applyOperation(
     }
     case "removeConnection": {
       if (!document.connections.some((connection) => connection.id === operation.connectionId)) {
-        return; // unknown id → skip
+        return `no connection "${operation.connectionId}" on the board`;
       }
       accumulator.document = removeConnection(document, operation.connectionId);
       accumulator.changedConnectionIds.add(operation.connectionId);
@@ -320,35 +350,71 @@ function pruneSelection(
   return selection;
 }
 
-export function handleApplyAgentPatch(
-  state: InteractiveCanvasState,
-  action: Extract<CanvasAction, { type: "canvas.applyAgentPatch" }>,
-): InteractiveCanvasState {
+/**
+ * Apply `operations` to `document`, in order, and return the document they
+ * leave. Pure: no state, no history, no selection.
+ *
+ * - `document` is the patched document with section membership reconciled
+ *   from geometry (module doc), or the input document itself when no
+ *   operation changed anything.
+ * - `applied` holds each operation the document now reflects, in order.
+ * - `skipped` holds each operation that could not apply (an unknown id, a
+ *   colliding id, an endpoint or annotation target that is not on the board,
+ *   an empty title), with its position in `operations` and the reason. The
+ *   operations after a skipped one still apply.
+ * - The changed-id lists name what the applied operations touched, cascades
+ *   included.
+ *
+ * The reducer's post-reduce passes (section auto-grow and the waypoint
+ * reconcile, ./reducer.ts) compare the documents before and after an action,
+ * so they stay with the reducer.
+ */
+export function applyAgentPatchOperations(
+  document: InteractiveCanvasDocument,
+  operations: readonly CanvasAgentPatchOperation[],
+): CanvasAgentPatchResult {
   const accumulator: PatchAccumulator = {
-    document: state.document,
+    document,
     changedObjectIds: new Set(),
     changedConnectionIds: new Set(),
     changedAnnotationIds: new Set(),
   };
-  for (const operation of action.operations) {
-    applyOperation(accumulator, operation);
-  }
-  // Every operation skipped / no-op'd → no history entry, no halo.
-  if (accumulator.document === state.document) return state;
+  const applied: CanvasAgentPatchOperation[] = [];
+  const skipped: CanvasAgentPatchSkip[] = [];
+  operations.forEach((operation, index) => {
+    const reason = applyOperation(accumulator, operation);
+    if (reason === undefined) applied.push(operation);
+    else skipped.push({ index, operation, reason });
+  });
+  return {
+    // Membership reconciles from geometry after every batch; nothing else is
+    // derived, so every section keeps the size the patch gave it.
+    document: accumulator.document === document ? document : reconcileSectionMembership(accumulator.document),
+    applied,
+    skipped,
+    changedObjectIds: [...accumulator.changedObjectIds],
+    changedConnectionIds: [...accumulator.changedConnectionIds],
+    changedAnnotationIds: [...accumulator.changedAnnotationIds],
+  };
+}
 
-  // Membership reconciles from geometry after every batch; nothing else is
-  // derived, so every section keeps the size the patch gave it.
-  accumulator.document = reconcileSectionMembership(accumulator.document);
+export function handleApplyAgentPatch(
+  state: InteractiveCanvasState,
+  action: Extract<CanvasAction, { type: "canvas.applyAgentPatch" }>,
+): InteractiveCanvasState {
+  const result = applyAgentPatchOperations(state.document, action.operations);
+  // Every operation skipped / no-op'd → no history entry, no halo.
+  if (result.document === state.document) return state;
 
   return withHistory(
-    { ...state, selection: pruneSelection(state.selection, accumulator.document) },
-    accumulator.document,
+    { ...state, selection: pruneSelection(state.selection, result.document) },
+    result.document,
     {
       source: "agent",
       summary: action.summary ?? "Agent edit",
-      changedObjectIds: [...accumulator.changedObjectIds],
-      changedConnectionIds: [...accumulator.changedConnectionIds],
-      changedAnnotationIds: [...accumulator.changedAnnotationIds],
+      changedObjectIds: result.changedObjectIds,
+      changedConnectionIds: result.changedConnectionIds,
+      changedAnnotationIds: result.changedAnnotationIds,
     },
   );
 }

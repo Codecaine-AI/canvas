@@ -17,7 +17,39 @@ export type InteractiveCanvasObjectType =
   | "ellipse"
   | "triangle"
   | "octagon"
-  | "icon";
+  | "icon"
+  // The data-model family: a record drawn as a title and field rows, styled
+  // like the Docs state-shape block. It is the one type that holds rows and
+  // collapses (objects/entity/layout.ts).
+  | "entity";
+
+/** The key badge an entity row can carry: primary key, foreign key or both. */
+export const CANVAS_ENTITY_ROW_KEYS = ["PK", "FK", "PK FK"] as const;
+
+export type CanvasEntityRowKey = (typeof CANVAS_ENTITY_ROW_KEYS)[number];
+
+const CANVAS_ENTITY_ROW_KEY_SET: ReadonlySet<string> = new Set(CANVAS_ENTITY_ROW_KEYS);
+
+export function isCanvasEntityRowKey(value: unknown): value is CanvasEntityRowKey {
+  return typeof value === "string" && CANVAS_ENTITY_ROW_KEY_SET.has(value);
+}
+
+/** One field row of a `type: "entity"` object, in display order. */
+export type CanvasEntityRow = {
+  /**
+   * Unique in the entity. It stays fixed when the row is renamed or moved, so
+   * a wire attaches by this id (`CanvasConnectionEndpoint.rowId`), not by name.
+   */
+  id: string;
+  /** The field name. */
+  name: string;
+  /** The field type, as written. A quoted literal paints in the string color. */
+  type?: string | undefined;
+  /** Draws a key badge at the row start. */
+  key?: CanvasEntityRowKey | undefined;
+  /** True draws `?` after the name. */
+  optional?: boolean | undefined;
+};
 
 // (The legacy color enums — InteractiveCanvasTone, CanvasPaletteToken,
 // CanvasSectionTint — died in the P1 color cutover, OBJECT-DEF-OVERHAUL.md

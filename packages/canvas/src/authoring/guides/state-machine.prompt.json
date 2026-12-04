@@ -21,6 +21,33 @@
     },
     {
       "type": "section",
+      "id": "sec-story",
+      "tag": "story_and_feel",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-story-1",
+              "content": [
+                "Focal point: the main active state anchors the normal lifecycle so readers grasp forward progress first and edge transitions second."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-story-2",
+              "content": [
+                "Make the recurring cycle the main path when the protocol has no terminal state, and keep retries that stay in one state tight to their host state."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
       "id": "sec-limits",
       "tag": "budget",
       "children": [
@@ -93,7 +120,7 @@
               "type": "listItem",
               "id": "item-wires-2",
               "content": [
-                "Use routed self-loops for in-state retries or heartbeats when supported by `connect`; otherwise note the self-transition on a nearby sticky."
+                "Use a routed self-loop for an in-state retry or heartbeat: call `connect` with the state as both `from` and `to`, and label it with its trigger."
               ]
             }
           ]

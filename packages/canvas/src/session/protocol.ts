@@ -71,6 +71,7 @@ export type AgentPatchOperation =
           | "data-model"
           | null
           | undefined;
+        cardinalityNotation?: "text" | "crows-foot" | null | undefined;
       };
     }
   | { type: "addObject"; object: Record<string, unknown> }

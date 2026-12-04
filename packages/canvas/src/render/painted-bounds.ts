@@ -15,17 +15,20 @@
  * connectionLabelChipRect). Pure, deterministic, Node-safe — no DOM.
  */
 
+import { cardinalityEndBounds, cardinalityEnds } from "../connectors/cardinality";
 import { routeConnection } from "../connectors/routing";
+import { entityCardBounds, isEntity } from "../objects/entity/layout";
 import { placedLabelPoint } from "../connectors/label-placement";
 import { belowExtendedBoundsPx } from "../objects/text-slots";
 import { sectionTitleChipWorldRect } from "../objects/section/title-chip-geometry";
 import { titleChipHasContent } from "../objects/section/title-chip-layout";
 import { connectionLabelChipRect } from "./static-svg";
 import { normalizeCanvasStyle, type CanvasStyle } from "../theme/canvas-style";
-import type {
-  InteractiveCanvasConnection,
-  InteractiveCanvasDocument,
-  InteractiveCanvasObject,
+import {
+  cardinalityNotationOf,
+  type InteractiveCanvasConnection,
+  type InteractiveCanvasDocument,
+  type InteractiveCanvasObject,
 } from "../state/schema";
 
 /** Axis-aligned world-space rect. Structurally identical to CanvasBounds. */
@@ -66,12 +69,15 @@ export function rectsIntersect(a: Rect, b: Rect): boolean {
  * (scale 1) title chip. Chip counter-scale at a specific camera zoom is the
  * caller's concern (see render/views.ts): world-space painted bounds are
  * measured at zoom 1. `canvasStyle` (partial bags normalized) sizes the title
- * chip the way the renderer draws it.
+ * chip the way the renderer draws it. An entity card's extent is the box its
+ * layout gives, the pill when collapsed.
  */
 export function objectPaintedBounds(
   object: InteractiveCanvasObject,
   canvasStyle?: Partial<CanvasStyle>,
 ): Rect {
+  // An entity card paints the box its rows give (objects/entity/layout.ts).
+  if (isEntity(object)) return entityCardBounds(object);
   // belowExtendedBoundsPx returns the glyph box ∪ caption band (the name
   // lines, sized in the style's name font) in object-local
   // coordinates (glyph box alone for types without a below band, or when
@@ -117,7 +123,7 @@ function routedConnectionBounds(
   const toObject = objectsById.get(connection.to.objectId);
   if (!fromObject || !toObject) return null;
 
-  const routed = routeConnection(fromObject, toObject, connection, obstacles, canvasStyle);
+  const routed = routeConnection(fromObject, toObject, connection, obstacles, canvasStyle, document.connections);
   const points = routed.points && routed.points.length > 0
     ? routed.points
     : [routed.start, routed.end];
@@ -133,13 +139,19 @@ function routedConnectionBounds(
   if (label) {
     rect = unionRects(rect, connectionLabelChipRect(label, placedLabelPoint(routed, connection, document, canvasStyle), canvasStyle));
   }
+  // The cardinality marks at the ends: a text mark sits beside the wire, and a
+  // crow's foot spreads across it.
+  for (const end of cardinalityEnds(routed, connection, cardinalityNotationOf(document), canvasStyle)) {
+    const marks = cardinalityEndBounds(end);
+    if (marks) rect = unionRects(rect, marks);
+  }
   return rect;
 }
 
 /**
  * The world-space painted extent of one connection: the bounding box of its
  * production-routed polyline (elbow corners, obstacle detours and all) plus
- * its label chip when labeled. Routes against the WHOLE document's objects —
+ * its label chip when labeled and its cardinality marks. Routes against the WHOLE document's objects —
  * the same obstacle set the live board routes against — so the measured route
  * is the drawn route. Returns null when either endpoint object is missing.
  * `canvasStyle` (partial bags normalized) sizes the label chip.

@@ -21,6 +21,33 @@
     },
     {
       "type": "section",
+      "id": "sec-story",
+      "tag": "story_and_feel",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-story-1",
+              "content": [
+                "Focal point: when one gateway or coordinator drives the main interaction, give it the clearest central position on the caller-to-dependency path."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-story-2",
+              "content": [
+                "Leave extra breathing room where calls cross section boundaries so cross-zone contracts stand out instead of blending into an undifferentiated grid."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
       "id": "sec-limits",
       "tag": "budget",
       "children": [

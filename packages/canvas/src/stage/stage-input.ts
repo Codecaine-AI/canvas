@@ -22,6 +22,7 @@
  * | `PanEnded`        | The pan's pointer went up or was cancelled, or `navigation` went off during a pan.     |
  * | `Pointer`         | With `pointer`: a press, gesture moves, the release, hover moves and the leave.        |
  * | `Clicked`         | With `clicks`: a click on an object, a section title chip or the object layer itself.  |
+ * | `EntityToggleClicked` | A click on an entity card's collapse toggle (`data-canvas-entity-toggle`). Always reported. |
  * | `DoubleClicked`   | With `pointer`: a double click on the stage.                                           |
  * | `ContextMenu`     | With a context menu flag: a right click on an object or title chip, or the object layer. |
  *
@@ -46,6 +47,14 @@
  * document half (the anchor-dot proximity pass, the outline veto and the
  * world-space fallback) needs the document and stays with the editor.
  *
+ * The entity toggle: a press that starts on an entity card's collapse toggle
+ * and ends as a click within `TOGGLE_CLICK_SLOP_PX` of where it started is
+ * `EntityToggleClicked`, and it is not also `Clicked`. The mount reads the
+ * toggle from the press, not from the click's target: a pan that captured the
+ * pointer moves the click to the stage. The mount only reports it. The editor
+ * stores `collapsed` on the object, and the read-only viewer keeps it in its
+ * own state (stage/viewer/CanvasViewer.ts).
+ *
  * Chrome: an event whose target is inside `[data-canvas-chrome]` (toolbars,
  * panels, menus, popups, in-place editors) is ignored, so chrome keeps its
  * own clicks, drags and wheel.
@@ -54,7 +63,7 @@
  * - a wheel over the stage is cancelled while `navigation` is on;
  * - a press that starts a pan is cancelled and stopped, and the stage
  *   captures its pointer;
- * - a click on an object or a section title chip is stopped;
+ * - a click on an object, a section title chip or an entity toggle is stopped;
  * - a double click on a connector is stopped, and with `pointer` one on a
  *   section or its title chip is cancelled and stopped;
  * - a reported right click is cancelled and stopped;
@@ -237,6 +246,8 @@ export const StageInputResult = UiSchema.TaggedEnum({
   PanEnded: {},
   Pointer: { phase: StagePointerPhaseSchema, pointerId: Schema.Number, ...pointFields },
   Clicked: pointFields,
+  /** A click on the collapse toggle of the entity card `objectId`. */
+  EntityToggleClicked: { objectId: Schema.String },
   /**
    * `sectionObjectId` is the section whose button holds the target (its
    * `data-canvas-object-type="section"` ancestor), or null: a double click
@@ -284,6 +295,18 @@ type StageInputArgs = typeof StageInputArgs.Type;
 // ---------------------------------------------------------------------------
 
 const CHROME_SELECTOR = "[data-canvas-chrome]";
+const ENTITY_TOGGLE_ATTRIBUTE = "data-canvas-entity-toggle";
+
+/** A press that ends farther than this from where it started was a drag, not a click on the toggle. */
+const TOGGLE_CLICK_SLOP_PX = 4;
+
+/**
+ * The entity card whose collapse toggle holds `target`, or null. The toggle
+ * is an SVG rect inside the card's button (objects/entity/def.ts).
+ */
+function entityToggleObjectId(target: Element): string | null {
+  return target.closest(`[${ENTITY_TOGGLE_ATTRIBUTE}]`)?.getAttribute(ENTITY_TOGGLE_ATTRIBUTE) || null;
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -566,8 +589,32 @@ function trackStageInput(
   };
 
   // --- click, double click, context menu ----------------------------------
+  /** The entity toggle the last primary press started on, and where. */
+  let togglePress: { objectId: string; x: number; y: number } | null = null;
+
+  // Capture phase, and attached before the pan's own capture listener, so the
+  // press is read although a pan claims and stops it.
+  const onTogglePress = (event: PointerEvent) => {
+    togglePress = null;
+    if (event.button !== 0 || inChrome(event.target)) return;
+    const objectId = entityToggleObjectId(targetOf(event));
+    if (objectId !== null) togglePress = { objectId, x: event.clientX, y: event.clientY };
+  };
+
   const onClick = (event: MouseEvent) => {
+    const pressed = togglePress;
+    togglePress = null;
     if (inChrome(event.target)) return;
+    if (
+      pressed &&
+      Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= TOGGLE_CLICK_SLOP_PX
+    ) {
+      // The toggle's click never reaches a host's own click handler, and it
+      // selects nothing.
+      event.stopPropagation();
+      emit(StageInputResult.EntityToggleClicked({ objectId: pressed.objectId }));
+      return;
+    }
     const target = targetOf(event);
     const hit = resolveDomHit(target);
     // An object's click never reached a host's own click handler.
@@ -644,6 +691,7 @@ function trackStageInput(
   };
 
   const always = new AbortController();
+  stage.addEventListener("pointerdown", onTogglePress, { capture: true, signal: always.signal });
   stage.addEventListener("click", onClick, { signal: always.signal });
   stage.addEventListener("dblclick", onDoubleClick, { signal: always.signal });
   stage.addEventListener("contextmenu", onContextMenu, { signal: always.signal });

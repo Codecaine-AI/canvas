@@ -7,7 +7,9 @@ import type {
   CanvasAnnotationThread,
   InteractiveCanvasAnnotation,
 } from "./annotations";
+import { isCanvasCardinality } from "./connections";
 import type {
+  CanvasConnectionCardinality,
   CanvasConnectionEndpoint,
   CanvasConnectionStyle,
   CanvasArrowDirection,
@@ -17,10 +19,11 @@ import { Data, Effect } from "effect";
 import { runSyncFacade } from "../../lib/facade";
 import { isCanvasColor } from "./colors";
 import type { CanvasColor } from "./colors";
-import { isCanvasDiagramFamily } from "./document";
+import { isCanvasCardinalityNotation, isCanvasDiagramFamily } from "./document";
 import type { InteractiveCanvasDocument } from "./document";
-import { CANVAS_ICON_GLYPHS } from "./object-types";
+import { CANVAS_ICON_GLYPHS, isCanvasEntityRowKey } from "./object-types";
 import type {
+  CanvasEntityRow,
   CanvasIconGlyph,
   CanvasShapeDirection,
   InteractiveCanvasObjectType,
@@ -98,8 +101,146 @@ function isCanvasObjectType(value: unknown): value is InteractiveCanvasObjectTyp
     value === "ellipse" ||
     value === "triangle" ||
     value === "octagon" ||
-    value === "icon"
+    value === "icon" ||
+    // The data-model family's record card:
+    value === "entity"
   );
+}
+
+/** The entity-only fields of an object, as the validator stores them. */
+type EntityFields = Pick<InteractiveCanvasObject, "stereotype" | "rows" | "methods" | "collapsed" | "stateShapeRef">;
+
+/**
+ * The entity-only fields of a `type: "entity"` object, or null when a row is
+ * broken. Rows are hard-validated where a wire depends on them: each needs a
+ * stable id, unique in the entity, and a string name. Everything that only
+ * costs a detail is soft: an unknown key badge, a non-string type, or a
+ * malformed stereotype, methods list, collapsed flag or state-shape link is
+ * dropped with a warning. An entity always gets a `rows` array.
+ */
+function parseEntityFields(
+  raw: Record<string, unknown>,
+  path: string,
+  issues: CanvasValidationIssue[],
+  warnings: CanvasValidationIssue[],
+): EntityFields | null {
+  const rows: CanvasEntityRow[] = [];
+  if (raw.rows !== undefined && !Array.isArray(raw.rows)) {
+    issues.push({ path: `${path}.rows`, message: "Entity rows must be an array." });
+    return null;
+  }
+  const rowIds = new Set<string>();
+  let rowsValid = true;
+  for (const [index, rawRow] of ((raw.rows as unknown[] | undefined) ?? []).entries()) {
+    const rowPath = `${path}.rows[${index}]`;
+    if (!isRecord(rawRow)) {
+      issues.push({ path: rowPath, message: "Entity row must be a record." });
+      rowsValid = false;
+      continue;
+    }
+    if (!isId(rawRow.id)) {
+      issues.push({ path: `${rowPath}.id`, message: "Entity row id must be stable ASCII and start with a letter or number." });
+      rowsValid = false;
+      continue;
+    }
+    if (rowIds.has(rawRow.id)) {
+      issues.push({ path: `${rowPath}.id`, message: `Duplicate entity row id: ${rawRow.id}` });
+      rowsValid = false;
+      continue;
+    }
+    if (typeof rawRow.name !== "string") {
+      issues.push({ path: `${rowPath}.name`, message: "Entity row name is required (a string)." });
+      rowsValid = false;
+      continue;
+    }
+    rowIds.add(rawRow.id);
+    const row: CanvasEntityRow = { id: rawRow.id, name: rawRow.name };
+    if (rawRow.type !== undefined && rawRow.type !== null) {
+      if (typeof rawRow.type === "string") {
+        if (rawRow.type !== "") row.type = rawRow.type;
+      } else {
+        warnings.push({ path: `${rowPath}.type`, message: "Entity row type must be a string; it was dropped." });
+      }
+    }
+    if (rawRow.key !== undefined && rawRow.key !== null) {
+      if (isCanvasEntityRowKey(rawRow.key)) {
+        row.key = rawRow.key;
+      } else {
+        warnings.push({
+          path: `${rowPath}.key`,
+          message: `Unknown entity row key ${JSON.stringify(rawRow.key)}; it was dropped.`,
+        });
+      }
+    }
+    if (rawRow.optional !== undefined && rawRow.optional !== null) {
+      if (typeof rawRow.optional === "boolean") {
+        if (rawRow.optional) row.optional = true;
+      } else {
+        warnings.push({ path: `${rowPath}.optional`, message: "Entity row optional must be a boolean; it was dropped." });
+      }
+    }
+    rows.push(row);
+  }
+  if (!rowsValid) return null;
+
+  const fields: EntityFields = { rows };
+  const softString = (key: "stereotype" | "stateShapeRef") => {
+    const value = raw[key];
+    if (value === undefined || value === null) return;
+    if (typeof value !== "string") {
+      warnings.push({ path: `${path}.${key}`, message: `${key} must be a string; it was dropped.` });
+      return;
+    }
+    if (value.trim() !== "") fields[key] = value.trim();
+  };
+  softString("stereotype");
+  softString("stateShapeRef");
+  if (raw.methods !== undefined && raw.methods !== null) {
+    if (Array.isArray(raw.methods) && raw.methods.every((method) => typeof method === "string")) {
+      if (raw.methods.length > 0) fields.methods = [...(raw.methods as string[])];
+    } else {
+      warnings.push({ path: `${path}.methods`, message: "methods must be an array of strings; it was dropped." });
+    }
+  }
+  if (raw.collapsed !== undefined && raw.collapsed !== null) {
+    if (typeof raw.collapsed === "boolean") {
+      if (raw.collapsed) fields.collapsed = true;
+    } else {
+      warnings.push({ path: `${path}.collapsed`, message: "collapsed must be a boolean; it was dropped." });
+    }
+  }
+  return fields;
+}
+
+/**
+ * A connection's cardinality marks, soft-validated like `color`: an unknown
+ * value is dropped with a warning, and the end draws no mark. Returns
+ * undefined when no end keeps a mark.
+ */
+function normalizeCardinality(
+  value: unknown,
+  path: string,
+  warnings: CanvasValidationIssue[],
+): CanvasConnectionCardinality | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value)) {
+    warnings.push({ path, message: "cardinality must be an object; it was dropped." });
+    return undefined;
+  }
+  const cardinality: CanvasConnectionCardinality = {};
+  for (const end of ["from", "to"] as const) {
+    const raw = value[end];
+    if (raw === undefined || raw === null) continue;
+    if (isCanvasCardinality(raw)) {
+      cardinality[end] = raw;
+    } else {
+      warnings.push({
+        path: `${path}.${end}`,
+        message: `Unknown cardinality ${JSON.stringify(raw)}; it was dropped. Use "1", "0..1", "0..*" or "1..*".`,
+      });
+    }
+  }
+  return cardinality.from !== undefined || cardinality.to !== undefined ? cardinality : undefined;
 }
 
 /**
@@ -257,6 +398,7 @@ function normalizeEndpoint(
   path: string,
   objectIds: Set<string>,
   issues: CanvasValidationIssue[],
+  warnings: CanvasValidationIssue[],
 ): CanvasConnectionEndpoint | null {
   if (!isRecord(value) || !isId(value.objectId)) {
     issues.push({ path, message: "Connection endpoint must contain an objectId." });
@@ -289,9 +431,32 @@ function normalizeEndpoint(
     }
     position = [value.position[0], value.position[1]];
   }
+  // The row attachment is soft-validated: a malformed id is dropped with a
+  // warning and the end falls back to the card edge, as a missing row does.
+  // A row end leaves from the left or right end of its row, so any other
+  // explicit side is dropped and the router picks.
+  let rowId: string | undefined;
+  let rowAnchor = anchor as CanvasConnectionEndpoint["anchor"];
+  if (value.rowId !== undefined && value.rowId !== null) {
+    if (isId(value.rowId)) {
+      rowId = value.rowId;
+      if (rowAnchor !== undefined && rowAnchor !== "left" && rowAnchor !== "right") {
+        warnings.push({
+          path: `${path}.anchor`,
+          message: `A row end attaches on "left" or "right"; anchor "${rowAnchor}" was dropped.`,
+        });
+        rowAnchor = undefined;
+      }
+    } else {
+      warnings.push({ path: `${path}.rowId`, message: "Endpoint rowId must be a stable id; it was dropped." });
+    }
+  }
   return {
     objectId: value.objectId,
-    anchor: anchor as CanvasConnectionEndpoint["anchor"],
+    // Spread (not `rowId: undefined`) so an endpoint without a row keeps
+    // exactly the key set it had before the field existed.
+    ...(rowId !== undefined ? { rowId } : null),
+    anchor: rowAnchor,
     position,
   };
 }
@@ -454,6 +619,10 @@ export function validateInteractiveCanvasDocument(value: unknown): CanvasValidat
       }
     }
 
+    // The entity-only fields. Every other type drops them.
+    const entity = rawObject.type === "entity" ? parseEntityFields(rawObject, path, issues, warnings) : undefined;
+    if (entity === null) continue;
+
     objects.push({
       id,
       type: rawObject.type,
@@ -492,6 +661,9 @@ export function validateInteractiveCanvasDocument(value: unknown): CanvasValidat
       direction,
       author: typeof rawObject.author === "string" ? rawObject.author : undefined,
       icon,
+      // Spread, so every other type keeps exactly the key set it had before
+      // the entity fields existed.
+      ...entity,
     });
   }
 
@@ -536,8 +708,8 @@ export function validateInteractiveCanvasDocument(value: unknown): CanvasValidat
       continue;
     }
     const id = validateUniqueId(rawConnection.id, `${path}.id`, ids, issues);
-    const from = normalizeEndpoint(rawConnection.from, `${path}.from`, objectIds, issues);
-    const to = normalizeEndpoint(rawConnection.to, `${path}.to`, objectIds, issues);
+    const from = normalizeEndpoint(rawConnection.from, `${path}.from`, objectIds, issues, warnings);
+    const to = normalizeEndpoint(rawConnection.to, `${path}.to`, objectIds, issues, warnings);
     if (!id || !from || !to) continue;
 
     let waypoints: Array<[number, number]> | undefined;
@@ -588,13 +760,20 @@ export function validateInteractiveCanvasDocument(value: unknown): CanvasValidat
       warnings,
     );
 
+    const cardinality = normalizeCardinality(rawConnection.cardinality, `${path}.cardinality`, warnings);
+
     connections.push({
       id,
       from,
       to,
       label: typeof rawConnection.label === "string" ? rawConnection.label : undefined,
       style: normalizeConnectionStyle(rawConnection.style),
-      arrow: isArrow(rawConnection.arrow) ? rawConnection.arrow : "forward",
+      // A connection that carries a cardinality mark and names no arrow draws
+      // no arrowhead (connections.ts connectionArrow): the marks say how the
+      // ends relate.
+      arrow: isArrow(rawConnection.arrow) ? rawConnection.arrow : cardinality ? "none" : "forward",
+      // Spread, so a connection without a mark keeps its earlier key set.
+      ...(cardinality !== undefined ? { cardinality } : null),
       color: connectionColor,
       waypoints,
       // NOTE: this object literal is a whitelist — a field missing here is
@@ -690,12 +869,25 @@ export function validateInteractiveCanvasDocument(value: unknown): CanvasValidat
     });
   }
 
+  // The cardinality notation is soft-validated the same way: an unknown value
+  // is dropped with a warning and the board draws the default, text ends.
+  const cardinalityNotation = isCanvasCardinalityNotation(value.cardinalityNotation)
+    ? value.cardinalityNotation
+    : undefined;
+  if (value.cardinalityNotation !== undefined && cardinalityNotation === undefined) {
+    warnings.push({
+      path: "$.cardinalityNotation",
+      message: `Unknown cardinalityNotation ${JSON.stringify(value.cardinalityNotation)}; it was dropped. Use "text" or "crows-foot".`,
+    });
+  }
+
   const document: InteractiveCanvasDocument = {
     schemaVersion: 1,
     id: value.id as string,
     title: typeof value.title === "string" ? value.title : undefined,
     description: typeof value.description === "string" ? value.description : undefined,
     ...(family !== undefined ? { family } : {}),
+    ...(cardinalityNotation !== undefined ? { cardinalityNotation } : {}),
     mode: "diagram",
     viewport: isRecord(value.viewport)
       ? {

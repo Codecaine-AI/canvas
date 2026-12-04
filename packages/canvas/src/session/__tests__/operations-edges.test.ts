@@ -94,7 +94,7 @@ describe("style_edge", () => {
     const schema = findOperationTool("style_edge")!.parameters as {
       properties: { patch: { properties: Record<string, unknown> } };
     };
-    expect(Object.keys(schema.properties.patch.properties).sort()).toEqual(["arrow", "style"]);
+    expect(Object.keys(schema.properties.patch.properties).sort()).toEqual(["arrow", "cardinality", "style"]);
   });
 
   test("returns the edge's numbered route even though it moved no geometry", () => {
@@ -181,18 +181,31 @@ describe("change_connection", () => {
     expect(edgeOf(anchored).waypoints).toBeUndefined();
   });
 
-  test("distinctness is judged against the edge as it will stand", () => {
+  test("an end repointed onto the other end's object makes a self-loop", () => {
     const session = edgeSession();
 
-    // The patch names only `from`; `to` is already "b", so this is a self-loop
-    // even though nothing in the payload repeats an id.
+    // The patch names only `from`; `to` is already "b".
     const result = runOp(session, "change_connection", {
       id: "e1",
       patch: { from: { objectId: "b" } },
     });
 
+    expect(result.isError).toBeUndefined();
+    expect(edgeOf(session).from.objectId).toBe("b");
+    expect(edgeOf(session).to.objectId).toBe("b");
+  });
+
+  test("route refuses corners on a self-loop, and names the tool that moves it", () => {
+    const session = edgeSession();
+    runOp(session, "change_connection", { id: "e1", patch: { from: { objectId: "b" } } });
+    const before = session.draft;
+
+    const result = runOp(session, "route", { id: "e1", points: [{ x: 400, y: 400 }] });
+
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("self-loops are not supported");
+    expect(result.text).toContain("e1 is a self-loop on b");
+    expect(result.text).toContain("change_connection");
+    expect(session.draft).toBe(before);
   });
 
   test("an endpoint object that is not on the board is refused", () => {

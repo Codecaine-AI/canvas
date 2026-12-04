@@ -4,9 +4,10 @@
  * Interactive canvas action model — public entry point.
  *
  * This path is a FROZEN export target: package.json maps
- * `@codecaine-ai/canvas/actions` here, so it stays a pure barrel whose
- * export surface is unchanged from the pre-split single-file module. The
- * implementation lives in ./actions/:
+ * `@codecaine-ai/canvas/actions` here, so it stays a pure barrel. Its export
+ * surface is the pre-split single-file module's, plus the pure patch fold
+ * `applyAgentPatchOperations` that hosts with no reducer apply a patch with.
+ * The implementation lives in ./actions/:
  *  - ./actions/types        — CanvasAction union, selection/tool/state types
  *  - ./actions/history      — withHistory (80-entry cap) + undo/redo
  *  - ./actions/waypoints    — stale-waypoint reconciliation (post-reduce
@@ -15,8 +16,9 @@
  *  - ./actions/geometry-ops — move/resize/geometries/parent/fit/align/distribute
  *  - ./actions/connections  — connector handlers + endpoint validators
  *  - ./actions/annotations  — annotation handlers
- *  - ./actions/agent-patch  — canvas.applyAgentPatch (agent apply path:
- *                             one history entry, source:"agent")
+ *  - ./actions/agent-patch  — applyAgentPatchOperations (the pure fold of a
+ *                             patch onto a document) and canvas.applyAgentPatch
+ *                             (one history entry, source:"agent")
  *  - ./actions/reducer      — state factory, thin action switch, entry point
  *  - ./actions/helpers      — nextId/selectedObjectIds shared across domains
  *
@@ -28,6 +30,8 @@
 export type {
   CanvasAction,
   CanvasAgentPatchOperation,
+  CanvasAgentPatchResult,
+  CanvasAgentPatchSkip,
   CanvasChangeSummary,
   CanvasClearablePatch,
   CanvasSelection,
@@ -42,6 +46,7 @@ export {
   objectTypeLabel,
 } from "./schema/object-defaults";
 export type { CanvasColorKind } from "./schema/object-defaults";
+export { applyAgentPatchOperations } from "./actions/agent-patch";
 export {
   buildSelectionContext,
   createInteractiveCanvasState,

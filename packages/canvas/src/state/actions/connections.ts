@@ -130,8 +130,8 @@ export function handleQuickConnect(
 
   const drop = action.drop;
   if ("objectId" in drop) {
-    // Connect to an existing object.
-    if (drop.objectId === action.fromObjectId) return state;
+    // Connect to an existing object. A drop on the source object makes a
+    // self-loop (connectors/self-loop.ts).
     const toObject = state.document.objects.find((object) => object.id === drop.objectId);
     if (!toObject) return state;
     const connection: InteractiveCanvasConnection = {
@@ -199,9 +199,9 @@ export function handleUpdateConnection(
   if (!hasValidEndpoint(state.document, action.patch.from)) return state;
   if (!hasValidEndpoint(state.document, action.patch.to)) return state;
 
+  // Both ends may land on one object: a self-loop (connectors/self-loop.ts).
   const mergedFrom = action.patch.from ?? existing.from;
   const mergedTo = action.patch.to ?? existing.to;
-  if (mergedFrom.objectId === mergedTo.objectId) return state;
 
   const endpointsChanged =
     endpointChanged(existing.from, mergedFrom) ||

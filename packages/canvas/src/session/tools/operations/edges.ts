@@ -83,6 +83,7 @@ import {
   routeConnection,
   waypointRouteBlockers,
 } from "../../../connectors/routing";
+import { isSelfLoop } from "../../../connectors/self-loop";
 import { connectionBoundsForObject } from "../../../objects/geometry";
 
 import {
@@ -101,7 +102,7 @@ import {
   RepointPatch,
   nullable,
 } from "../schemas";
-import type { ConnectionPatch, Endpoint } from "../schemas";
+import type { Cardinality, CardinalityPatch, ConnectionPatch, Endpoint } from "../schemas";
 
 /** The tolerance `routeWaypoints` judges a polyline orthogonal by. */
 const ORTHOGONAL_EPSILON_PX = 0.5;
@@ -149,17 +150,44 @@ function numberedRouteOf(
 // style_edge
 // ---------------------------------------------------------------------------
 
+/**
+ * The cardinality an edge stores after a `style_edge` patch: each named end
+ * takes its new value, "none" removes that end's mark, and an end left out
+ * keeps the mark it has. Undefined when no end keeps a mark, which is how the
+ * applier clears the field.
+ */
+function mergedCardinality(
+  stored: InteractiveCanvasConnection["cardinality"],
+  patch: CardinalityPatch,
+): Cardinality | undefined {
+  const merged: Cardinality = {};
+  for (const end of ["from", "to"] as const) {
+    const asked = patch[end];
+    const value = asked === undefined ? stored?.[end] : asked === "none" ? undefined : asked;
+    if (value !== undefined) merged[end] = value;
+  }
+  return merged.from !== undefined || merged.to !== undefined ? merged : undefined;
+}
+
 export const styleEdge = defineOperationTool({
   name: "style_edge",
   description:
-    "Redraw an edge's line and arrowheads. This is the wire's appearance only — recolor it with change_color and relabel it with update_text.",
+    "Redraw an edge's line, arrowheads and cardinality marks. This is the wire's appearance only — recolor it with change_color and relabel it with update_text. patch.cardinality sets the mark of an end (1, 0..1, 0..*, 1..*) or removes it (\"none\"); an end left out keeps its mark. The board's cardinalityNotation draws the marks as text or as crow's feet. An edge with a mark and no arrow of its own draws no arrowhead.",
   fields: { id: Id, patch: EdgeStylePatch },
   validate: (ctx, p) => {
     const errors = ctx.requireConnection(p.id);
     return errors.length > 0 ? errors : ctx.requireUnlockedEdge(p.id);
   },
-  apply: (ctx, p) =>
-    ctx.mergeConnection(p.id, p.patch as ConnectionPatch, `style_edge ${p.id}`),
+  apply: (ctx, p) => {
+    const { cardinality, ...drawn } = p.patch;
+    const patch: ConnectionMergePatch = {
+      ...drawn,
+      ...(cardinality !== undefined
+        ? { cardinality: mergedCardinality(connectionOf(ctx, p.id)!.cardinality, cardinality) }
+        : {}),
+    };
+    return ctx.mergeConnection(p.id, patch, `style_edge ${p.id}`);
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -169,19 +197,14 @@ export const styleEdge = defineOperationTool({
 export const changeConnection = defineOperationTool({
   name: "change_connection",
   description:
-    "Repoint an edge: move one end to another object, or to another side of the one it already meets. The edge alone moves — neither object changes. A manual route is dropped, because it described the old ends.",
+    "Repoint an edge: move one end to another object, to another side of the one it already meets, or on an entity card to another row (rowId, with anchor left or right). An end is replaced whole, so an end sent with no rowId leaves its row and meets the card edge. Both ends may name one object: that is a self-loop. The edge alone moves — neither object changes. A manual route is dropped, because it described the old ends.",
   fields: { id: Id, patch: RepointPatch },
   validate: (ctx, p) => {
-    // A patch usually carries one endpoint, so distinctness has to be judged
-    // against the edge AS IT WILL STAND: the side being repointed against the
-    // side already stored. Comparing the patch to itself would let an edge
-    // land on the object its other end already occupies.
-    const stored = connectionOf(ctx, p.id);
+    // An end may land on the object the other end is on: that is a self-loop.
     return [
       ...ctx.requireConnection(p.id),
       ...ctx.requireEndpoint("from", p.patch.from),
       ...ctx.requireEndpoint("to", p.patch.to),
-      ...ctx.requireDistinctEndpoints(p.patch.from ?? stored?.from, p.patch.to ?? stored?.to),
       // Both sides of the repoint: the region the wire is in now, and the one
       // it is being pulled into.
       ...ctx.requireUnlockedEdge(p.id),
@@ -315,7 +338,7 @@ function autoAttachment(
   const to = objectOf(document, connection.to.objectId);
   if (!from || !to) return null;
   // The workspace style sizes icon captions, which set where edges attach.
-  const routed = routeConnection(from, to, { ...connection, waypoints: undefined }, document.objects, canvasStyle);
+  const routed = routeConnection(from, to, { ...connection, waypoints: undefined }, document.objects, canvasStyle, document.connections);
   return { start: routed.start, end: routed.end };
 }
 
@@ -627,6 +650,14 @@ export const route = defineOperationTool({
       );
     }
     if (errors.length > 0) return errors;
+    // A self-loop is drawn by the router and stores no corners.
+    const loop = connectionOf(ctx, p.id);
+    if (loop && isSelfLoop(loop) && p.reset == null) {
+      return [
+        `${p.id} is a self-loop on ${loop.from.objectId}: Canvas draws its route, so it takes no points and no shift.`
+        + " To move it to another face, send change_connection with an anchor on that side.",
+      ];
+    }
     if (p.points != null) return validatePoints(ctx, p.id, p.points);
     if (p.shift != null) return validateShift(ctx, p.id, p.shift);
     return [];

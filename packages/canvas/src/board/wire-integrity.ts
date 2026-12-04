@@ -1,18 +1,21 @@
 /**
- * Wire integrity — the wires no edit may make: a self-loop, a dangling end
- * (an endpoint id with no object), or a zero-length wire (both ends on one
- * center). The operation runner refuses an edit that makes one, and
- * canvas_open reports the ones an older file already holds.
+ * Wire integrity — the wires no edit may make: a dangling end (an endpoint id
+ * with no object), or a zero-length wire (two objects on one center). The
+ * operation runner refuses an edit that makes one, and canvas_open reports
+ * the ones an older file already holds.
+ *
+ * A self-loop (both ends on one object) is a wire the router draws
+ * (connectors/self-loop.ts): it is not broken, and it is not zero-length.
  */
 import type { InteractiveCanvasDocument } from "../state/schema";
 import { center } from "./lints/geometry";
 
-type BrokenWireKind = "self-loop" | "dangling" | "zero-length";
+type BrokenWireKind = "dangling" | "zero-length";
 
 export interface BrokenWire {
   id: string;
   kind: BrokenWireKind;
-  /** What is wrong, in one clause: "e3 connects a to itself". */
+  /** What is wrong, in one clause: "e3 dangles: no object b". */
   text: string;
 }
 
@@ -23,10 +26,6 @@ export function brokenWires(document: InteractiveCanvasDocument): BrokenWire[] {
   for (const edge of document.connections) {
     const fromId = edge.from.objectId;
     const toId = edge.to.objectId;
-    if (fromId === toId) {
-      broken.push({ id: edge.id, kind: "self-loop", text: `${edge.id} connects ${fromId} to itself` });
-      continue;
-    }
     const from = byId.get(fromId);
     const to = byId.get(toId);
     if (!from || !to) {
@@ -34,6 +33,8 @@ export function brokenWires(document: InteractiveCanvasDocument): BrokenWire[] {
       broken.push({ id: edge.id, kind: "dangling", text: `${edge.id} dangles: no object ${missing.join(", ")}` });
       continue;
     }
+    // A self-loop's two ends share one object by design.
+    if (fromId === toId) continue;
     const a = center(from);
     const b = center(to);
     if (Math.hypot(a.x - b.x, a.y - b.y) < 1) {

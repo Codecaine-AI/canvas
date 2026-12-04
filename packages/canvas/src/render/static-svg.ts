@@ -124,12 +124,17 @@ import {
   iconTileGlyphStrokeWidth,
   iconTileLayout,
 } from "../objects/shapes/icon/icon-tile";
-import type {
-  CanvasColor,
-  InteractiveCanvasConnection,
-  InteractiveCanvasDocument,
-  InteractiveCanvasObject,
+import {
+  cardinalityNotationOf,
+  connectionArrow,
+  type CanvasColor,
+  type InteractiveCanvasConnection,
+  type InteractiveCanvasDocument,
+  type InteractiveCanvasObject,
 } from "../state/schema";
+import { cardinalityEnds, cardinalityMarkElement } from "../connectors/cardinality";
+import { entityCardDrawing, entityPrimitiveElement } from "../objects/entity/drawing";
+import { layoutEntityCard } from "../objects/entity/layout";
 import { codeKind } from "../objects/sticky/code-kind";
 import { STICKY_MARKDOWN_MONO_FONT_WEIGHT } from "../objects/sticky/markdown-editing";
 import { ellipsizeStickyRow, layoutStickyText } from "../objects/sticky/sticky-text";
@@ -401,6 +406,8 @@ const ARROW_SHAPE_TEXT_SLOT = rectTextSlot(arrowShapeTextRect);
  * checks resolve the SAME slot the renderer paints into.
  */
 export function textSlotForObject(object: InteractiveCanvasObject): TextSlot | null {
+  // An entity card draws its own name and rows (objects/entity/drawing.ts).
+  if (object.type === "entity") return null;
   if (object.type === "icon") return BELOW_TEXT_SLOT;
   if (object.type === "arrow-shape") return ARROW_SHAPE_TEXT_SLOT;
   return CENTER_TEXT_SLOT;
@@ -890,6 +897,36 @@ function renderPredefinedProcessSilhouette(
   );
 }
 
+/**
+ * An entity card (objects/entity/def.ts): the shared draw list
+ * (objects/entity/drawing.ts over layoutEntityCard) written as the same
+ * elements the stage's inline SVG holds, under a translate to the card's
+ * stored corner. The card sizes itself, so the stored width and height are
+ * not read here.
+ */
+function renderEntityCard(object: InteractiveCanvasObject): string {
+  const markup = entityCardDrawing(layoutEntityCard(object))
+    .map((primitive) => {
+      const { name, attributes } = entityPrimitiveElement(primitive);
+      const content =
+        primitive.kind !== "text"
+          ? undefined
+          : primitive.runs
+            ? primitive.runs.map((run) => tag("tspan", { fill: run.fill }, escapeXml(run.text))).join("")
+            : escapeXml(primitive.text);
+      return tag(name, Object.fromEntries(attributes), content);
+    })
+    .join("");
+  return tag(
+    "g",
+    {
+      "data-canvas-entity-card": object.id,
+      transform: `translate(${fmt(object.geometry.x)} ${fmt(object.geometry.y)})`,
+    },
+    markup,
+  );
+}
+
 /** Dispatch for the custom silhouettes; null falls through to the shared tiers. */
 function renderCustomSilhouette(
   renderShape: string,
@@ -920,6 +957,9 @@ function renderShapeBody(
   /** The color of the section the object sits in (state/section-depth.ts sectionContainerColorMap). */
   container: CanvasColor | null,
 ): string {
+  // The entity card draws by type, from its rows (as the stage dispatches it).
+  if (object.type === "entity") return renderEntityCard(object);
+
   const geometry = object.geometry;
   const renderShape = effectiveRenderShape(object);
   // Rasterizer safety: filter references and nested <svg>s are only legal on
@@ -1300,7 +1340,7 @@ function renderConnector(
   const toObject = objectsById.get(connection.to.objectId);
   if (!fromObject || !toObject) return "";
 
-  const routed = routeConnection(fromObject, toObject, connection, obstacles, canvasStyle);
+  const routed = routeConnection(fromObject, toObject, connection, obstacles, canvasStyle, document.connections);
   const strokeWidth = canvasStyle.connectorStrokeWidthPx;
   const stroke = resolveConnectorPaint(connection.color ?? FIRST_USE_COLORS.connector, canvasStyle).stroke;
   const dashed = connection.style === "dashed";
@@ -1316,7 +1356,7 @@ function renderConnector(
     }),
   ];
 
-  const arrow = connection.arrow ?? "forward";
+  const arrow = connectionArrow(connection);
   const points = routed.points ?? [];
   if (points.length >= 2) {
     const first = points[0]!;
@@ -1333,6 +1373,29 @@ function renderConnector(
         arrowheadPolygon(renderedEndpoint(first, second), second, strokeWidth, stroke),
       );
     }
+  }
+
+  // Cardinality marks at the ends, in the board's one notation: the elements
+  // the stage's connector writes (connectors/cardinality.ts).
+  const cardinalityPaint = {
+    stroke,
+    strokeWidth,
+    text: resolveLabelChipText(canvasStyle),
+    background: canvasStyle.boardBackground,
+  };
+  for (const end of cardinalityEnds(routed, connection, cardinalityNotationOf(document), canvasStyle)) {
+    parts.push(
+      tag(
+        "g",
+        { "data-canvas-cardinality": end.end, "data-cardinality": end.value, "data-cardinality-notation": end.notation },
+        end.marks
+          .map((mark) => {
+            const { name, attributes } = cardinalityMarkElement(mark, cardinalityPaint);
+            return tag(name, Object.fromEntries(attributes), mark.kind === "text" ? escapeXml(mark.text) : undefined);
+          })
+          .join(""),
+      ),
+    );
   }
 
   // Label chip at the placed label point (connectors/label-placement.ts),

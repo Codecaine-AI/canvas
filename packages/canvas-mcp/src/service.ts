@@ -33,7 +33,12 @@ import {
   vocabularyContactSheet,
 } from "@codecaine-ai/canvas/authoring";
 import { JUDGE_PNG_MAX_EDGE } from "@codecaine-ai/canvas/render";
-import { CANVAS_DIAGRAM_FAMILIES, isCanvasDiagramFamily } from "@codecaine-ai/canvas/schema";
+import {
+  CANVAS_CARDINALITY_NOTATIONS,
+  CANVAS_DIAGRAM_FAMILIES,
+  isCanvasCardinalityNotation,
+  isCanvasDiagramFamily,
+} from "@codecaine-ai/canvas/schema";
 import {
   boardStateSnapshot,
   brokenWiresLine,
@@ -297,6 +302,13 @@ const SERVER_TOOLS: CanvasToolDeclaration[] = [
           enum: [...CANVAS_DIAGRAM_FAMILIES],
           description: "Optional. The kind of diagram the board draws. Omit it when no family fits.",
         },
+        cardinalityNotation: {
+          type: "string",
+          enum: [...CANVAS_CARDINALITY_NOTATIONS],
+          description:
+            "Optional. How the board draws the cardinality marks on its wires: \"text\" writes 1, 0..1, 0..* or 1..* at the end, "
+            + "\"crows-foot\" draws the ER symbol. One setting for the whole board. Omit it and the board draws text.",
+        },
       },
       required: ["canvas", "title"],
       additionalProperties: false,
@@ -312,7 +324,9 @@ const SERVER_TOOLS: CanvasToolDeclaration[] = [
   {
     name: "update_board_meta",
     title: "Update board metadata",
-    description: "Set or clear board-level metadata (such as family) on the open canvas.",
+    description:
+      "Set or clear board-level metadata on the open canvas: its diagram family, and the notation its cardinality marks draw in. "
+      + "Send family, cardinalityNotation or both; a field left out keeps its value. Saves at once.",
     inputSchema: {
       type: "object",
       properties: {
@@ -322,6 +336,15 @@ const SERVER_TOOLS: CanvasToolDeclaration[] = [
             { type: "null" },
           ],
           description: "Diagram family to set, or null to clear.",
+        },
+        cardinalityNotation: {
+          anyOf: [
+            { type: "string", enum: [...CANVAS_CARDINALITY_NOTATIONS] },
+            { type: "null" },
+          ],
+          description:
+            "How every cardinality mark on the board draws: \"text\" (1, 0..1, 0..*, 1..* written at the end) or "
+            + "\"crows-foot\" (the ER symbol). null clears it, and the board draws text.",
         },
       },
       additionalProperties: false,
@@ -542,6 +565,19 @@ export function createCanvasService(options: CanvasServiceOptions) {
       );
     }
     const family = isCanvasDiagramFamily(args.family) ? args.family : undefined;
+    if (
+      args.cardinalityNotation !== undefined
+      && args.cardinalityNotation !== null
+      && !isCanvasCardinalityNotation(args.cardinalityNotation)
+    ) {
+      return text(
+        `canvas_create rejected: cardinalityNotation ${JSON.stringify(args.cardinalityNotation)} is not one of ${CANVAS_CARDINALITY_NOTATIONS.join(", ")}.`,
+        true,
+      );
+    }
+    const cardinalityNotation = isCanvasCardinalityNotation(args.cardinalityNotation)
+      ? args.cardinalityNotation
+      : undefined;
     if (existsSync(target.path)) {
       return text(
         `canvas_create rejected: canvas "${target.id}" already exists. Call canvas_open { "canvas": "${target.id}" } to edit it.`,
@@ -549,20 +585,43 @@ export function createCanvasService(options: CanvasServiceOptions) {
       );
     }
     mkdirSync(canvasesDir, { recursive: true });
-    const file = createCanvasFile(target.path, title, family);
+    const file = createCanvasFile(target.path, title, family, cardinalityNotation);
     active = file;
     return { ...text(`${openedText("CREATED", file)}\nSAVED · ${shownPath(file.canvasPath)}`), _meta: { canvasId: file.canvasId } };
   }
 
+  /**
+   * Set or clear the open board's metadata: `family`, `cardinalityNotation`,
+   * or both. A key left out keeps its value, and null clears it. Every sent
+   * value is checked before anything is written. The write refuses a file
+   * that changed on disk since this session read it, and it is atomic: a
+   * sibling temp file, then a rename. The board is opened again afterward, so
+   * the session holds what the file holds.
+   */
   function updateBoardMeta(args: Record<string, unknown>): CanvasToolResult {
     const file = active;
     if (!file) return text(NO_ACTIVE_CANVAS, true);
-    if (args.family === undefined) {
-      return text("update_board_meta rejected: pass family (one of the 5 families, or null to clear).", true);
+    const sent = (key: string) => args[key] !== undefined;
+    if (!sent("family") && !sent("cardinalityNotation")) {
+      return text(
+        "update_board_meta rejected: pass family (one of the 5 families, or null to clear),"
+        + ` cardinalityNotation (${CANVAS_CARDINALITY_NOTATIONS.join(" or ")}, or null to clear), or both.`,
+        true,
+      );
     }
-    if (args.family !== null && !isCanvasDiagramFamily(args.family)) {
+    if (sent("family") && args.family !== null && !isCanvasDiagramFamily(args.family)) {
       return text(
         `update_board_meta rejected: family ${JSON.stringify(args.family)} is not one of ${CANVAS_DIAGRAM_FAMILIES.join(", ")}.`,
+        true,
+      );
+    }
+    if (
+      sent("cardinalityNotation")
+      && args.cardinalityNotation !== null
+      && !isCanvasCardinalityNotation(args.cardinalityNotation)
+    ) {
+      return text(
+        `update_board_meta rejected: cardinalityNotation ${JSON.stringify(args.cardinalityNotation)} is not one of ${CANVAS_CARDINALITY_NOTATIONS.join(", ")}.`,
         true,
       );
     }
@@ -576,19 +635,29 @@ export function createCanvasService(options: CanvasServiceOptions) {
       );
     }
     const raw = JSON.parse(diskBytes) as Record<string, unknown>;
-    if (args.family === null) {
-      delete raw.family;
-    } else {
-      raw.family = args.family;
+    const applied: string[] = [];
+    for (const key of ["family", "cardinalityNotation"] as const) {
+      if (!sent(key)) continue;
+      if (args[key] === null) {
+        delete raw[key];
+        applied.push(`cleared ${key}`);
+      } else {
+        raw[key] = args[key];
+        applied.push(`${key}=${String(args[key])}`);
+      }
     }
     const tmpPath = `${file.canvasPath}.${process.pid}.${Date.now()}.tmp`;
     writeFileSync(tmpPath, JSON.stringify(raw, null, 2) + "\n", "utf8");
     renameSync(tmpPath, file.canvasPath);
     const reopened = openCanvasFile(file.canvasPath);
     active = reopened;
+    // The board's metadata as saved: the family line as canvas_open prints it,
+    // and the notation line when the board sets one.
+    const board = reopened.session.draft;
     const lines = [
-      args.family === null ? "APPLIED · cleared family" : `APPLIED · family=${args.family}`,
-      ...(args.family !== null ? [`FAMILY · ${args.family}`] : []),
+      `APPLIED · ${applied.join(" · ")}`,
+      ...(board.family !== undefined ? [`FAMILY · ${board.family}`] : []),
+      ...(board.cardinalityNotation !== undefined ? [`CARDINALITY · ${board.cardinalityNotation}`] : []),
       `SAVED · ${shownPath(reopened.canvasPath)}`,
     ];
     return { ...text(lines.join("\n")), _meta: { canvasId: reopened.canvasId } };

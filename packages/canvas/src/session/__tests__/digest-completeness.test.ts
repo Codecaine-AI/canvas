@@ -16,7 +16,12 @@ import type {
 } from "../../state/schema";
 import type { CanvasConnectionEndpoint } from "../../state/schema/connections";
 
-import { DIGEST_DEFAULTS_LEGEND, formatBoardDigest } from "../../board/digest";
+import {
+  DIGEST_DEFAULTS_LEGEND,
+  DIGEST_ENTITY_EDGE_LEGEND,
+  DIGEST_ENTITY_ROW_GRAMMAR,
+  formatBoardDigest,
+} from "../../board/digest";
 import { formatStateGrammar } from "../../authoring/state-grammar";
 import { box, connect, makeDocument } from "./synthetic";
 
@@ -39,6 +44,12 @@ const OBJECT_FIELD_COVERAGE: Record<keyof InteractiveCanvasObject, Coverage> = {
   // An icon object's glyph is folded INTO the type column — `memory`, not
   // `icon icon=memory`; a section's header glyph is the `icon=` extra.
   icon: "rendered",
+  // An entity card: extras on its line, then a line for each row and method.
+  stereotype: "rendered",
+  rows: "rendered",
+  methods: "rendered",
+  collapsed: "rendered",
+  stateShapeRef: "rendered",
 };
 
 /** Compile-time exhaustive over the connection schema. */
@@ -52,11 +63,13 @@ const CONNECTION_FIELD_COVERAGE: Record<keyof InteractiveCanvasConnection, Cover
   color: "legend",
   waypoints: "rendered",
   labelPosition: "rendered", // lp=<along>[@<offset>]; absent = routed midpoint
+  cardinality: "rendered", // cardinality=<from>→<to>; — for an end with no mark
 };
 
 /** Compile-time exhaustive over connection endpoints. */
 const ENDPOINT_FIELD_COVERAGE: Record<keyof CanvasConnectionEndpoint, Coverage> = {
   objectId: "rendered",
+  rowId: "rendered", // row=<from>→<to>; — for an end on no row
   anchor: "rendered",
   position: "rendered",
 };
@@ -182,6 +195,72 @@ describe("digest completeness invariant", () => {
     expect(digest).toContain(
       '  flow a→b "handoff" dashed orange arrow=both anchors=right→top pos=auto→0.25,0 wp=100,48→220,48 lp=0.25@-12',
     );
+  });
+
+  test("an entity card prints its rows and methods under it, and an edge its row ends and cardinality marks", () => {
+    const runs = {
+      ...box("runs", 0, 0, 300, 196, "entity"),
+      text: "agent_runs",
+      stereotype: "table",
+      stateShapeRef: "docs://runs",
+      rows: [
+        { id: "id", name: "id", type: "text", key: "PK" as const },
+        { id: "parent", name: "parent_run_id", type: "text", key: "FK" as const, optional: true },
+        { id: "st", name: "status", type: '"open" |\n  "done"' },
+        { id: "bare", name: "note" },
+      ],
+      methods: ["close(): void"],
+    };
+    const sessions = {
+      ...box("sessions", 480, 0, 212, 32, "entity"),
+      text: "harness_sessions",
+      collapsed: true,
+      rows: [{ id: "run_id", name: "run_id", type: "text", key: "PK FK" as const }],
+    };
+    const owns = {
+      ...connect("owns", "sessions", "runs"),
+      from: { objectId: "sessions", rowId: "run_id" },
+      to: { objectId: "runs", rowId: "id", anchor: "right" as const },
+      cardinality: { from: "0..*" as const, to: "1" as const },
+    };
+    const recursive = {
+      ...connect("recursive", "runs", "runs"),
+      from: { objectId: "runs", rowId: "parent" },
+      cardinality: { to: "0..1" as const },
+      arrow: "forward" as const,
+    };
+    const digest = formatBoardDigest({
+      ...makeDocument([runs, sessions], [owns, recursive]),
+      cardinalityNotation: "crows-foot",
+    });
+    const lines = digest.split("\n");
+
+    // The notation heads the board; a board that sets none prints a bare BOARD.
+    expect(lines[0]).toBe("BOARD · no base section · cardinalityNotation=crows-foot");
+    expect(formatBoardDigest(makeDocument([runs])).split("\n")[0]).toBe("BOARD · no base section");
+
+    const at = lines.indexOf('  runs entity "agent_runs" 0,0 300×196 rows=4 stereotype="table" ref="docs://runs"');
+    expect(at).toBeGreaterThan(0);
+    expect(lines.slice(at + 1, at + 6)).toEqual([
+      "    · id PK id: text",
+      "    · parent FK parent_run_id?: text",
+      '    · st status: "open" | "done"',
+      "    · bare note",
+      "    + close(): void",
+    ]);
+    // A collapsed card still prints its rows: a wire names a row by its id.
+    expect(lines).toContain('  sessions entity "harness_sessions" 480,0 212×32 rows=1 collapsed');
+    expect(lines).toContain("    · run_id PK FK run_id: text");
+
+    // A marked edge with no arrow of its own draws none, and says so.
+    const edge = (id: string) => lines.find((line) => line.startsWith(`  ${id} `))!.split(" · ")[0];
+    expect(edge("owns")).toBe("  owns sessions→runs — arrow=none row=run_id→id cardinality=0..*→1 anchors=auto→right");
+    expect(edge("recursive")).toBe("  recursive runs→runs — row=parent→— cardinality=—→0..1");
+
+    const grammar = formatStateGrammar();
+    expect(grammar).toContain(DIGEST_ENTITY_ROW_GRAMMAR);
+    expect(grammar).toContain(DIGEST_ENTITY_EDGE_LEGEND);
+    expect(grammar).toContain("BOARD · cardinalityNotation=text|crows-foot");
   });
 
   test("a label pin with no offset prints bare; an absent pin prints nothing", () => {

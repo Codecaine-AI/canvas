@@ -10,6 +10,7 @@ import type { CanvasStyle } from "../theme/canvas-style";
 import type { OutlineSpec } from "./geometry";
 import type { TextSlot } from "./text-slots";
 import { connectorDef } from "../connectors/def";
+import { entityDef } from "./entity/def";
 import { sectionDef } from "./section/def";
 import { stickyDef } from "./sticky/def";
 import { arrowShapeDef } from "./shapes/basic/arrow-shape";
@@ -256,8 +257,8 @@ export function renderShapeFor(object: InteractiveCanvasObject): RenderObjectSha
  * generic default trim (see stage/ObjectShape.ts).
  *
  * Two keys mirror the two dispatch mechanisms ObjectShape actually uses:
- *  - `section` is dispatched on `object.type` (the ONLY type the legacy
- *    renderer checked before style.shape). `rectangle` deliberately is NOT
+ *  - `section` and `entity` are dispatched on `object.type` (`section` is the
+ *    ONLY type the legacy renderer checked before style.shape). `rectangle` deliberately is NOT
  *    type-keyed for RENDER dispatch: its rendering is purely style.shape-driven
  *    (an explicit non-default style.shape wins), so it flows through the
  *    render-shape table — typically to the rounded-rect def. Its ObjectDef
@@ -270,6 +271,9 @@ export function renderShapeFor(object: InteractiveCanvasObject): RenderObjectSha
  */
 const DEFS_BY_TYPE: Partial<Record<InteractiveCanvasObjectType, ObjectDef>> = {
   section: sectionDef,
+  // The entity card draws from its rows, so it too is dispatched on type: a
+  // `style.shape: "entity"` on another type has no rows to draw.
+  entity: entityDef,
 };
 
 const DEFS_BY_RENDER_SHAPE: Partial<Record<RenderObjectShape, ObjectDef>> = {
@@ -297,6 +301,7 @@ export const OBJECT_DEFS: readonly ObjectDef[] = [
   triangleDef,
   octagonDef,
   iconDef,
+  entityDef,
 ];
 
 export function objectDefFor(object: InteractiveCanvasObject): ObjectDef | undefined {

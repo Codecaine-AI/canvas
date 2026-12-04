@@ -14,6 +14,12 @@ function integrity(document: InteractiveCanvasDocument) {
 const LONG = "Validate the signed webhook payload against the tenant's rotating secret, then hand the verified event to the ledger writer queue";
 
 describe("integrity lint: what bypassed the automatic fixes", () => {
+  test("a self-loop is a wire the router draws: it is no finding", () => {
+    const base = makeDocument([box("a", 0, 0, 160, 80, "process"), box("b", 400, 0, 160, 80, "process")], [connect("ab", "a", "b")]);
+    const looped = { ...base, connections: [...base.connections, { ...connect("again", "a", "a"), label: "retry" }] };
+    expect(integrity(looped)).toEqual([]);
+  });
+
   test("a Studio text edit that overflows a box is one error naming the size to resize to", () => {
     const base = makeDocument([box("a", 0, 0, 160, 80, "process"), box("b", 400, 0, 160, 80, "process")], [connect("ab", "a", "b")]);
     expect(integrity(base)).toEqual([]);
@@ -75,5 +81,17 @@ describe("integrity lint: what bypassed the automatic fixes", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ at: ["escape", "right"] });
     expect(findings[0]!.message).toBe("wire escape (inside→outside) is drawn through right: no clear route exists");
+  });
+
+  test("an entity card with a long name in a stale small box is no text overflow: the card sizes itself", () => {
+    const longName = "harness_sessions_archive_with_a_name_far_wider_than_its_stored_box";
+    const card: InteractiveCanvasObject = {
+      ...box("sessions", 0, 0, 80, 40, "entity"),
+      text: longName,
+      rows: [{ id: "r1", name: "id", type: "text" }],
+    };
+    // The same name in the same box on a plain shape is the overflow this rule reports.
+    expect(integrity(makeDocument([{ ...box("plain", 0, 0, 80, 40, "process"), text: longName }])).map((finding) => finding.at)).toEqual([["plain"]]);
+    expect(integrity(makeDocument([card]))).toEqual([]);
   });
 });
