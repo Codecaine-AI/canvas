@@ -79,6 +79,14 @@ describe("row ends · expanded card", () => {
     expect(routed.points!.map(({ x, y }) => [x, y])).toEqual([[160, 82], [780, 82], [780, 340], [800, 340]]);
   });
 
+  it("draws a level wire between two rows a few px apart, each end the only one on its row", () => {
+    // sessions' r2 middle is 4px under runs' r2 middle (82 and 86). Each end may
+    // slide inside its row, so the wire runs straight at the middle y.
+    const lower = card("lower", 600, 4);
+    const routed = route({ from: { objectId: "runs", rowId: "r2" }, to: { objectId: "lower", rowId: "r2" } }, runs, lower);
+    expect(routed.points!.map(({ x, y }) => [x, y])).toEqual([[160, 84], [600, 84]]);
+  });
+
   it("honors an explicit side that faces away from the other card", () => {
     const routed = route({ from: { objectId: "runs", rowId: "r2", anchor: "left" }, to: { objectId: "sessions", rowId: "r1", anchor: "left" } });
     expect(routed.start).toEqual({ x: runs.geometry.x, y: rowY(runs, "r2") });
@@ -170,14 +178,19 @@ describe("row ends · one row, many wires", () => {
     expect(startYs(connections)).toEqual({ "to-high": 74, "to-level": 82, "to-low": 90 });
   });
 
-  it("puts the wire that turns down nearer the card on the lower pin, so two wires that both head down do not cross", () => {
-    // Both go to low. near turns down at x=440, far at x=500: far's level
-    // run to the card passes x=440, so it must sit above near's turn.
+  it("puts the wire that turns down nearer the card on the lower pin, though the other turns down more steeply", () => {
+    // near turns down at x=300 to y=160, far at x=500 to y=500. far's level
+    // run to its turn passes x=300, so it must sit above near's turn.
+    const nearBox: InteractiveCanvasObject = { id: "near-box", type: "process", text: "near", geometry: { x: 600, y: 120, width: 160, height: 80 } };
+    const farBox: InteractiveCanvasObject = { id: "far-box", type: "process", text: "far", geometry: { x: 800, y: 460, width: 160, height: 80 } };
     const connections: InteractiveCanvasConnection[] = [
-      { id: "a-near", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "low" }, waypoints: [[440, 82], [440, 440]] },
-      { id: "b-far", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "low" }, waypoints: [[500, 82], [500, 440]] },
+      { id: "a-near", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "near-box", anchor: "left" }, waypoints: [[300, 82], [300, 160]] },
+      { id: "b-far", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "far-box", anchor: "left" }, waypoints: [[500, 82], [500, 500]] },
     ];
-    expect(startYs(connections)).toEqual({ "a-near": 86, "b-far": 78 });
+    const all = [runs, nearBox, farBox];
+    const starts = connections.map((connection) =>
+      routeConnection(runs, all.find((object) => object.id === connection.to.objectId)!, connection, all, undefined, connections).start.y);
+    expect(starts).toEqual([86, 78]);
   });
 
   it("keeps the row's middle for a self-loop on that row, and the other wire takes a pin beside it", () => {
@@ -187,7 +200,50 @@ describe("row ends · one row, many wires", () => {
     ];
     const loopStart = routeConnection(runs, runs, connections[0]!, objects, undefined, connections).start;
     expect(loopStart.y).toBe(82);
-    expect(startYs(connections.slice(1).concat(connections[0]!))["to-low"]).toBe(74);
+    expect(startYs(connections.slice(1).concat(connections[0]!))["to-low"]).toBe(72);
+  });
+
+  it("keeps a straight wire off the pins of a loop from the row to itself", () => {
+    // The loop's two ends sit 6px either side of the row's middle (76, 88).
+    // The flat wire's box would let a straight wire slide onto y=76.
+    const flatBox: InteractiveCanvasObject = { id: "flat-box", type: "process", text: "flat", geometry: { x: 600, y: 38, width: 160, height: 80 } };
+    const loop: InteractiveCanvasConnection = { id: "loop", from: { objectId: "runs", rowId: "r2", anchor: "right" }, to: { objectId: "runs", rowId: "r2", anchor: "right" } };
+    const flat: InteractiveCanvasConnection = { id: "flat", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "flat-box", anchor: "left" } };
+    const all = [runs, flatBox];
+    const loopRoute = routeConnection(runs, runs, loop, all, undefined, [loop, flat]);
+    const flatRoute = routeConnection(runs, flatBox, flat, all, undefined, [loop, flat]);
+    expect([loopRoute.start.y, loopRoute.end.y]).toEqual([76, 88]);
+    expect(flatRoute.points!.map(({ x, y }) => [x, y])).toEqual([[160, 72], [600, 72]]);
+  });
+
+  it("keeps a row end on its pin's y when a box in front of the card blocks its lane", () => {
+    // A small box right in front of r2's lower pin (y=86) blocks it. The
+    // wire may leave from the row's other end, but stays on its own pin.
+    const target: InteractiveCanvasObject = { id: "target", type: "process", text: "target", geometry: { x: 600, y: 300, width: 160, height: 80 } };
+    const high: InteractiveCanvasObject = { id: "high", type: "process", text: "high", geometry: { x: 600, y: -240, width: 160, height: 80 } };
+    const block: InteractiveCanvasObject = { id: "block", type: "process", text: "block", geometry: { x: 168, y: 84, width: 40, height: 80 } };
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "down", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "target", anchor: "left" } },
+      { id: "up", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "high", anchor: "left" } },
+    ];
+    const all = [runs, target, high, block];
+    const down = routeConnection(runs, target, connections[0]!, all, undefined, connections);
+    expect(down.start.y).toBe(86);
+  });
+
+  it("keeps every stored bend of a row-to-row wire whichever end it is drawn from", () => {
+    const other = card("other", 720, 18);
+    const wire: InteractiveCanvasConnection = {
+      id: "w",
+      from: { objectId: "runs", rowId: "r2" },
+      to: { objectId: "other", rowId: "r2" },
+      waypoints: [[300, 82], [300, 92], [500, 92], [500, 100]],
+    };
+    const reversedWire: InteractiveCanvasConnection = { ...wire, from: wire.to, to: wire.from, waypoints: [...wire.waypoints!].reverse() };
+    const forward = routeConnection(runs, other, wire, [runs, other], undefined, [wire]).points!.map(({ x, y }) => [x, y]);
+    const backward = routeConnection(other, runs, reversedWire, [runs, other], undefined, [reversedWire]).points!.map(({ x, y }) => [x, y]);
+    expect(forward).toEqual([[160, 82], [300, 82], [300, 92], [500, 92], [500, 100], [720, 100]]);
+    expect(backward).toEqual([...forward].reverse());
   });
 
   it("moves stored bends drawn on the row's middle to the wire's pin, so the wire keeps its corners", () => {

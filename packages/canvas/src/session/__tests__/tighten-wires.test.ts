@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { routedPolyline } from "../../board/lints/geometry";
 import { rowEndResolution } from "../../connectors/row-endpoints";
 import { entityCardBounds } from "../../objects/entity/layout";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
@@ -57,7 +58,53 @@ function rowSides(document: InteractiveCanvasDocument): Record<string, string> {
   return sides;
 }
 
+/** The side of its card each row end is drawn on, read from the routed wire, by `wire:end`. */
+function drawnRowSides(document: InteractiveCanvasDocument): Record<string, string> {
+  const sides: Record<string, string> = {};
+  for (const edge of document.connections) {
+    const points = routedPolyline(edge, document);
+    for (const end of ["from", "to"] as const) {
+      if (edge[end].rowId === undefined) continue;
+      const { x, width } = objectOf(document, edge[end].objectId).geometry;
+      const point = end === "from" ? points[0]! : points[points.length - 1]!;
+      sides[`${edge.id}:${end}`] = point.x < x + width / 2 ? "left" : "right";
+    }
+  }
+  return sides;
+}
+
 describe("arrange · tighten_wires", () => {
+  test("never moves a card so a row end drawn round the card's left side ends up on its right", () => {
+    // Boxes just right of runs and above and below it block the right side,
+    // so both row wires leave from the left and loop round to the targets on
+    // the right. The targets stay right of runs whatever moves, so the side
+    // each end faces never changes; only the drawn side can.
+    const page = { ...box("page", 0, 0, 2400, 1000, "section"), text: "Page" };
+    const inPage = (object: InteractiveCanvasObject) => ({ ...object, parentId: "page" });
+    const document = makeDocument(
+      [
+        page,
+        card("runs", 100, 200),
+        inPage(box("down", 1200, 600, 160, 80)),
+        inPage(box("up", 1200, 120, 160, 80)),
+        inPage(box("wall-a", 268, 200, 40, 80)),
+        inPage(box("wall-b", 268, 284, 40, 80)),
+        inPage(box("cap-top", 90, 152, 180, 40)),
+        inPage(box("cap-bottom", 90, 336, 180, 40)),
+      ],
+      [
+        { id: "to-down", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "down" } },
+        { id: "to-up", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up" } },
+      ],
+    );
+    expect(drawnRowSides(document)).toEqual({ "to-down:from": "left", "to-up:from": "left" });
+    const session = makeTestSession(document, ["page"]);
+
+    runOp(session, "tighten_wires", {});
+
+    expect(drawnRowSides(session.draft)).toEqual({ "to-down:from": "left", "to-up:from": "left" });
+  });
+
   test("never moves an entity card so a row end turns to the card's other side", () => {
     // runs is wired by rows to b and to c, both on its right. The shortest
     // wires put runs between b and c, which would turn its b wire to its left.

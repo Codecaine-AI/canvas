@@ -305,10 +305,13 @@ function routedPreviewPath(
       };
       const previewFromObject = drag.end === "from" ? candidateObject : fromObject;
       const previewToObject = drag.end === "to" ? candidateObject : toObject;
+      // Routed under the stored wire's id, so it takes that wire's place among
+      // the document's wires: a row end's pin (./row-endpoints.ts) previews
+      // where it lands on drop.
       return routeConnection(
         previewFromObject,
         previewToObject,
-        previewConnection,
+        { ...previewConnection, id: connection.id },
         doc.objects,
         canvasStyle,
         doc.connections,

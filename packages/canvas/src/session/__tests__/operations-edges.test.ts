@@ -25,7 +25,8 @@ import {
   createInteractiveCanvasState,
   reduceInteractiveCanvasState,
 } from "../../state/actions";
-import type { InteractiveCanvasConnection } from "../../state/schema";
+import { entityCardBounds } from "../../objects/entity/layout";
+import type { InteractiveCanvasConnection, InteractiveCanvasObject } from "../../state/schema";
 
 import { diffDocuments } from "../../board/doc-diff";
 import { formatNumberedRoute } from "../../board/edge-route";
@@ -289,6 +290,38 @@ describe("route points", () => {
     expect(result.text).toContain("340,150");
     expect(result.text).toContain("560,390");
     expect(edgeOf(session).waypoints).toBeUndefined();
+  });
+
+  test("corners on a row's middle line apply to a row end that has its own pin", () => {
+    // Two wires leave row r2 (middle y=80) of the card's right side, so each
+    // has its own pin: steps heads down and sits at y=84. Its corners on the
+    // row's middle line follow it to the pin, as the router draws them.
+    const card: InteractiveCanvasObject = {
+      id: "runs",
+      type: "entity",
+      text: "runs",
+      geometry: { x: 0, y: -2, width: 1, height: 1 },
+      rows: [
+        { id: "r1", name: "id", type: "text", key: "PK" },
+        { id: "r2", name: "run_id", type: "text", key: "FK" },
+        { id: "r3", name: "status", type: "text" },
+      ],
+    };
+    const runs = { ...card, geometry: { ...entityCardBounds(card), x: 0, y: -2 } };
+    const board = makeDocument(
+      [runs, box("down", 600, 280, 160, 80), box("up", 600, -240, 160, 80)],
+      [
+        { id: "steps", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "down", anchor: "left" } },
+        { id: "upper", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up", anchor: "left" } },
+      ],
+    );
+    const session = makeTestSession(board, ["runs", "down", "up"]);
+
+    const result = runOp(session, "route", { id: "steps", points: [[400, 80], [400, 320]] });
+
+    expect(result.text).toStartWith("APPLIED · route steps");
+    expect(edgeOf(session, "steps").waypoints).toEqual([[400, 80], [400, 320]]);
+    expect(result.text).toContain("(s0 h y=84)");
   });
 
   test("corners whose route crosses another box are refused, naming the box", () => {

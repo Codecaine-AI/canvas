@@ -12,14 +12,21 @@
  * Two or more wire ends on one row and side do not share a pin. Given the
  * document's objects and connections (`RowEndContext`), each end on that row
  * and side gets its own pin inside the row band, 8px apart (closer when many
- * share the row, so all stay inside it). The pins go in the order of the way
- * each wire heads, the one that heads highest on top, so the stubs do not
- * cross: the angle from the row end to the wire's first stored bend off the
- * row, else to its far end. A self-loop's ends keep the row's middle
+ * share the row, so all stay inside it, and spread over the whole band when a
+ * self-loop sits on the row). The pins go in the order that keeps
+ * the stubs from crossing. A wire heads up, level or down, by where it heads:
+ * its first stored bend off the row, else its far end. Wires that head up
+ * take the top pins, the one that turns nearest the card on top; wires that
+ * head level take the middle; wires that head down take the bottom pins, the
+ * one that turns nearest the card at the bottom. So no stub runs across
+ * another wire's turn. A self-loop's ends keep the row's middle
  * (./self-loop.ts plans those), so other ends on that row keep off it.
- * Stored bends follow their end to its pin: the run of waypoints next to a
- * row end that sit inside that row's band moves to the pin's y, so the wire
- * keeps its corners and still meets its row level, wherever the pin moves.
+ * Stored bends follow their end to its pin: the level run of waypoints next
+ * to a row end, when it starts inside that row's band, moves to the pin's y,
+ * so the wire keeps its corners and still meets its row level, wherever the
+ * pin moves. Each end reads the waypoints as stored, so which end a wire is
+ * drawn from does not change what moves, and a waypoint both ends' runs
+ * claim stays where it is.
  *
  * An end with nothing to attach to falls back to the card edge: the object is
  * not an entity, the card is collapsed (the pill has no rows), or no row has
@@ -127,16 +134,25 @@ function headingPoint(
 }
 
 /**
- * The px `connection`'s end on `object` sits from its row's middle: 0 when it is the
- * only end on that row and side. See the module doc for the order.
+ * Where `connection`'s end on `object` sits on its row: `offset` px from the
+ * row's middle (0 when it is the only end on that row and side; see the
+ * module doc for the order), and how far a straight wire may slide it up or
+ * down inside the row band: away from every other pin on that side, never
+ * toward one.
  */
+interface RowPinPlace {
+  readonly offset: number;
+  readonly up: number;
+  readonly down: number;
+}
+
 function rowPinOffset(
   connection: InteractiveCanvasConnection,
   object: InteractiveCanvasObject,
   resolution: Extract<RowEndResolution, { kind: "row" }>,
   context: RowEndContext,
   canvasStyle: CanvasStyle,
-): number {
+): RowPinPlace {
   const byId = new Map(context.objects.map((candidate) => [candidate.id, candidate]));
   // A copy of a stored wire (a preview, a patched draft) takes its place.
   const wires = context.connections.map((candidate) => (candidate.id === connection.id ? connection : candidate));
@@ -147,7 +163,7 @@ function rowPinOffset(
   const sideX = resolution.side === "left" ? bounds.x : bounds.x + bounds.width;
   const outward = resolution.side === "left" ? -1 : 1;
   const halfBand = rowHalfHeight(object, resolution.rowId);
-  const sharing: { readonly id: string; readonly angle: number }[] = [];
+  const sharing: { readonly id: string; readonly heads: -1 | 0 | 1; readonly reach: number; readonly rise: number }[] = [];
   for (const wire of wires) {
     const key = (["from", "to"] as const).find((candidate) =>
       wire[candidate].objectId === object.id && wire[candidate].rowId === resolution.rowId);
@@ -162,24 +178,58 @@ function rowPinOffset(
     const own = rowEndResolution(wire[key], object, far, canvasStyle);
     if (own?.kind !== "row" || own.side !== resolution.side) continue;
     const heading = headingPoint(wire, key === "from", resolution.y, halfBand, farEndPoint(wire[farKey], far, object, canvasStyle));
-    // Up is the most negative angle, out along the row is 0, down the most positive.
-    sharing.push({ id: wire.id, angle: Math.atan2(heading.y - resolution.y, (heading.x - sideX) * outward) });
+    const rise = heading.y - resolution.y;
+    sharing.push({
+      id: wire.id,
+      heads: Math.abs(rise) < halfBand ? 0 : rise < 0 ? -1 : 1,
+      // How far out from the card the wire turns.
+      reach: (heading.x - sideX) * outward,
+      rise,
+    });
   }
+  const half = Math.max(0, rowHalfHeight(object, resolution.rowId) - ROW_PIN_INSET_PX);
   const self = connection.from.objectId === connection.to.objectId;
-  if (self || (sharing.length < 2 && !loopOnRow)) return 0;
+  if (self) return { offset: 0, up: 0, down: 0 };
+  if (sharing.length < 2 && !loopOnRow) return { offset: 0, up: half, down: half };
 
-  sharing.sort((a, b) => a.angle - b.angle || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  sharing.sort((a, b) =>
+    a.heads - b.heads
+    // Heading up, the nearest turn goes on top; heading down, at the bottom.
+    || (a.heads === -1 ? a.reach - b.reach : a.heads === 1 ? b.reach - a.reach : a.rise - b.rise)
+    || a.rise - b.rise
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const index = sharing.findIndex((entry) => entry.id === connection.id);
-  if (index < 0) return 0;
+  if (index < 0) return { offset: 0, up: 0, down: 0 };
 
   // A loop keeps the middle slot: lay out an odd number of slots and skip it.
   let slots = sharing.length + (loopOnRow ? 1 : 0);
   if (loopOnRow && slots % 2 === 0) slots += 1;
-  const band = Math.max(0, 2 * rowHalfHeight(object, resolution.rowId) - 2 * ROW_PIN_INSET_PX);
-  const pitch = slots > 1 ? Math.min(ROW_PIN_PITCH_PX, band / (slots - 1)) : 0;
+  const band = 2 * half;
+  // A loop draws its own two ends near the middle (./self-loop.ts), so with
+  // one on the row the other pins spread over the whole band, clear of it.
+  const pitch = slots < 2 ? 0 : loopOnRow ? band / (slots - 1) : Math.min(ROW_PIN_PITCH_PX, band / (slots - 1));
   const offsets = Array.from({ length: slots }, (_, slot) => (slot - (slots - 1) / 2) * pitch)
     .filter((offset, slot) => !(loopOnRow && slot === (slots - 1) / 2));
-  return offsets[index] ?? 0;
+  const offset = offsets[index] ?? 0;
+  // Only the top pin may slide up and the bottom pin down: no pin slides
+  // toward another one, or toward the middle a loop keeps.
+  return {
+    offset,
+    up: index === 0 ? offset + half : 0,
+    down: index === offsets.length - 1 ? half - offset : 0,
+  };
+}
+
+/**
+ * How far a straight wire may slide each resolved row end off its pin, up and
+ * down (px), keyed by the endpoint `withResolvedRowEnds` returned. An end it
+ * did not resolve on a row has none: the router keeps it where it is.
+ */
+const pinSlides = new WeakMap<CanvasConnectionEndpoint, { readonly up: number; readonly down: number }>();
+
+/** How far a straight wire may slide this resolved row end off its pin (see `pinSlides`). */
+export function rowPinSlide(endpoint: CanvasConnectionEndpoint): { readonly up: number; readonly down: number } | undefined {
+  return pinSlides.get(endpoint);
 }
 
 /** Where a row end's pin sits, and the band of its row (y from the middle up to `halfBand` px either way). */
@@ -189,24 +239,46 @@ interface RowPin {
   readonly pinY: number;
 }
 
+/** Two stored bends this close (px) on y sit on one level run. */
+const LEVEL_TOLERANCE_PX = 0.5;
+
 /**
- * `waypoints` with the run next to one end that sits inside its row's band
- * moved to that end's pin. `atStart` names the end. Unchanged (the same
- * array) when no waypoint moves.
+ * The indexes of the level run of `waypoints` next to one end: the bends
+ * from that end on that share the first one's y, when that y is inside the
+ * end's row band. `atStart` names the end.
  */
-function waypointsToPin(
-  waypoints: Array<[number, number]>,
-  atStart: boolean,
-  pin: RowPin,
-): Array<[number, number]> {
-  let moved = waypoints;
+function levelRunToPin(waypoints: ReadonlyArray<[number, number]>, atStart: boolean, pin: RowPin): number[] {
+  const indexes: number[] = [];
+  const first = waypoints[atStart ? 0 : waypoints.length - 1];
+  if (!first || Math.abs(first[1] - pin.rowY) >= pin.halfBand) return indexes;
   for (let step = 0; step < waypoints.length; step += 1) {
     const index = atStart ? step : waypoints.length - 1 - step;
-    const [x, y] = waypoints[index]!;
-    if (Math.abs(y - pin.rowY) >= pin.halfBand) break;
-    if (y === pin.pinY) continue;
+    if (Math.abs(waypoints[index]![1] - first[1]) > LEVEL_TOLERANCE_PX) break;
+    indexes.push(index);
+  }
+  return indexes;
+}
+
+/**
+ * `waypoints` with each end's level run moved to that end's pin (see the
+ * module doc). Both runs read the stored waypoints, and a bend in both
+ * stays. The same array when nothing moves.
+ */
+function waypointsToPins(
+  waypoints: Array<[number, number]>,
+  fromPin: RowPin | null,
+  toPin: RowPin | null,
+): Array<[number, number]> {
+  const fromRun = fromPin ? levelRunToPin(waypoints, true, fromPin) : [];
+  const toRun = toPin ? levelRunToPin(waypoints, false, toPin) : [];
+  const targets = new Map<number, number>();
+  for (const index of fromRun) if (!toRun.includes(index)) targets.set(index, fromPin!.pinY);
+  for (const index of toRun) if (!fromRun.includes(index)) targets.set(index, toPin!.pinY);
+  let moved = waypoints;
+  for (const [index, y] of targets) {
+    if (waypoints[index]![1] === y) continue;
     if (moved === waypoints) moved = waypoints.map(([px, py]) => [px, py] as [number, number]);
-    moved[index] = [x, pin.pinY];
+    moved[index] = [waypoints[index]![0], y];
   }
   return moved;
 }
@@ -228,13 +300,18 @@ function resolvedEnd(
     return { endpoint: plain, pin: null };
   }
   const bounds = connectionBoundsForObject(object, canvasStyle);
-  const y = resolution.y + (context ? rowPinOffset(connection, object, resolution, context, canvasStyle) : 0);
+  // With no document to read, the end is taken as the only one on its row.
+  const half = Math.max(0, rowHalfHeight(object, resolution.rowId) - ROW_PIN_INSET_PX);
+  const place = context ? rowPinOffset(connection, object, resolution, context, canvasStyle) : { offset: 0, up: half, down: half };
+  const y = resolution.y + place.offset;
+  const resolved: CanvasConnectionEndpoint = {
+    ...endpoint,
+    anchor: resolution.side,
+    position: [resolution.side === "left" ? 0 : 1, bounds.height > 0 ? (y - bounds.y) / bounds.height : 0.5],
+  };
+  pinSlides.set(resolved, { up: place.up, down: place.down });
   return {
-    endpoint: {
-      ...endpoint,
-      anchor: resolution.side,
-      position: [resolution.side === "left" ? 0 : 1, bounds.height > 0 ? (y - bounds.y) / bounds.height : 0.5],
-    },
+    endpoint: resolved,
     pin: { rowY: resolution.y, halfBand: rowHalfHeight(object, resolution.rowId), pinY: y },
   };
 }
@@ -255,9 +332,7 @@ export function withResolvedRowEnds(
   if (connection.from.rowId === undefined && connection.to.rowId === undefined) return connection;
   const from = resolvedEnd(connection, "from", fromObject, toObject, canvasStyle, context);
   const to = resolvedEnd(connection, "to", toObject, fromObject, canvasStyle, context);
-  let waypoints = connection.waypoints;
-  if (waypoints && from.pin) waypoints = waypointsToPin(waypoints, true, from.pin);
-  if (waypoints && to.pin) waypoints = waypointsToPin(waypoints, false, to.pin);
+  const waypoints = connection.waypoints ? waypointsToPins(connection.waypoints, from.pin, to.pin) : undefined;
   return {
     ...connection,
     from: from.endpoint,

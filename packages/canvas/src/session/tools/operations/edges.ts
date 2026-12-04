@@ -84,6 +84,7 @@ import {
   waypointRouteBlockers,
 } from "../../../connectors/routing";
 import { isSelfLoop } from "../../../connectors/self-loop";
+import { withResolvedRowEnds } from "../../../connectors/row-endpoints";
 import { connectionBoundsForObject } from "../../../objects/geometry";
 
 import {
@@ -293,7 +294,14 @@ function routerAcceptsWaypoints(
   };
   const points = routedPolyline(candidate, document, canvasStyle);
   if (points.length === 0) return false;
-  const wanted = waypoints.map(([x, y]) => ({ x, y }));
+  // A row end draws its stored bends at its pin (connectors/row-endpoints.ts):
+  // look for the corners as the router resolves them.
+  const from = objectOf(document, candidate.from.objectId);
+  const to = objectOf(document, candidate.to.objectId);
+  const resolved = from && to
+    ? withResolvedRowEnds(candidate, from, to, canvasStyle, { objects: document.objects, connections: document.connections }).waypoints ?? []
+    : candidate.waypoints ?? [];
+  const wanted = resolved.map(([x, y]) => ({ x, y }));
   for (let start = 0; start + wanted.length <= points.length; start += 1) {
     if (wanted.every((point, offset) => pointsAlmostEqual(point, points[start + offset]!))) {
       return true;
