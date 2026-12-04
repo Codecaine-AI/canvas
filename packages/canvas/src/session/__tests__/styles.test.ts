@@ -1,30 +1,11 @@
 /**
- * Style registry and craft-target gate: every topic file is exported through
- * STYLE_TOPICS in the documented order, with a usable id/title/prose. Topics
- * are prose-only — no check(), no diagnostics. Every craft-target dimension
- * sits above the lint floor on its matching axis and stays internally coherent.
+ * Craft-target gate: every craft-target dimension sits above the lint floor on
+ * its matching axis and stays internally coherent.
  */
 import { describe, expect, test } from "bun:test";
 
-import { CRAFT_TARGETS, STYLE_TOPICS } from "../../authoring/style-guide";
+import { CRAFT_TARGETS } from "../../authoring/craft-targets";
 import { AGENT_GRID } from "../tools/grid";
-
-const EXPECTED_TOPIC_IDS = [
-  "aesthetic",
-];
-
-describe("style registry (authoring/style-guide)", () => {
-  test("every topic is exported, in registry order", () => {
-    expect(STYLE_TOPICS.map((topic) => topic.id)).toEqual(EXPECTED_TOPIC_IDS);
-  });
-
-  test("every topic carries a non-empty title and prose", () => {
-    for (const topic of STYLE_TOPICS) {
-      expect(topic.title.trim().length, topic.id).toBeGreaterThan(0);
-      expect(topic.prose.trim().length, topic.id).toBeGreaterThan(0);
-    }
-  });
-});
 
 describe("craft targets", () => {
   // The 16px clearance floors the craft targets must clear (containment

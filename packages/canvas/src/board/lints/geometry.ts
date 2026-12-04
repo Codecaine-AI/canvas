@@ -103,7 +103,7 @@ export function routedPolyline(
   const to = byId.get(toId);
   if (!from || !to) return [];
   // The workspace style sizes icon captions, which set where edges attach.
-  const routed = routeConnection(from, to, edge, document.objects, canvasStyle);
+  const routed = routeConnection(from, to, edge, document.objects, canvasStyle, document.connections);
   return (routed.points ?? [routed.start, routed.end])
     .map((point) => ({ x: point.x, y: point.y }));
 }

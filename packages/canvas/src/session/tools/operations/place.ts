@@ -259,6 +259,14 @@ function clonedFrom(
     // `style` carries the render-shape selector and a section's border stroke,
     // so a copy that dropped it would not look like its source.
     ...(source.style !== undefined ? { style: { ...source.style } } : {}),
+    // An entity card is its rows: the copy takes them with their ids, so the
+    // same `connect` works on the copy. Its row wires are edges, and edges are
+    // not copied.
+    ...(source.rows !== undefined ? { rows: source.rows.map((row) => ({ ...row })) } : {}),
+    ...(source.stereotype !== undefined ? { stereotype: source.stereotype } : {}),
+    ...(source.methods !== undefined ? { methods: [...source.methods] } : {}),
+    ...(source.collapsed ? { collapsed: true } : {}),
+    ...(source.stateShapeRef !== undefined ? { stateShapeRef: source.stateShapeRef } : {}),
     // NOT copied: `parentId` (membership is re-derived from the copy's own
     // geometry), `locked` (a lock is a person's don't-touch mark on one
     // region of the board, not a property of the thing that was copied), and
@@ -270,7 +278,7 @@ export const clone: OperationTool<typeof CloneParams.properties> = defineOperati
   name: "clone",
   description:
     "Copy one object. The copy inherits the source's kind, size, color, shape "
-    + "type/direction/glyph, and border style, so a row of options "
+    + "type/direction/glyph, border style, and an entity card's rows, so a row of options "
     + "matches without re-specifying a number. A copy whose new text does not fit "
     + "grows to fit and joins its row and column sizes, like place_shape. Two things it does NOT carry: edges "
     + "attached to the source (draw those with connect), and, for a section, "
@@ -354,18 +362,29 @@ export const clone: OperationTool<typeof CloneParams.properties> = defineOperati
   },
 });
 
+/** An end as a summary names it: the object, and its row when the end is on one. */
+function endText(end: { objectId: string; rowId?: string | undefined }): string {
+  return end.rowId === undefined ? end.objectId : `${end.objectId}.${end.rowId}`;
+}
+
 export const connect: OperationTool<typeof ConnectParams.properties> = defineOperationTool({
   name: "connect",
   description:
-    "Route an edge between two objects. A second edge over an existing from→to "
-    + "pair applies with a duplicate warning; prefer restyling the existing "
-    + "edge. Neither endpoint object changes — an edge owns only itself.",
+    "Route an edge between two objects. from and to may name one object: that "
+    + "draws a self-loop on it. On an entity card an end may name a row "
+    + "(rowId): the wire then meets the left or right end of that row, and a "
+    + "self-loop between two rows of one card draws a recursive key. "
+    + "cardinality sets the mark of each end (1, 0..1, 0..*, 1..*); the board's "
+    + "cardinalityNotation draws the marks as text or as crow's feet, and an "
+    + "edge with a mark draws no arrowhead unless arrow is sent. A second edge "
+    + "over an existing from→to pair applies with a duplicate warning; prefer "
+    + "restyling the existing edge. Neither endpoint object changes — an edge "
+    + "owns only itself.",
   fields: ConnectParams.properties,
   validate: (ctx, p) => [
     ...ctx.requireFreeId(p.id),
     ...ctx.requireEndpoint("from", p.from),
     ...ctx.requireEndpoint("to", p.to),
-    ...ctx.requireDistinctEndpoints(p.from, p.to),
     // A new edge carries no lock of its own, so it is gated by the regions its
     // ends sit in: a wire into a frame locked "all" is an edit inside that
     // frame. A "background" lock pins only the frame's own box, so edges
@@ -375,12 +394,19 @@ export const connect: OperationTool<typeof ConnectParams.properties> = defineOpe
   ],
   apply: (ctx, p) => {
     // A duplicate applies and warns rather than failing, because a second edge
-    // between the same pair is occasionally what was meant.
+    // between the same pair is occasionally what was meant. Two wires between
+    // the same two cards on different rows are two relations, not a duplicate.
     const duplicate = ctx.draft.connections.find(
       (connection) =>
         connection.from.objectId === p.from.objectId
-        && connection.to.objectId === p.to.objectId,
+        && connection.to.objectId === p.to.objectId
+        && connection.from.rowId === p.from.rowId
+        && connection.to.rowId === p.to.rowId,
     );
+    const collapsedEnds = [p.from, p.to]
+      .filter((end) => end.rowId !== undefined
+        && ctx.draft.objects.some((object) => object.id === end.objectId && object.collapsed))
+      .map((end) => end.objectId);
     return ctx.applyLowered(
       {
         type: "addConnection",
@@ -391,15 +417,19 @@ export const connect: OperationTool<typeof ConnectParams.properties> = defineOpe
           ...(p.label !== undefined ? { label: p.label } : {}),
           ...(p.style !== undefined ? { style: p.style } : {}),
           ...(p.arrow !== undefined ? { arrow: p.arrow } : {}),
+          ...(p.cardinality !== undefined ? { cardinality: p.cardinality } : {}),
           ...(p.color !== undefined ? { color: p.color } : {}),
         },
       },
-      `connect ${p.id} ${p.from.objectId}→${p.to.objectId}`,
-      duplicate
-        ? [
-            `possible duplicate of ${duplicate.id} — style_edge restyles the edge that is already there`,
-          ]
-        : undefined,
+      `connect ${p.id} ${endText(p.from)}→${endText(p.to)}`
+      + (p.cardinality !== undefined ? ` ${p.cardinality.from ?? "—"}→${p.cardinality.to ?? "—"}` : ""),
+      [
+        ...(duplicate
+          ? [`possible duplicate of ${duplicate.id} — style_edge restyles the edge that is already there`]
+          : []),
+        ...[...new Set(collapsedEnds)].map((id) =>
+          `${id} is collapsed: the row end meets its card edge until edit_rows expands it`),
+      ],
     );
   },
 });

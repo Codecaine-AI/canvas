@@ -11,9 +11,10 @@
  * chip is scored, in order:
  *
  * 1. blocked: 1 when it hits anything — a box's painted face (an icon's tile
- *    and caption, else the box; its own endpoints too, except on a
- *    self-loop), a chip already placed, or another wire running through it
- *    for more than EDGE_RUN_TOLERANCE_PX;
+ *    and caption, else the box; its own endpoints too, a self-loop's one box
+ *    included: routeSelfLoop sizes the loop so its chip sits clear of it), a
+ *    chip already placed, or another wire running through it for more than
+ *    EDGE_RUN_TOLERANCE_PX;
  * 2. covered: how much it covers (overlap area, a wire run as an 8px band),
  *    so with no clear spot the least-bad one wins — a chip squeezed between
  *    its endpoints keeps bridging both rather than sliding onto one;
@@ -295,7 +296,7 @@ function cachedRoute(
   from: InteractiveCanvasObject, to: InteractiveCanvasObject, canvasStyle: CanvasStyle,
 ): RoutedConnection {
   let routed = entry.routes.get(connection.id);
-  if (!routed) entry.routes.set(connection.id, (routed = routeConnection(from, to, connection, document.objects, canvasStyle)));
+  if (!routed) entry.routes.set(connection.id, (routed = routeConnection(from, to, connection, document.objects, canvasStyle, document.connections)));
   return routed;
 }
 
@@ -318,7 +319,7 @@ export function routedConnectionIn(
     && entry.connections.has(connection);
   return own
     ? cachedRoute(entry, document, connection, fromObject, toObject, canvasStyle)
-    : routeConnection(fromObject, toObject, connection, document.objects, canvasStyle);
+    : routeConnection(fromObject, toObject, connection, document.objects, canvasStyle, document.connections);
 }
 
 /** Every labeled connection's drawn chip center, by connection id. */
@@ -364,7 +365,6 @@ function computePlacements(
     const routed = routes.get(connection.id);
     if (!label || !routed) continue;
     const { width, height } = connectionLabelChipMetrics(label, canvasStyle);
-    const selfLoop = connection.from.objectId === connection.to.objectId;
     const points = routed.points ?? [routed.start, routed.end];
 
     const rectAt = (center: CanvasPoint, margin: number): Rect => ({
@@ -381,7 +381,6 @@ function computePlacements(
       let count = 0;
       let covered = 0;
       for (const face of faces) {
-        if (selfLoop && face.id === connection.from.objectId) continue;
         const area = face.rects.reduce((sum, painted) => sum + overlapArea(rect, painted), 0);
         if (area > 0) {
           count += 1;
@@ -424,7 +423,7 @@ function computePlacements(
     let bestScore = preferredScore;
     if (!(pinned && preferredScore[0] === 0)) {
       const obstacles: Obstacle[] = [
-        ...faces.flatMap((face) => (selfLoop && face.id === connection.from.objectId ? [] : face.rects)),
+        ...faces.flatMap((face) => face.rects),
         ...chips,
       ].map((rect) => ({ rect, slack: 0 }));
       for (const other of wires) {

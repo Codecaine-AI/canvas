@@ -94,7 +94,7 @@ export const DETAIL_DROPPED_NOTE =
 export const updateText = defineOperationTool({
   name: "update_text",
   description:
-    "Write the words on anything that carries them — a shape's or icon's name, a section's title, a sticky's body, an edge's label. A node shows its name only; put extra context in a sticky note next to it. A shape or icon whose text no longer fits grows to fit, keeping its center, and the same-type shapes in its row (height) and column (width) grow to match, unless that would make them overlap another box. A note on the schematic themes takes the height its new text needs, shrinking or growing, width as set; a figjam sticky or a section that no longer fits still applies, with a warning naming the size it would need.",
+    "Write the words on anything that carries them — a shape's or icon's name, a section's title, a sticky's body, an edge's label, an entity card's name (its rows are edit_rows). A node shows its name only; put extra context in a sticky note next to it. A shape or icon whose text no longer fits grows to fit, keeping its center, and the same-type shapes in its row (height) and column (width) grow to match, unless that would make them overlap another box. A note on the schematic themes takes the height its new text needs, shrinking or growing, width as set; a figjam sticky or a section that no longer fits still applies, with a warning naming the size it would need.",
   fields: {
     id: Id,
     text: Type.Optional(Type.String({
@@ -139,11 +139,20 @@ export const updateText = defineOperationTool({
 export const changeColor = defineOperationTool({
   name: "change_color",
   description:
-    "Recolor anything that carries a color, edges included. One pick from the board's roster; the renderer derives the fill, stroke, and text tones from it.",
+    "Recolor anything that carries a color, edges included. One pick from the board's roster; the renderer derives the fill, stroke, and text tones from it. An entity card keeps its own code-panel colors and is not a target.",
   fields: { id: Id, color: Color },
   validate: (ctx, p) => {
     const errors = ctx.requireBoardEntity(p.id);
-    return errors.length > 0 ? errors : requireUnlockedTarget(ctx, p.id);
+    if (errors.length > 0) return errors;
+    // An entity card paints in its own code-panel colors (theme/entity-tokens.ts),
+    // so a pick would be stored and never show.
+    if (ctx.draft.objects.some((object) => object.id === p.id && object.type === "entity")) {
+      return [
+        `id "${p.id}" is an entity card — it draws in its own dark code-panel colors on every board and takes no color.`
+        + " Color the section it sits in, or the wires on it.",
+      ];
+    }
+    return requireUnlockedTarget(ctx, p.id);
   },
   apply: (ctx, p) => {
     const summary = `change_color ${p.id}`;

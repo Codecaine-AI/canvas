@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import type { InteractiveCanvasConnection } from "../../state/schema";
+import { applyAgentPatchOperations } from "../../state/actions";
+import type {
+  InteractiveCanvasConnection,
+  InteractiveCanvasDocument,
+  InteractiveCanvasObject,
+} from "../../state/schema";
 
 import { diffDocuments } from "../../board/doc-diff";
 import { box, connect, makeDocument } from "./synthetic";
@@ -336,5 +341,131 @@ describe("diffDocuments", () => {
     );
 
     expect(diffDocuments(baseline, draft)).toEqual([]);
+  });
+
+  // Studio's Accept replays the diff through the patch reducer, so a field
+  // the diff leaves out is a field Accept loses.
+  describe("data-model fields round-trip through the patch reducer", () => {
+    const card = (id: string, x: number, fields: Partial<InteractiveCanvasObject>): InteractiveCanvasObject => ({
+      ...box(id, x, 0, 200, 100, "entity"),
+      rows: [],
+      ...fields,
+    });
+    const baseline = (): InteractiveCanvasDocument => ({
+      ...makeDocument(
+        [
+          card("runs", 0, {
+            rows: [
+              { id: "id", name: "id", type: "text", key: "PK" },
+              { id: "parent", name: "parent_run_id", type: "text", key: "FK", optional: true },
+            ],
+            stereotype: "table",
+            methods: ["close(): void"],
+            stateShapeRef: "docs://runs",
+            collapsed: true,
+          }),
+          card("sessions", 400, { rows: [{ id: "run_id", name: "run_id", type: "text", key: "FK" }] }),
+        ],
+        [
+          {
+            id: "owns",
+            from: { objectId: "sessions", rowId: "run_id", anchor: "left" },
+            to: { objectId: "runs", rowId: "id", anchor: "right" },
+            cardinality: { from: "0..*", to: "1" },
+          },
+          connect("plain", "sessions", "runs"),
+        ],
+      ),
+      cardinalityNotation: "crows-foot",
+    });
+    /** `draft` as a file holds it: no own undefined, and no derived membership. */
+    const asSaved = (document: InteractiveCanvasDocument) => {
+      const saved = JSON.parse(JSON.stringify(document)) as InteractiveCanvasDocument;
+      return { ...saved, objects: saved.objects.map(({ parentId: _derived, ...object }) => object) };
+    };
+    const replayed = (from: InteractiveCanvasDocument, to: InteractiveCanvasDocument) => {
+      // The patch crosses JSON on its way to the reducer, as an accepted proposal does.
+      const operations = JSON.parse(JSON.stringify(diffDocuments(from, to))) as ReturnType<typeof diffDocuments>;
+      const result = applyAgentPatchOperations(from, operations);
+      expect(result.skipped).toEqual([]);
+      return result.document;
+    };
+
+    test("every changed entity, row-end, cardinality and notation field lands", () => {
+      const draft: InteractiveCanvasDocument = {
+        ...baseline(),
+        cardinalityNotation: "text",
+        objects: [
+          card("runs", 0, {
+            // A row renamed, a row added in front, the rows reordered.
+            rows: [
+              { id: "created", name: "created_at", type: "timestamp" },
+              { id: "parent", name: "parent_id", type: "text", key: "FK" },
+              { id: "id", name: "id", type: "text", key: "PK" },
+            ],
+            stereotype: "struct",
+            methods: ["close(): void", "reopen(): void"],
+            stateShapeRef: "docs://agent-runs",
+          }),
+          card("sessions", 400, { rows: [{ id: "run_id", name: "run_id", type: "text", key: "FK" }], collapsed: true }),
+          card("events", 800, { rows: [{ id: "run", name: "run_id", key: "FK" }], stereotype: "table" }),
+        ],
+        connections: [
+          {
+            id: "owns",
+            from: { objectId: "sessions", rowId: "run_id", anchor: "right" },
+            to: { objectId: "runs", rowId: "parent" },
+            cardinality: { to: "0..1" },
+          },
+          {
+            id: "plain",
+            from: { objectId: "sessions" },
+            to: { objectId: "runs", rowId: "id" },
+            cardinality: { from: "1..*", to: "1" },
+          },
+          {
+            id: "recursive",
+            from: { objectId: "runs", rowId: "parent" },
+            to: { objectId: "runs", rowId: "id" },
+            cardinality: { from: "0..*", to: "0..1" },
+          },
+        ],
+      };
+
+      const landed = replayed(baseline(), draft);
+
+      expect(asSaved(landed)).toEqual(asSaved(draft));
+      expect(diffDocuments(landed, draft)).toEqual([]);
+    });
+
+    test("every cleared field is cleared, and an untouched board emits nothing", () => {
+      const draft: InteractiveCanvasDocument = (() => {
+        const { cardinalityNotation: _cleared, ...document } = baseline();
+        return {
+          ...document,
+          objects: [
+            card("runs", 0, { rows: [] }),
+            card("sessions", 400, { rows: [{ id: "run_id", name: "run_id", type: "text", key: "FK" }] }),
+          ],
+          connections: [connect("owns", "sessions", "runs"), connect("plain", "sessions", "runs")],
+        };
+      })();
+
+      expect(diffDocuments(baseline(), draft)).toEqual([
+        { type: "updateBoardMeta", meta: { cardinalityNotation: null } },
+        {
+          type: "updateObject",
+          objectId: "runs",
+          patch: { stereotype: null, rows: [], methods: null, collapsed: null, stateShapeRef: null },
+        },
+        {
+          type: "updateConnection",
+          connectionId: "owns",
+          patch: { cardinality: null, from: { objectId: "sessions" }, to: { objectId: "runs" } },
+        },
+      ]);
+      expect(asSaved(replayed(baseline(), draft))).toEqual(asSaved(draft));
+      expect(diffDocuments(baseline(), baseline())).toEqual([]);
+    });
   });
 });

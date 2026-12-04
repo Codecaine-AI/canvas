@@ -1,0 +1,131 @@
+{
+  "kind": "prompt",
+  "schemaVersion": "prompt-kit/v1",
+  "id": "canvas-guide-system-map",
+  "title": "Canvas Family: system-map",
+  "archetype": "workflow",
+  "nodes": [
+    {
+      "type": "section",
+      "id": "sec-when",
+      "tag": "when_to_use",
+      "children": [
+        {
+          "type": "paragraph",
+          "id": "p-when-1",
+          "content": [
+            "Use `system-map` for architecture, deployment topologies, integration hubs, ownership boundaries, and dependency graphs where nodes are deployed systems or components."
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-story",
+      "tag": "story_and_feel",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-story-1",
+              "content": [
+                "Focal point: when one gateway or coordinator drives the main interaction, give it the clearest central position on the caller-to-dependency path."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-story-2",
+              "content": [
+                "Leave extra breathing room where calls cross section boundaries so cross-zone contracts stand out instead of blending into an undifferentiated grid."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-limits",
+      "tag": "budget",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-limits",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-limits-1",
+              "content": [
+                "Warning budget: 9 nodes, 12 arrows, and at most 3 ownership zones (sections)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-limits-2",
+              "content": [
+                "If a system needs more than 9 nodes or more than 3 zones, split into a top-level context map and per-subsystem detail boards."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-layout",
+      "tag": "layout_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-layout",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-layout-1",
+              "content": [
+                "Group actors by trust boundary, runtime, or owner using `place_section` with a header icon when one fits (`cloud`, `database`, `brand-postgres`)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-layout-2",
+              "content": [
+                "Flow left-to-right from callers/clients -> core services -> stores/external providers. Use `arrange_section` inside each zone and `arrange` with `space` between zones."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-layout-3",
+              "content": [
+                "Use icons for well-known systems/stores and shapes for custom services. Arrange 3 sections in a balanced row or 2+1 layout, never a cramped strip."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-wires",
+      "tag": "wire_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-wires",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-wires-1",
+              "content": [
+                "Label wires only with the protocol, contract, or event name (`HTTPS`, `gRPC`, `webhook`). Omit labels on obvious dependency arrows."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

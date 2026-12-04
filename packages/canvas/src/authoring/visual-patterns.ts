@@ -55,7 +55,7 @@ export const VISUAL_PATTERNS: readonly VisualPattern[] = [
   {
     id: "feedback-cycle",
     name: "Feedback Cycle",
-    description: "A result affects later work through a return connection between distinct stages or participants. Label the return with its trigger. Canvas rejects a self-loop on one object.",
+    description: "A result affects later work through a return connection between distinct stages or participants. Label the return with its trigger. A stage that repeats in place takes a self-loop: a connection from the object to itself.",
     ascii: `[Act] -----> [Observe]
   ^              |
   |              v

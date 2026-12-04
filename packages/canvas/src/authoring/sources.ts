@@ -2,7 +2,9 @@
  * The canvas guidance source manifest: every text `canvas_guidance` serves,
  * in one list. The guidance snapshot id hashes this list, so
  * `canvas_capabilities` and the action log name the guidance a process served.
- * `canvasGuidanceTopics` builds the ten served topics from these sources.
+ * `canvasGuidanceTopics` builds the eight served topics from these sources:
+ * `core` (<= 6 KB), the five family guides (<= 4 KB each), and the two lookup
+ * topics (`visual_vocabulary`, `state_grammar`) outside the caps.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -11,18 +13,13 @@ import { DEFAULT_CANVAS_STYLE } from "../theme/canvas-style";
 import { renderXmlMarkdown, type PromptDocument } from "@codecaine-ai/prompt-kit";
 
 import { formatStateGrammar } from "./state-grammar";
-import { formatStyleGuide } from "./style-guide/format";
 import { buildVocabularyDocument } from "../session/perception/contact-sheet";
-import { canvasConventions } from "./conventions";
-import { DESIGN_TOPICS, type AuthoringTopic } from "./design";
-import { canvasRules } from "./rules";
-import { VISUAL_PATTERNS, renderVisualPatterns } from "./visual-patterns";
-import { colorPalette, visualVocabulary } from "./vocabulary";
-import { canvasWorkflow } from "./workflow";
+import { type AuthoringTopic } from "./design";
+import { visualVocabulary } from "./vocabulary";
 import { invariant } from "../lib/invariant";
 
 export function canvasAuthoringTopics(): readonly AuthoringTopic[] {
-  return [...DESIGN_TOPICS, visualVocabulary(), colorPalette(), canvasConventions()];
+  return [visualVocabulary()];
 }
 
 /** One source: its id, the canvas-repo file that owns it, and the text rendered from it. */
@@ -35,22 +32,31 @@ export interface GuidanceSource {
 }
 
 const CANVAS = "packages/canvas/src";
-const PROMPT_PATH = `${CANVAS}/authoring/prompt/prompt.json`;
 
-/** The file that owns each `canvas_guidance` topic. */
-const TOPIC_PATHS: Record<string, string> = {
-  workflow: `${CANVAS}/authoring/workflow.ts`,
-  rules: `${CANVAS}/authoring/rules.ts`,
-  diagram_design: `${CANVAS}/authoring/design.ts`,
-  visual_vocabulary: `${CANVAS}/authoring/vocabulary.ts`,
-  color_palette: `${CANVAS}/authoring/vocabulary.ts`,
-  canvas_conventions: `${CANVAS}/authoring/conventions.ts`,
-};
+export const GUIDE_TOPIC_IDS = [
+  "core",
+  "system-map",
+  "flow",
+  "hierarchy",
+  "state-machine",
+  "data-model",
+] as const;
 
-/** The layout-editor system prompt, rendered from prompt.json as Prompt Kit renders system.md. */
-function layoutEditorPrompt(): string {
-  const raw = readFileSync(new URL("./prompt/prompt.json", import.meta.url), "utf8");
-  return renderXmlMarkdown(JSON.parse(raw) as PromptDocument);
+export const LOOKUP_TOPIC_IDS = [
+  "visual_vocabulary",
+  "state_grammar",
+] as const;
+
+export const CORE_GUIDE_MAX_BYTES = 6 * 1024;
+export const FAMILY_GUIDE_MAX_BYTES = 4 * 1024;
+
+function loadPromptGuide(id: (typeof GUIDE_TOPIC_IDS)[number]): { title: string; text: string } {
+  const raw = readFileSync(new URL(`./guides/${id}.prompt.json`, import.meta.url), "utf8");
+  const doc = JSON.parse(raw) as PromptDocument;
+  return {
+    title: doc.title ?? id,
+    text: renderXmlMarkdown(doc),
+  };
 }
 
 /**
@@ -58,21 +64,32 @@ function layoutEditorPrompt(): string {
  * document in the default style, so hashing it needs no rasterization.
  */
 export function canvasGuidanceSources(topics: readonly AuthoringTopic[] = canvasAuthoringTopics()): GuidanceSource[] {
-  const workflow = canvasWorkflow();
-  const rules = canvasRules();
+  const guides: GuidanceSource[] = GUIDE_TOPIC_IDS.map((id) => {
+    const rendered = loadPromptGuide(id);
+    return {
+      id,
+      path: `${CANVAS}/authoring/guides/${id}.prompt.json`,
+      text: rendered.text,
+      title: rendered.title,
+    };
+  });
+
+  const vocab = topics.find((t) => t.id === "visual_vocabulary") ?? visualVocabulary();
+
   return [
-    { id: workflow.id, path: TOPIC_PATHS.workflow!, text: workflow.text, title: workflow.title },
-    { id: rules.id, path: TOPIC_PATHS.rules!, text: rules.text, title: rules.title },
-    { id: "prompt", path: PROMPT_PATH, text: layoutEditorPrompt() },
-    { id: "state_grammar", path: `${CANVAS}/authoring/state-grammar.ts`, text: formatStateGrammar() },
-    { id: "aesthetic", path: `${CANVAS}/authoring/style-guide/aesthetic.ts`, text: formatStyleGuide() },
-    { id: "visual_patterns", path: `${CANVAS}/authoring/visual-patterns.ts`, text: renderVisualPatterns() },
-    ...topics.map(topic => ({
-      id: topic.id,
-      path: TOPIC_PATHS[topic.id] ?? `${CANVAS}/authoring`,
-      text: topic.text,
-      title: topic.title,
-    })),
+    ...guides,
+    {
+      id: "visual_vocabulary",
+      path: `${CANVAS}/authoring/vocabulary.ts`,
+      text: vocab.text,
+      title: vocab.title,
+    },
+    {
+      id: "state_grammar",
+      path: `${CANVAS}/authoring/state-grammar.ts`,
+      text: formatStateGrammar(),
+      title: "State Grammar",
+    },
     {
       id: "contact_sheet",
       path: `${CANVAS}/session/perception/contact-sheet.ts`,
@@ -85,8 +102,8 @@ const sha256 = (text: string) => createHash("sha256").update(text, "utf8").diges
 
 /** The per-source hashes and the snapshot id over all of them, in manifest order. */
 export function guidanceSnapshot(sources: readonly GuidanceSource[] = canvasGuidanceSources()) {
-  const hashed = sources.map(source => ({ id: source.id, path: source.path, sha256: sha256(source.text) }));
-  const snapshotId = `sha256:${sha256(hashed.map(source => `${source.id} ${source.sha256}\n`).join(""))}`;
+  const hashed = sources.map((source) => ({ id: source.id, path: source.path, sha256: sha256(source.text) }));
+  const snapshotId = `sha256:${sha256(hashed.map((source) => `${source.id} ${source.sha256}\n`).join(""))}`;
   return { snapshotId, sources: hashed };
 }
 
@@ -99,71 +116,19 @@ export interface GuidanceTopic {
   readonly sources: readonly string[];
 }
 
-const tagged = (tag: string, text: string) =>
-  `<${tag}>\n${text.split("\n").map(line => line ? `    ${line}` : line).join("\n")}\n</${tag}>`;
-
-/** The layout editor's standing context, kept whole: its prompt, the state grammar and the aesthetic. */
-function operatingContext(source: (id: string) => GuidanceSource): string {
-  return [
-    "The reading key for MCP results, and the house style.",
-    "",
-    "- `canvas_open` returns the board digest and lints, every edit returns its delta and lint changes,",
-    "  and `look` renders one region. The state grammar says how to read them.",
-    "- The aesthetic topic is the house style.",
-    "",
-    "## State Grammar",
-    "",
-    tagged("state_grammar", source("state_grammar").text),
-    "",
-    "## Aesthetic",
-    "",
-    tagged("style_guide", source("aesthetic").text),
-  ].join("\n");
-}
-
-/** The visual patterns as Markdown, one heading and sketch per pattern. */
-function visualPatternsMarkdown(): string {
-  return [
-    `The ${VISUAL_PATTERNS.length} patterns a diagram composes. Each sketch is conceptual, not literal coordinates.`,
-    ...VISUAL_PATTERNS.flatMap(pattern => [
-      "",
-      `## ${pattern.name} (\`${pattern.id}\`)`,
-      "",
-      pattern.description,
-      "",
-      "```text",
-      pattern.ascii,
-      "```",
-      "",
-      `Use case: ${pattern.useCase}`,
-    ]),
-  ].join("\n");
-}
-
-/** The ten `canvas_guidance` topics, the gated workflow first, built from `sources`. */
+/** The eight `canvas_guidance` topics, the gated `core` guide first, built from `sources`. */
 export function canvasGuidanceTopics(sources: readonly GuidanceSource[] = canvasGuidanceSources()): GuidanceTopic[] {
   const source = (id: string) => {
-    const found = sources.find(entry => entry.id === id);
+    const found = sources.find((entry) => entry.id === id);
     invariant(found, `canvas guidance manifest has no "${id}" source`);
     return found;
   };
   const plain = (id: string, title?: string): GuidanceTopic =>
     ({ id, title: title ?? source(id).title ?? id, text: source(id).text, sources: [id] });
+
   return [
-    plain("workflow"),
-    plain("rules"),
-    {
-      id: "operating_context",
-      title: "Operating Context",
-      text: operatingContext(source),
-      sources: ["state_grammar", "aesthetic"],
-    },
-    plain("state_grammar", "State Grammar"),
-    plain("aesthetic", "Aesthetic"),
-    { id: "visual_patterns", title: "Visual Patterns", text: visualPatternsMarkdown(), sources: ["visual_patterns"] },
-    plain("diagram_design"),
+    ...GUIDE_TOPIC_IDS.map((id) => plain(id)),
     plain("visual_vocabulary"),
-    plain("color_palette"),
-    plain("canvas_conventions"),
+    plain("state_grammar", "State Grammar"),
   ];
 }

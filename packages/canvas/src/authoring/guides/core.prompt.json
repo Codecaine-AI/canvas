@@ -1,0 +1,214 @@
+{
+  "kind": "prompt",
+  "schemaVersion": "prompt-kit/v1",
+  "id": "canvas-guide-core",
+  "title": "Canvas Core Guide",
+  "archetype": "workflow",
+  "nodes": [
+    {
+      "type": "section",
+      "id": "sec-purpose",
+      "tag": "purpose",
+      "children": [
+        {
+          "type": "paragraph",
+          "id": "p-purpose-1",
+          "content": [
+            "Draw and edit Codecaine Canvas boards (`canvases/<id>.canvas.json` or a docs page `.canvas.json` sidecar). The canvas MCP tools are the only write path for agents. Every edit saves at once and returns a delta and lint changes."
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-visual_story",
+      "tag": "visual_story_and_craft",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-visual_story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-visual_story-1",
+              "content": [
+                "One focal node: before placing, name the one focal node the board is about. Put it where the reading axis starts or at its center, give it the clearest surrounding space, and let it carry the primary accent. In the `canvas_check` PNG, your eye must land on it first; if it does not, remove competing color."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-visual_story-2",
+              "content": [
+                "One primary reading axis: lead the eye left-to-right for causality and flow, or top-to-bottom for ownership and hierarchy, so the main story reads as a clean spine and secondary paths tuck quietly to the side."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-visual_story-3",
+              "content": [
+                "Group with spacing before borders: use the standard gap between siblings and double it (200 -> 400 px) between distinct groups or phases. Add a section only when a named boundary is the point. Keep side paths at least one row (100 px) below the spine in `gray` or a secondary role color, never the focal accent."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-visual_story-4",
+              "content": [
+                "Two-scale visual check: judge the finished `canvas_check` PNG as a whole to trace the main path and focal point in one glance, then call `look` up close to verify group boundaries, wire labels, and source details."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-family_pick",
+      "tag": "family_selection",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-family_pick",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-family_pick-1",
+              "content": [
+                "Disambiguation: nodes are things that exist -> `system-map`; steps you do -> `flow`; conditions you are in -> `state-machine`; records with fields -> `data-model`; one parent each -> `hierarchy`."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-family_pick-2",
+              "content": [
+                "Use a Docs block instead of Canvas for: time-ordered calls (`sequence`), strict vertical layers (`stack`), or a single record schema with no relations (`state-shape`)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-family_pick-3",
+              "content": [
+                "Pass `family` to `canvas_create` for new boards (or update it later via `update_board_meta`), then read `canvas_guidance(<family>)` before placing objects."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-family_pick-4",
+              "content": [
+                "A board without `family` loads and checks without family limits."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-workflow",
+      "tag": "workflow",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-workflow",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-workflow-1",
+              "content": [
+                "1. Orient: call `canvas_capabilities`, then `canvas_guidance(\"core\")` (alias: `\"workflow\"`, required before any edit), then the chosen family guide. Call `canvas_open` for an existing board or `canvas_create` for a new one."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-workflow-2",
+              "content": [
+                "2. Place everything, then connect: call `place_section` for ownership boundaries, `place_shape` (pass the section as parent) for nodes, `arrange_section` for each section, and `arrange` for sections with `space`. Then `connect` every wire and call `tighten_wires` once."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-workflow-3",
+              "content": [
+                "3. Verify: call `canvas_check` (returns lints and the full-board PNG) and fix errors. Call `look` on dense regions to inspect visual balance, label legibility, and routing calm."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-geometry_and_split",
+      "tag": "geometry_and_split",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-geometry_and_split",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-geometry_and_split-1",
+              "content": [
+                "Grid and craft spacing: snap to the 20px grid; default flow nodes are 280x100, horizontal gaps 200px, vertical gaps 100px."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-geometry_and_split-2",
+              "content": [
+                "Split rule: family budgets are warnings, not hard errors. When a board exceeds its family budget, split into an overview board and one or more zoomed detail boards instead of shrinking nodes or crowding labels."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-geometry_and_split-3",
+              "content": [
+                "Never invent example values, endpoints, or fields that are not in the source."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-text_and_color",
+      "tag": "text_and_color",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-text_and_color",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-text_and_color-1",
+              "content": [
+                "Ordinary node titles are short names only (1 to 5 words, one line, no sentences). Put rationale, payloads, or code on a nearby Markdown sticky (at most 2 to 3 stickies per board)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-text_and_color-2",
+              "content": [
+                "Label a wire for a condition, branch, trigger, protocol, payload, relationship role, or cardinality. Plain sequential wires have no label."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-text_and_color-3",
+              "content": [
+                "Use color for meaning, not decoration: pick 2 to 4 semantic roles from the palette (`blue`, `green`, `yellow`, `violet`, `red`, `gray`) and apply them consistently."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-text_and_color-4",
+              "content": [
+                "Lookups: read `canvas_guidance(\"visual_vocabulary\")` for icon/shape ids and `canvas_guidance(\"state_grammar\")` for reading board digests."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

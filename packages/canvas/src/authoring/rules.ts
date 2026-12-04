@@ -8,7 +8,7 @@ import { NAME_TARGET_WORDS } from "../board/text-rules";
 import { CANVAS_STYLE_FILENAME, CANVAS_THEME_IDS } from "../theme/canvas-style";
 import { AGENT_GRID } from "../session/tools/grid";
 import type { AuthoringTopic } from "./design";
-import { CRAFT_TARGETS } from "./style-guide/craft-targets";
+import { CRAFT_TARGETS } from "./craft-targets";
 
 export function canvasRules(): AuthoringTopic {
   const themes = `${CANVAS_THEME_IDS.slice(0, -1).join(", ")} or ${CANVAS_THEME_IDS.at(-1)}`;

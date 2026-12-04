@@ -14,11 +14,20 @@
  * the one `icon` that is not a type (a frame stays a frame), so it prints as an
  * `icon=` extra. A stored `detail` (older boards) never renders, so it never
  * prints.
+ *
+ * An ENTITY CARD prints its object line, then one line for each field row and
+ * each method under it (DIGEST_ENTITY_ROW_GRAMMAR), collapsed or not: the row
+ * id is what `connect` and `edit_rows` name, so the model must always read it.
+ * An edge prints the row of each end (`row=`) and the cardinality mark of each
+ * end (`cardinality=`), and the header names the board's cardinality notation
+ * when the board sets one.
  */
-import type {
-  InteractiveCanvasConnection,
-  InteractiveCanvasDocument,
-  InteractiveCanvasObject,
+import {
+  connectionArrow,
+  type CanvasEntityRow,
+  type InteractiveCanvasConnection,
+  type InteractiveCanvasDocument,
+  type InteractiveCanvasObject,
 } from "../state/schema";
 import { OBJECT_TYPE_DEFAULTS } from "../state/schema/object-defaults";
 
@@ -48,6 +57,20 @@ export const DIGEST_ROUTE_LEGEND =
 /** The object-line grammar. */
 export const DIGEST_GRAMMAR =
   'id type "text" [color] x,y w×h [k=v…]';
+
+/**
+ * The lines under an entity card, one for each field row and then one for
+ * each method. `rowId` is the id a wire end and `edit_rows` name.
+ */
+export const DIGEST_ENTITY_ROW_GRAMMAR =
+  "· rowId [PK|FK|PK FK] name[?][: type] (a field row; ? = optional) · + text (a method)";
+
+/** The edge extras a data model adds: the row of each end, and the cardinality mark of each end. */
+export const DIGEST_ENTITY_EDGE_LEGEND =
+  "row=a→b the entity row each end is on · cardinality=a→b the mark of each end (1, 0..1, 0..*, 1..*) · — = that end has none";
+
+/** What stands for an end with no row or no mark. Not in the id grammar, so it is never a row id. */
+const NO_END = "—";
 
 function fmt(value: number): string {
   return String(Math.round(value));
@@ -100,7 +123,34 @@ function objectExtras(object: InteractiveCanvasObject): string[] {
   }
   if (object.direction !== undefined) extras.push(`dir=${object.direction}`);
   if (object.author !== undefined) extras.push(`author=${JSON.stringify(oneLine(object.author))}`);
+  if (object.type === "entity") {
+    // The row count always prints: a collapsed card shows only that count.
+    extras.push(`rows=${object.rows?.length ?? 0}`);
+    if (object.collapsed) extras.push("collapsed");
+    if (object.stereotype !== undefined) extras.push(`stereotype=${JSON.stringify(oneLine(object.stereotype))}`);
+    if (object.stateShapeRef !== undefined) extras.push(`ref=${JSON.stringify(oneLine(object.stateShapeRef))}`);
+  }
   return extras;
+}
+
+/** One field row of an entity card: `· rowId [key] name[?][: type]`. */
+function entityRowLine(row: CanvasEntityRow): string {
+  const type = oneLine(row.type);
+  return [
+    "·",
+    row.id,
+    ...(row.key !== undefined ? [row.key] : []),
+    `${oneLine(row.name)}${row.optional ? "?" : ""}${type === "" ? "" : `: ${type}`}`,
+  ].join(" ");
+}
+
+/** The lines under an entity card's object line: its rows in display order, then its methods. */
+function entityBodyLines(object: InteractiveCanvasObject): string[] {
+  if (object.type !== "entity") return [];
+  return [
+    ...(object.rows ?? []).map(entityRowLine),
+    ...(object.methods ?? []).map((method) => `+ ${oneLine(method)}`),
+  ];
 }
 
 function objectLine(object: InteractiveCanvasObject, depth: number): string {
@@ -134,6 +184,7 @@ function objectTreeLines(document: InteractiveCanvasDocument): string[] {
     if (visited.has(object.id)) return;
     visited.add(object.id);
     lines.push(objectLine(object, depth));
+    lines.push(...entityBodyLines(object).map((line) => `${"  ".repeat(depth + 1)}${line}`));
     const children = childrenByParent.get(object.id) ?? [];
     if (children.length === 0 && kindOf(object) === "section") {
       lines.push(`${"  ".repeat(depth + 1)}(empty)`);
@@ -171,8 +222,15 @@ function edgeExtras(connection: InteractiveCanvasConnection): string[] {
   if (connection.color !== undefined && connection.color !== "gray") {
     extras.push(connection.color);
   }
-  if (connection.arrow !== undefined && connection.arrow !== "forward") {
-    extras.push(`arrow=${connection.arrow}`);
+  // The arrowheads the edge DRAWS (connectionArrow): an edge with a
+  // cardinality mark and no arrow of its own draws none, and says so.
+  const arrow = connectionArrow(connection);
+  if (arrow !== "forward") extras.push(`arrow=${arrow}`);
+  if (connection.from.rowId !== undefined || connection.to.rowId !== undefined) {
+    extras.push(`row=${connection.from.rowId ?? NO_END}→${connection.to.rowId ?? NO_END}`);
+  }
+  if (connection.cardinality?.from !== undefined || connection.cardinality?.to !== undefined) {
+    extras.push(`cardinality=${connection.cardinality.from ?? NO_END}→${connection.cardinality.to ?? NO_END}`);
   }
   if (connection.from.anchor !== undefined || connection.to.anchor !== undefined) {
     extras.push(`anchors=${endpointAnchor(connection, "from")}→${endpointAnchor(connection, "to")}`);
@@ -206,24 +264,64 @@ function edgeExtras(connection: InteractiveCanvasConnection): string[] {
 function edgeLine(
   connection: InteractiveCanvasConnection, document: InteractiveCanvasDocument,
 ): string {
+  const route = formatNumberedRoute(connection, document);
+  return `${edgeHead(connection)}${route === "" ? "" : ` · ${route}`}`;
+}
+
+/** An edge line up to its route: `id from→to "label" [extras…]`. */
+function edgeHead(connection: InteractiveCanvasConnection): string {
   const label = connection.label !== undefined && connection.label !== ""
     ? JSON.stringify(oneLine(connection.label))
     : "—";
-  const parts = [
+  return [
     connection.id,
     `${connection.from.objectId}→${connection.to.objectId}`,
     label,
     ...edgeExtras(connection),
+  ].join(" ");
+}
+
+/** An edge that carries what a data model adds: a row end or a cardinality mark. */
+function isEntityEdge(connection: InteractiveCanvasConnection): boolean {
+  return connection.from.rowId !== undefined
+    || connection.to.rowId !== undefined
+    || connection.cardinality?.from !== undefined
+    || connection.cardinality?.to !== undefined;
+}
+
+/**
+ * The board's data-model content, in the digest's own line grammar: the
+ * cardinality notation when the board sets one, each entity card with its
+ * rows, and each edge with a row end or a cardinality mark (no route: the
+ * digest and ROUTES carry it). Empty when the board has none of the three.
+ * `describe_board` prints it, so a rename or a new description hands back
+ * what the board models.
+ */
+export function formatEntityDigest(document: InteractiveCanvasDocument): string[] {
+  const entities = document.objects.filter((object) => object.type === "entity");
+  const edges = document.connections.filter(isEntityEdge);
+  const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  return [
+    ...(document.cardinalityNotation !== undefined ? [`CARDINALITY · ${document.cardinalityNotation}`] : []),
+    ...(entities.length > 0 ? [`ENTITIES · ${plural(entities.length, "card", "cards")}`] : []),
+    ...entities.flatMap((entity) => [
+      `  ${objectLine(entity, 0)}`,
+      ...entityBodyLines(entity).map((line) => `    ${line}`),
+    ]),
+    ...(edges.length > 0 ? [`ENTITY EDGES · ${plural(edges.length, "edge", "edges")}`] : []),
+    ...edges.map((edge) => `  ${edgeHead(edge)}`),
   ];
-  const route = formatNumberedRoute(connection, document);
-  return `${parts.join(" ")}${route === "" ? "" : ` · ${route}`}`;
 }
 
 export function formatBoardDigest(document: InteractiveCanvasDocument): string {
   const lines: string[] = [];
   const frame = pageFrameOf(document);
   const frameNote = frame ? "" : " · no base section";
-  lines.push(`BOARD${frameNote}`);
+  // The notation every cardinality mark on the board draws in, when the board sets one.
+  const notationNote = document.cardinalityNotation !== undefined
+    ? ` · cardinalityNotation=${document.cardinalityNotation}`
+    : "";
+  lines.push(`BOARD${frameNote}${notationNote}`);
 
   lines.push(...objectTreeLines(document).map((line) => `  ${line}`));
 

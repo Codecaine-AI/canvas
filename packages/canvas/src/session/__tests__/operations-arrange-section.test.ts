@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
-import { CRAFT_TARGETS } from "../../authoring/style-guide/craft-targets";
+import { CRAFT_TARGETS } from "../../authoring/craft-targets";
 import { diffDocuments } from "../../board/doc-diff";
 import { runDiagnostics } from "../../board/lints/run";
 import { createInteractiveCanvasState, reduceInteractiveCanvasState } from "../../state/actions";

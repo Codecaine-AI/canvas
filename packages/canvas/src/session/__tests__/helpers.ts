@@ -33,6 +33,7 @@ export type OperationToolName =
   | "place_section"
   | "place_sticky"
   | "place_shape"
+  | "place_entity"
   | "clone"
   | "connect"
   // Arrange
@@ -45,6 +46,7 @@ export type OperationToolName =
   | "update_text"
   | "change_color"
   | "change_shape"
+  | "edit_rows"
   // Sections
   | "fit_section"
   | "lock"

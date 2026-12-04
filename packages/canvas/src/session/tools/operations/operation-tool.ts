@@ -214,7 +214,7 @@ function runOperation<TFields extends OperationFields>(
   if (JSON.stringify(before) === JSON.stringify(next)) {
     return noop("the board already matches this, so nothing changed.");
   }
-  // No edit may make a self-loop, a dangling or a zero-length wire: refuse
+  // No edit may make a dangling or a zero-length wire: refuse
   // it here, once for every tool, and leave the draft as it was.
   const broken = newBrokenWires(before, next);
   if (broken.length > 0) {

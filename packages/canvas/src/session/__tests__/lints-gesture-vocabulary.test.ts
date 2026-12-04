@@ -16,7 +16,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import type { InteractiveCanvasDocument } from "../../state/schema";
+import { entityCardBounds } from "../../objects/entity/layout";
+import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 
 import { FINISHING_RULES } from "../../board/lints";
 import { operationTools } from "../tools/operations";
@@ -57,8 +58,8 @@ function fixtures(): { name: string; document: InteractiveCanvasDocument }[] {
       ]),
     },
     {
-      // integrity: clipped text, a child outside its section, broken wires,
-      // and a wire walled in by touching boxes.
+      // integrity: clipped text, a child outside its section, a dangling
+      // and a zero-length wire, and a wire walled in by touching boxes.
       name: "integrity",
       document: makeDocument([
         { ...box("wordy", 0, 0, 160, 80, "process"), text: "a label far too long for the box it was given to hold whole" },
@@ -72,13 +73,58 @@ function fixtures(): { name: string; document: InteractiveCanvasDocument }[] {
         { ...box("left", 0, 540, 40, 260, "process"), text: "" },
         { ...box("right", 360, 540, 40, 260, "process"), text: "" },
       ], [
-        connect("loop", "stray", "stray"),
         connect("lost", "stray", "gone"),
         connect("flat", "wordy", "note"),
         connect("escape", "inside", "outside"),
       ]),
     },
+    {
+      // family-limit: a flow board over its node budget.
+      name: "family-limit",
+      document: {
+        ...makeDocument(Array.from({ length: 10 }, (_, index) => box(`step-${index}`, index * 200, 0))),
+        family: "flow",
+      },
+    },
+    {
+      // dangling-row, entity-row-budget and cardinality-end: a row end on a
+      // missing row, a card over its row budget, and a data-model relation
+      // with no cardinality beside a marked wire with no entity end.
+      name: "entity",
+      document: {
+        ...makeDocument([
+          entity("order", 0, 0, 9),
+          entity("user", 600, 0, 2),
+          box("api", 0, 600, 160, 96, "process"),
+          box("db", 600, 600, 160, 96, "process"),
+        ], [
+          { ...connect("places", "user", "order"), to: { objectId: "order", rowId: "gone" } },
+          { ...connect("reads", "api", "db"), cardinality: { from: "1", to: "0..*" } },
+        ]),
+        family: "data-model",
+      },
+    },
+    {
+      // self-loop-clearance: two loops on touching states whose labels meet.
+      name: "self-loop-clearance",
+      document: makeDocument([
+        box("a", 0, 200, 160, 80, "process"),
+        box("b", 180, 200, 160, 80, "process"),
+      ], [
+        { ...connect("a-retry", "a", "a"), label: "retry with exponential backoff and jitter" },
+        { ...connect("b-retry", "b", "b"), label: "retry with exponential backoff and jitter" },
+      ]),
+    },
   ];
+}
+
+/** An entity card with `rows` field rows, at the size its layout gives. */
+function entity(id: string, x: number, y: number, rows: number): InteractiveCanvasObject {
+  const object: InteractiveCanvasObject = {
+    ...box(id, x, y, 1, 1, "entity"),
+    rows: Array.from({ length: rows }, (_, index) => ({ id: `r${index + 1}`, name: `field_${index + 1}` })),
+  };
+  return { ...object, geometry: entityCardBounds(object) };
 }
 
 function everyDiagnostic(): { rule: string; text: string; source: string }[] {

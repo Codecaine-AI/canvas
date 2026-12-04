@@ -2,6 +2,7 @@
 
 import type { CanvasColor } from "./colors";
 import type {
+  CanvasEntityRow,
   CanvasIconGlyph,
   CanvasShapeDirection,
   InteractiveCanvasObjectType,
@@ -80,4 +81,27 @@ export type InteractiveCanvasObject = {
    *    renders, just without an icon).
    */
   icon?: CanvasIconGlyph | undefined;
+  /**
+   * `type: "entity"` only. A small label over the name in the card head, such
+   * as `table` or `struct`.
+   */
+  stereotype?: string | undefined;
+  /**
+   * `type: "entity"` only: the field rows in display order. The validator
+   * gives every entity a `rows` array (empty when the board has none), and
+   * drops the field from every other type.
+   */
+  rows?: CanvasEntityRow[] | undefined;
+  /**
+   * `type: "entity"` only: an optional methods compartment under the rows,
+   * for a UML class. Absent draws no compartment.
+   */
+  methods?: string[] | undefined;
+  /**
+   * `type: "entity"` only. True draws the collapsed pill, and row wires fall
+   * back to the card edge. Absent or false draws every row.
+   */
+  collapsed?: boolean | undefined;
+  /** `type: "entity"` only: a link to a full Docs state-shape block for the record. */
+  stateShapeRef?: string | undefined;
 };

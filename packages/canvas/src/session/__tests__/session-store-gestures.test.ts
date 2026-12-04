@@ -310,24 +310,21 @@ describe("connect", () => {
     expect(session.draft.connections).toHaveLength(2);
   });
 
-  test("a self-loop is refused, and the refusal names something buildable", () => {
+  test("connect from an object to itself draws a self-loop", () => {
     const session = makeTestSession(baseline, ["page"]);
-    const draftBefore = session.draft;
 
     const result = runOp(session, "connect", {
       id: "loop",
       from: { objectId: "a" },
       to: { objectId: "a" },
+      label: "retry",
     });
 
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("self-loops are not supported by the connector router");
-    // A "badge" is not an object this canvas has; the alternatives named must
-    // be things the surface can actually place.
-    expect(result.text).not.toContain("badge");
-    expect(result.text).toContain("the node's own text");
-    expect(result.text).toContain("sticky");
-    expect(session.draft).toBe(draftBefore);
+    expect(result.isError).toBeUndefined();
+    expect(result.text).toContain("APPLIED · connect loop a→a");
+    const loop = session.draft.connections.find((connection) => connection.id === "loop")!;
+    expect(loop.from.objectId).toBe("a");
+    expect(loop.to.objectId).toBe("a");
   });
 
   test("an endpoint that is not on the board is refused", () => {

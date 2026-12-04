@@ -12,8 +12,36 @@ export type CanvasConnectionStyle = "solid" | "dashed";
 
 export type CanvasArrowDirection = "none" | "forward" | "back" | "both";
 
+/**
+ * How many records of an end take part in the relation. The four values are
+ * the UML multiplicities an ER diagram needs.
+ */
+export const CANVAS_CARDINALITIES = ["1", "0..1", "0..*", "1..*"] as const;
+
+export type CanvasCardinality = (typeof CANVAS_CARDINALITIES)[number];
+
+const CANVAS_CARDINALITY_SET: ReadonlySet<string> = new Set(CANVAS_CARDINALITIES);
+
+export function isCanvasCardinality(value: unknown): value is CanvasCardinality {
+  return typeof value === "string" && CANVAS_CARDINALITY_SET.has(value);
+}
+
+/** The cardinality mark of each end. An absent end draws no mark. */
+export type CanvasConnectionCardinality = {
+  from?: CanvasCardinality | undefined;
+  to?: CanvasCardinality | undefined;
+};
+
 export type CanvasConnectionEndpoint = {
   objectId: string;
+  /**
+   * An entity row id (`CanvasEntityRow.id`). The end attaches to the left or
+   * right end of that row, and `anchor` is then limited to "left" | "right"
+   * (absent lets the router pick the side). A collapsed card, a missing row or
+   * an object that is not an entity falls back to the card edge
+   * (connectors/row-endpoints.ts).
+   */
+  rowId?: string | undefined;
   anchor?: Anchor | "center" | undefined;
   /**
    * Relative anchor point on the endpoint object's bounds, as
@@ -32,6 +60,13 @@ export type InteractiveCanvasConnection = {
   label?: string | undefined;
   style?: CanvasConnectionStyle | undefined;
   arrow?: CanvasArrowDirection | undefined;
+  /**
+   * The cardinality mark of each end. Absent draws no mark. The board's
+   * `cardinalityNotation` picks how a mark is drawn (text or crow's foot). A
+   * connection that carries one and no `arrow` draws no arrowhead
+   * (`connectionArrow` below).
+   */
+  cardinality?: CanvasConnectionCardinality | undefined;
    /**
    * Stroke color pick for this connector (P1, OBJECT-DEF-OVERHAUL.md D1/D12)
    * — a swatch id from the closed 10-id roster, resolved to a stroke hex via
@@ -66,3 +101,15 @@ export type InteractiveCanvasConnection = {
    */
   labelPosition?: { along: number; offset?: number | undefined } | undefined;
 };
+
+/**
+ * The arrowheads a connection draws: its own `arrow`, else none when it
+ * carries a cardinality mark (the marks say how the ends relate), else
+ * forward.
+ */
+export function connectionArrow(
+  connection: Pick<InteractiveCanvasConnection, "arrow" | "cardinality">,
+): CanvasArrowDirection {
+  if (connection.arrow !== undefined) return connection.arrow;
+  return connection.cardinality?.from !== undefined || connection.cardinality?.to !== undefined ? "none" : "forward";
+}

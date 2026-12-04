@@ -7,10 +7,12 @@ import type {
   CanvasAnnotationStatus,
   CanvasAnnotationTarget,
   CanvasArrowDirection,
+  CanvasCardinalityNotation,
   CanvasColor,
   CanvasIconGlyph,
   CanvasShapeDirection,
   CanvasConnectionStyle,
+  CanvasDiagramFamily,
   CanvasGeometry,
   InteractiveCanvasAnnotation,
   InteractiveCanvasConnection,
@@ -41,7 +43,8 @@ export type CanvasTool =
   | "ellipse"
   | "triangle"
   | "octagon"
-  | "icon";
+  | "icon"
+  | "entity";
 
 export type CanvasSelection =
   | { kind: "none" }
@@ -71,6 +74,19 @@ export type CanvasAgentPatchOperation =
    */
   | { type: "updateTitle"; title: string }
   | { type: "updateDescription"; description: string }
+  /**
+   * Board metadata other than the title and description. `family` sets the
+   * board's diagram family and `cardinalityNotation` sets how the board draws
+   * its cardinality marks. `null` clears a field (the wire spelling of a
+   * clear, as in CanvasClearablePatch). An omitted key leaves its field alone.
+   */
+  | {
+      type: "updateBoardMeta";
+      meta: {
+        family?: CanvasDiagramFamily | null | undefined;
+        cardinalityNotation?: CanvasCardinalityNotation | null | undefined;
+      };
+    }
   | {
       type: "addObject";
       object: InteractiveCanvasObject;
@@ -113,6 +129,28 @@ export type CanvasAgentPatchOperation =
       annotationId: string;
       status: CanvasAnnotationStatus;
     };
+
+/** One operation `applyAgentPatchOperations` could not apply. */
+export type CanvasAgentPatchSkip = {
+  /** The operation's position in the patch. */
+  index: number;
+  operation: CanvasAgentPatchOperation;
+  /** Why it did not apply, in words a caller can show. */
+  reason: string;
+};
+
+/** What `applyAgentPatchOperations` returns (./agent-patch.ts). */
+export type CanvasAgentPatchResult = {
+  /** The patched document, or the input document itself when nothing changed. */
+  document: InteractiveCanvasDocument;
+  /** The operations the document now reflects, in patch order. */
+  applied: CanvasAgentPatchOperation[];
+  /** The operations that could not apply, in patch order. */
+  skipped: CanvasAgentPatchSkip[];
+  changedObjectIds: string[];
+  changedConnectionIds: string[];
+  changedAnnotationIds: string[];
+};
 
 export type CanvasAction =
   | { type: "canvas.select"; selection: CanvasSelection }

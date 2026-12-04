@@ -30,8 +30,8 @@
  * produces an object the validator rejects outright (`validate.ts` — "Icon
  * requires a known glyph id"), and offering the carrier type would put the
  * exact split this module exists to hide back on the tool surface. Glyphs are
- * reached by their own names instead. (`section` and `sticky` are already out
- * of `SHAPE_OBJECT_TYPES`; they have their own place gestures.)
+ * reached by their own names instead. (`section`, `sticky` and `entity` are
+ * already out of `SHAPE_OBJECT_TYPES`; they have their own place gestures.)
  */
 import { CANVAS_ICON_GLYPHS } from "../../state/schema";
 import type { CanvasIconGlyph, InteractiveCanvasObjectType } from "../../state/schema";
@@ -51,7 +51,7 @@ const ICON_CARRIER: InteractiveCanvasObjectType = "icon";
 /** Shape types the model may place: the object roster minus the carrier type. */
 export type PlaceableShapeType = Exclude<
   InteractiveCanvasObjectType,
-  "section" | "sticky" | "icon"
+  "section" | "sticky" | "icon" | "entity"
 >;
 
 /** Glyphs the model may place, each under its own name. */

@@ -16,13 +16,17 @@
  */
 import type { Html } from "@effect/ui/html";
 
-import type {
-  InteractiveCanvasConnection,
-  InteractiveCanvasDocument,
-  InteractiveCanvasObject,
+import {
+  cardinalityNotationOf,
+  connectionArrow,
+  type InteractiveCanvasConnection,
+  type InteractiveCanvasDocument,
+  type InteractiveCanvasObject,
 } from "../state/schema";
 import { connectorBendSegments } from "./bend-editing";
+import { cardinalityEnds, cardinalityMarkElement, type CardinalityEnd, type CardinalityPaint } from "./cardinality";
 import { placedLabelPoint, routedConnectionIn } from "./label-placement";
+import { isSelfLoop } from "./self-loop";
 import { connectorDashArray } from "./def";
 import { CONNECTION_LABEL_CHIP, connectionLabelChipMetrics } from "./label-chip";
 import { resolveConnectorPaint, resolveLabelChipBorder, resolveLabelChipText } from "../theme/palette";
@@ -38,6 +42,27 @@ const BEND_HANDLE_LENGTH_PX = 26;
 const BEND_HANDLE_THICKNESS_PX = 8;
 const BEND_HANDLE_RADIUS_PX = 4;
 const BEND_HANDLES_MIN_ZOOM = 0.4;
+
+/**
+ * The cardinality marks of one end (./cardinality.ts): the elements the
+ * static renderer writes too, in a group that names the end and its value.
+ */
+const CardinalityEndMarks = <M>(h: Html.H<M>, end: CardinalityEnd, paint: CardinalityPaint, opacity: string) =>
+  h.g
+    .key(`cardinality-${end.end}`)
+    .attr("data-canvas-cardinality", end.end)
+    .attr("data-cardinality", end.value)
+    .attr("data-cardinality-notation", end.notation)
+    .attr("opacity", opacity)
+    .attr("pointer-events", "none")
+    .children(
+      end.marks.map((mark, index) => {
+        const attrs = Object.fromEntries(cardinalityMarkElement(mark, paint).attributes);
+        if (mark.kind === "line") return h.line.key(String(index)).attrs(attrs);
+        if (mark.kind === "circle") return h.circle.key(String(index)).attrs(attrs);
+        return h.svgText.key(String(index)).attrs(attrs).style({ userSelect: "none" }).children(mark.text);
+      }),
+    );
 
 export interface ConnectorArgs {
   readonly document: InteractiveCanvasDocument;
@@ -66,7 +91,7 @@ export const Connector = <M>(h: Html.H<M>, args: ConnectorArgs) => {
   const routed = routedConnectionIn(doc, connection, fromObject, toObject, style);
   // FigJam's dash pattern scaled with the style's line width (./def.ts).
   const strokeDasharray = connection.style === "dashed" ? connectorDashArray(style) : undefined;
-  const arrow = connection.arrow ?? "forward";
+  const arrow = connectionArrow(connection);
   const showForwardArrow = arrow === "forward" || arrow === "both";
   const showBackArrow = arrow === "back" || arrow === "both";
   // Per-connection color pick resolved to the theme's ink, falling back to the
@@ -78,6 +103,14 @@ export const Connector = <M>(h: Html.H<M>, args: ConnectorArgs) => {
   const labelPoint = placedLabelPoint(routed, connection, doc, style);
   const chip = label ? connectionLabelChipMetrics(label, style) : null;
   const opacity = dimmed ? "0.35" : "1";
+  // Cardinality marks at the ends, in the board's one notation.
+  const cardinalityPaint: CardinalityPaint = {
+    stroke,
+    strokeWidth: style.connectorStrokeWidthPx,
+    text: resolveLabelChipText(style),
+    background: style.boardBackground,
+  };
+  const cardinality = cardinalityEnds(routed, connection, cardinalityNotationOf(doc), style);
 
   return h.g
     .key(connection.id)
@@ -103,6 +136,7 @@ export const Connector = <M>(h: Html.H<M>, args: ConnectorArgs) => {
         .attr("pointer-events", "none")
         .attr("marker-end", showForwardArrow ? arrowMarkerUrl(args.markerScope, "forward") : undefined)
         .attr("marker-start", showBackArrow ? arrowMarkerUrl(args.markerScope, "back") : undefined),
+      cardinality.map((end) => CardinalityEndMarks(h, end, cardinalityPaint, opacity)),
       label && chip
         ? h.g
             .attr("data-canvas-connection-label", connection.id)
@@ -163,8 +197,9 @@ export const ConnectorSelectionTrim = <M>(h: Html.H<M>, args: ConnectorSelection
   const bendHandleThickness = BEND_HANDLE_THICKNESS_PX / safeZoom;
   const bendHandleRadius = BEND_HANDLE_RADIUS_PX / safeZoom;
   const labelWidth = label ? connectionLabelChipMetrics(label, style).width : 0;
+  // A self-loop has no bend pills: routeSelfLoop draws it, and stores no bends.
   const bendSegments =
-    safeZoom >= BEND_HANDLES_MIN_ZOOM
+    safeZoom >= BEND_HANDLES_MIN_ZOOM && !isSelfLoop(connection)
       ? connectorBendSegments(routed.points ?? [], {
           // Handles dodge the chip where it actually sits (pin), not the
           // route midpoint.

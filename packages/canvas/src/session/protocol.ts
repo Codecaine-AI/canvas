@@ -60,6 +60,20 @@ export type AgentSessionStatus =
 export type AgentPatchOperation =
   | { type: "updateTitle"; title: string }
   | { type: "updateDescription"; description: string }
+  | {
+      type: "updateBoardMeta";
+      meta: {
+        family?:
+          | "system-map"
+          | "flow"
+          | "hierarchy"
+          | "state-machine"
+          | "data-model"
+          | null
+          | undefined;
+        cardinalityNotation?: "text" | "crows-foot" | null | undefined;
+      };
+    }
   | { type: "addObject"; object: Record<string, unknown> }
   | { type: "updateObject"; objectId: string; patch: Record<string, unknown> }
   | { type: "removeObject"; objectId: string }

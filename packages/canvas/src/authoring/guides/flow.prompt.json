@@ -1,0 +1,138 @@
+{
+  "kind": "prompt",
+  "schemaVersion": "prompt-kit/v1",
+  "id": "canvas-guide-flow",
+  "title": "Canvas Family: flow",
+  "archetype": "workflow",
+  "nodes": [
+    {
+      "type": "section",
+      "id": "sec-when",
+      "tag": "when_to_use",
+      "children": [
+        {
+          "type": "paragraph",
+          "id": "p-when-1",
+          "content": [
+            "Use `flow` for flowcharts, approval pipelines, CI/CD workflows, and process stages with explicit branches. If the nodes are deployed services rather than steps, use `system-map`."
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-story",
+      "tag": "story_and_feel",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-story-1",
+              "content": [
+                "Focal point: the decision that matters most sits prominently on the main horizontal spine."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-story-2",
+              "content": [
+                "Keep success easy to trace straight through each decision; when a retry returns to an earlier step, keep its return wire cleanly below the forward path."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-limits",
+      "tag": "budget",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-limits",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-limits-1",
+              "content": [
+                "Warning budget: 9 nodes, 12 arrows. Each decision node has at most 3 exits."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-limits-2",
+              "content": [
+                "If a workflow has more than 9 steps, split by phase into an overview flow and per-phase sub-flows."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-layout",
+      "tag": "layout_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-layout",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-layout-1",
+              "content": [
+                "Run the happy path left-to-right on one horizontal spine. Drop error, retry, or rejection branches below the spine."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-layout-2",
+              "content": [
+                "Use distinct shapes and colors: `blue` rounded rectangles for routine steps, diamonds (or `yellow` decision nodes) for branches, `green` for terminal success, `red` for terminal failure."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-layout-3",
+              "content": [
+                "Use sections only for swimlanes or phase boundaries when removing the section would lose who owns the step."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-wires",
+      "tag": "wire_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-wires",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-wires-1",
+              "content": [
+                "Every exit from a decision node must carry a short condition label (`Yes`, `No`, `Timeout`, `Approved`)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-wires-2",
+              "content": [
+                "Plain sequential next-step wires have no label."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

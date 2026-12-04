@@ -32,9 +32,9 @@ import { type CanvasServiceOptions, type CanvasToolResult, createCanvasService, 
 export const INSTRUCTIONS = [
   "Use the canvas tools to read and edit Codecaine Canvas boards. Never write a .canvas.json file directly.",
   "Call canvas_capabilities once per thread before the first canvas tool, for the tools, topics and gates.",
-  'Read canvas_guidance topic "workflow" before your first edit. Every edit tool is refused until then.',
+  'Read canvas_guidance topic "core" (or alias "workflow") before your first edit. Every edit tool is refused until then.',
   "Open a board with canvas_open, or start one with canvas_create. Each edit saves at once.",
-  'Read topics "rules" and "diagram_design" before you lay out a board, and the other topics when a step needs them.',
+  "Read the matching family guide (system-map, flow, hierarchy, state-machine, or data-model) before you lay out a board.",
   "Call canvas_check before you call a board done.",
   "After an error, context compaction or a stale result, call canvas_capabilities again and re-read the topics you need.",
 ].join("\n");

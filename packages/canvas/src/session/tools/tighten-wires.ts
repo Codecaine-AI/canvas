@@ -50,7 +50,7 @@ import {
 } from "../../board/lints/geometry";
 import { sectionDescendantIds, translateWithDescendants } from "../../state/geometry";
 import { reconcileConnectionWaypoints } from "../../state/actions/waypoints";
-import { CRAFT_TARGETS } from "../../authoring/style-guide/craft-targets";
+import { CRAFT_TARGETS } from "../../authoring/craft-targets";
 import { AGENT_GRID, snapCoordinate } from "./grid";
 
 export interface TightenOptions {
@@ -254,8 +254,7 @@ function crossesOwnCaption(
   byId: ReadonlyMap<string, InteractiveCanvasObject>,
   canvasStyle: CanvasStyle,
 ): boolean {
-  if (edge.from.objectId === edge.to.objectId) return false;
-  return [edge.from.objectId, edge.to.objectId].some((id) => {
+  return [...new Set([edge.from.objectId, edge.to.objectId])].some((id) => {
     const object = byId.get(id);
     const band = object ? captionBand(object, canvasStyle) : null;
     return band !== null && polylineLengthInRect(path, band) >= CAPTION_RUN;

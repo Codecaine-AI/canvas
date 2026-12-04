@@ -15,7 +15,20 @@ import {
   hitBoundsForObject,
   outlinePolygon,
 } from "../objects/geometry";
+import { layoutEntityCard } from "../objects/entity/layout";
+import { connectionLabelChipMetrics } from "./label-chip";
 import { PathGenerator, PathfindingError, type OrthogonalObstacle } from "./pathfinding/path-generator";
+import { rowEndResolution, withResolvedRowEnds } from "./row-endpoints";
+import {
+  SELF_LOOP,
+  SELF_LOOP_FACES,
+  SELF_LOOP_ROW_SIDES,
+  planSelfLoops,
+  selfLoopFootprint,
+  selfLoopPoints,
+  type SelfLoopFace,
+  type SelfLoopRequest,
+} from "./self-loop";
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../theme/canvas-style";
 // Connector routing figures (moved from theme/tokens.ts in the theme
 // dispersal — this router is their consumer; the routing tests import them
@@ -168,6 +181,10 @@ function rangesOverlap(
  * automatically) so routes detour around unrelated shapes when a simple
  * facing route would cross one. Omitting it keeps the pre-existing 3-arg
  * behavior without sibling detours.
+ *
+ * `connections` is the document's connections. Only a self-loop (both ends on
+ * one object) reads it: `routeSelfLoop` plans every loop of that object
+ * together, and keeps a loop off a face other wires use.
  */
 export function routeConnection(
   fromObject: InteractiveCanvasObject,
@@ -175,11 +192,240 @@ export function routeConnection(
   connection: InteractiveCanvasConnection,
   obstacles?: ReadonlyArray<InteractiveCanvasObject>,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
+  connections?: ReadonlyArray<InteractiveCanvasConnection>,
 ): RoutedConnection {
+  if (fromObject.id === toObject.id) return routeSelfLoop(fromObject, connection, obstacles, canvasStyle, connections);
   return withCornerRadius(
-    routeConnectionPolyline(fromObject, toObject, connection, obstacles, canvasStyle),
+    // A row end routes as a side and a pin on its row (./row-endpoints.ts).
+    routeConnectionPolyline(fromObject, toObject, withResolvedRowEnds(connection, fromObject, toObject, canvasStyle), obstacles, canvasStyle),
     canvasStyle.connectorCornerRadiusPx,
   );
+}
+
+/**
+ * Routes a self-loop: a connection whose two ends are on `object`
+ * (./self-loop.ts). A plain loop is a U on one face of the box. A loop
+ * between two rows of an entity card is a C on one side of the card, and an
+ * end with no row of its own meets the card's head on that side.
+ *
+ * `connections` is the document's connections: every self-loop of `object`
+ * in it is planned together, in document order, so the loops never share a
+ * run, and a loop keeps off a face where its legs would straddle another
+ * wire's end.
+ * `obstacles` is the document's objects: a face another box sits against is
+ * taken only when no other is left. An end's explicit side picks the face.
+ * A self-loop has no stored bends: `waypoints` and `position` are not read.
+ */
+export function routeSelfLoop(
+  object: InteractiveCanvasObject,
+  connection: InteractiveCanvasConnection,
+  obstacles: ReadonlyArray<InteractiveCanvasObject> = [],
+  canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
+  connections: ReadonlyArray<InteractiveCanvasConnection> = [],
+): RoutedConnection {
+  const bounds = connectionBoundsForObject(object, canvasStyle);
+  // The object's loops in document order. A copy of a stored loop (a preview,
+  // a patched draft) takes that loop's place; a new one goes last.
+  const loops = connections
+    .filter((candidate) => candidate.from.objectId === object.id && candidate.to.objectId === object.id)
+    .map((candidate) => (candidate.id === connection.id ? connection : candidate));
+  if (!loops.includes(connection)) loops.push(connection);
+  const faceInfo = selfLoopFaces(object, bounds, obstacles, connections, canvasStyle);
+  const requests = loops.map((loop) => selfLoopRequest(object, loop, canvasStyle));
+  const placements = planSelfLoops(bounds, requests, faceInfo);
+  const request = requests[loops.indexOf(connection)]!;
+  const placement = placements.get(connection.id);
+  invariant(placement !== undefined, "routing: routeSelfLoop planned no placement");
+
+  const fromExplicit = explicitAnchor(connection.from.anchor);
+  const toExplicit = explicitAnchor(connection.to.anchor);
+  if (
+    request.rows &&
+    ((fromExplicit === "left" && toExplicit === "right") ||
+      (fromExplicit === "right" && toExplicit === "left"))
+  ) {
+    const left = bounds.x;
+    const right = bounds.x + bounds.width;
+    const top = bounds.y;
+    const bottom = bounds.y + bounds.height;
+    const depth = placement.depth;
+    const fromEdge = fromExplicit === "right" ? right : left;
+    const toEdge = toExplicit === "right" ? right : left;
+    const fromOut = fromExplicit === "right" ? right + depth : left - depth;
+    const toOut = toExplicit === "right" ? right + depth : left - depth;
+    const pad = SELF_LOOP.laneGapPx;
+    const topCorridor: CanvasBounds = {
+      x: left - depth - pad,
+      y: top - depth - pad,
+      width: bounds.width + (depth + pad) * 2,
+      height: depth + pad,
+    };
+    const bottomCorridor: CanvasBounds = {
+      x: left - depth - pad,
+      y: bottom,
+      width: bounds.width + (depth + pad) * 2,
+      height: depth + pad,
+    };
+    const hitsCorridor = (corridor: CanvasBounds) =>
+      obstacles.some((other) => {
+        if (other.id === object.id || other.type === "section") return false;
+        const b = connectionBoundsForObject(other, canvasStyle);
+        return (
+          b.x < corridor.x + corridor.width &&
+          b.x + b.width > corridor.x &&
+          b.y < corridor.y + corridor.height &&
+          b.y + b.height > corridor.y
+        );
+      });
+    const topBlocked = faceInfo.top.blocked || hitsCorridor(topCorridor);
+    const bottomBlocked = faceInfo.bottom.blocked || hitsCorridor(bottomCorridor);
+    const wrapY = topBlocked && !bottomBlocked ? bottom + depth : top - depth;
+    const crossPoints: CanvasPoint[] = [
+      { x: fromEdge, y: request.rows.fromY },
+      { x: fromOut, y: request.rows.fromY },
+      { x: fromOut, y: wrapY },
+      { x: toOut, y: wrapY },
+      { x: toOut, y: request.rows.toY },
+      { x: toEdge, y: request.rows.toY },
+    ];
+    return {
+      path: roundedPolylinePath(crossPoints, canvasStyle.connectorCornerRadiusPx),
+      start: crossPoints[0]!,
+      end: crossPoints[crossPoints.length - 1]!,
+      labelPoint: { x: (fromOut + toOut) / 2, y: wrapY },
+      startAnchor: fromExplicit,
+      endAnchor: toExplicit,
+      points: crossPoints,
+    };
+  }
+
+  const points: CanvasPoint[] = selfLoopPoints(bounds, request, placement);
+  if (!request.rows) {
+    // A face loop's legs meet the shape's outline, not its bounding box.
+    const polygon = outlinePolygon(object, canvasStyle);
+    points[0] = landOnOutline(points[0]!, placement.face, bounds, polygon);
+    points[3] = landOnOutline(points[3]!, placement.face, bounds, polygon);
+  }
+  const outerStart = points[1]!;
+  const outerEnd = points[2]!;
+  return {
+    path: roundedPolylinePath(points, canvasStyle.connectorCornerRadiusPx),
+    start: points[0]!,
+    end: points[3]!,
+    // The middle of the outer run: the farthest the chip gets from the box.
+    labelPoint: { x: (outerStart.x + outerEnd.x) / 2, y: (outerStart.y + outerEnd.y) / 2 },
+    startAnchor: placement.face,
+    endAnchor: placement.face,
+    points,
+  };
+}
+
+/** What `routeSelfLoop` plans for one loop of `object`: its faces, its row ends and its chip. */
+function selfLoopRequest(
+  object: InteractiveCanvasObject,
+  loop: InteractiveCanvasConnection,
+  canvasStyle: CanvasStyle,
+): SelfLoopRequest {
+  const label = loop.label?.trim() ? loop.label : null;
+  const metrics = label ? connectionLabelChipMetrics(label, canvasStyle) : null;
+  const chip = metrics ? { width: metrics.width, height: metrics.height } : null;
+  const steered = explicitAnchor(loop.from.anchor) ?? explicitAnchor(loop.to.anchor);
+  const fromRow = rowEndResolution(loop.from, object, object, canvasStyle);
+  const toRow = rowEndResolution(loop.to, object, object, canvasStyle);
+  const fromY = fromRow?.kind === "row" ? fromRow.y : null;
+  const toY = toRow?.kind === "row" ? toRow.y : null;
+  if (fromY === null && toY === null) {
+    return { id: loop.id, chip, faces: steered ? [steered] : SELF_LOOP_FACES, rows: null };
+  }
+  // An end with no row of its own meets the card's head.
+  const header = layoutEntityCard(object).header;
+  const headY = object.geometry.y + (header ? header.y + header.height / 2 : 0);
+  return {
+    id: loop.id,
+    chip,
+    faces: steered === "left" || steered === "right" ? [steered] : SELF_LOOP_ROW_SIDES,
+    rows: { fromY: fromY ?? headY, toY: toY ?? headY },
+  };
+}
+
+/** What else is on each face of `object`: a box where a loop would sit, and where other wires end. */
+function selfLoopFaces(
+  object: InteractiveCanvasObject,
+  bounds: CanvasBounds,
+  obstacles: ReadonlyArray<InteractiveCanvasObject>,
+  connections: ReadonlyArray<InteractiveCanvasConnection>,
+  canvasStyle: CanvasStyle,
+): Record<Anchor, SelfLoopFace> {
+  const center = centerOf(bounds);
+  // Other boxes, and the caption an icon paints wider than its glyph column.
+  // A section is a frame a loop may sit in.
+  const boxes = routingObstacleBounds(object, object, center, center, obstacles, canvasStyle)
+    .filter((box) => !box.section)
+    .map((box) => box.bounds);
+  const caption = captionBandBounds(object, canvasStyle);
+  if (caption) boxes.push(caption);
+
+  const byId = new Map(obstacles.map((candidate) => [candidate.id, candidate]));
+  const wireEnds: Record<Anchor, number[]> = { top: [], right: [], bottom: [], left: [] };
+  for (const other of connections) {
+    const atStart = other.from.objectId === object.id;
+    const atEnd = other.to.objectId === object.id;
+    // Not on this object, or one of its own loops.
+    if (atStart === atEnd) continue;
+    const fromObject = atStart ? object : byId.get(other.from.objectId);
+    const toObject = atEnd ? object : byId.get(other.to.objectId);
+    if (!fromObject || !toObject) continue;
+    const ends = routeEnds(fromObject, toObject, withResolvedRowEnds(other, fromObject, toObject, canvasStyle), canvasStyle);
+    const face = atStart ? ends.startAnchor : ends.endAnchor;
+    const point = atStart ? ends.start : ends.end;
+    wireEnds[face].push(face === "top" || face === "bottom" ? point.x : point.y);
+  }
+
+  const faceOf = (face: Anchor): SelfLoopFace => {
+    const footprint = selfLoopFootprint(bounds, face);
+    return {
+      blocked: boxes.some(
+        (box) =>
+          Math.min(footprint.x + footprint.width, box.x + box.width) - Math.max(footprint.x, box.x) > ROUTE_EPSILON &&
+          Math.min(footprint.y + footprint.height, box.y + box.height) - Math.max(footprint.y, box.y) > ROUTE_EPSILON,
+      ),
+      wireEnds: wireEnds[face],
+    };
+  };
+  return { top: faceOf("top"), right: faceOf("right"), bottom: faceOf("bottom"), left: faceOf("left") };
+}
+
+/**
+ * Where a leg that leaves `face` at `point` (on the bounds' edge) meets the
+ * shape's outline: the first crossing going straight in, no deeper than the
+ * shape's middle. A rect's outline is its bounds, so its point stays.
+ */
+function landOnOutline(
+  point: CanvasPoint,
+  face: Anchor,
+  bounds: CanvasBounds,
+  polygon: ReadonlyArray<CanvasPoint>,
+): CanvasPoint {
+  const outward = normalFor(face);
+  const vertical = face === "top" || face === "bottom";
+  const reach = (vertical ? bounds.height : bounds.width) / 2;
+  let nearest = Infinity;
+  for (let index = 0; index < polygon.length; index += 1) {
+    const a = polygon[index]!;
+    const b = polygon[(index + 1) % polygon.length]!;
+    // The leg is axis-aligned: `fixed` is the axis it stays on, `free` the one it travels.
+    const [aFixed, aFree, bFixed, bFree, fixed, free] = vertical
+      ? [a.x, a.y, b.x, b.y, point.x, point.y]
+      : [a.y, a.x, b.y, b.x, point.y, point.x];
+    if (Math.abs(bFixed - aFixed) <= ROUTE_EPSILON) continue;
+    const t = (fixed - aFixed) / (bFixed - aFixed);
+    if (t < 0 || t > 1) continue;
+    // How far in the crossing is, against the face's outward normal.
+    const travelled = (aFree + t * (bFree - aFree) - free) * -(vertical ? outward.y : outward.x);
+    if (travelled >= -ROUTE_EPSILON && travelled <= reach && travelled < nearest) nearest = Math.max(0, travelled);
+  }
+  if (!Number.isFinite(nearest)) return point;
+  return { x: point.x - outward.x * nearest, y: point.y - outward.y * nearest };
 }
 
 /** Where `connection` leaves and enters before any detour: its sides (explicit, else picked) and points. */
@@ -213,7 +459,12 @@ function routeConnectionPolyline(
   const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
 
   const withSelves = routeKeepOut(fromObject, toObject, start, end, obstacles ?? [], canvasStyle);
-  const keepOut = { ...withSelves, selves: [] };
+  // A row end (./row-endpoints.ts) sits on one side of its card by rule, and
+  // two cards in a column often wire from the same side. The plain elbow for
+  // that runs under the card, so a route with a row end keeps out of its
+  // ends' own boxes from the first tier on.
+  const hasRowEnd = connection.from.rowId !== undefined || connection.to.rowId !== undefined;
+  const keepOut = hasRowEnd ? withSelves : { ...withSelves, selves: [] };
   const boxesOnly = withoutSections(keepOut);
   const detourKeepOut = withoutSections(withSelves);
 
@@ -537,10 +788,18 @@ function leastBlocked(
 export function routeThroughBoxIds(
   fromObject: InteractiveCanvasObject,
   toObject: InteractiveCanvasObject,
-  connection: InteractiveCanvasConnection,
+  storedConnection: InteractiveCanvasConnection,
   obstacles: ReadonlyArray<InteractiveCanvasObject>,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
+  connections?: ReadonlyArray<InteractiveCanvasConnection>,
 ): string[] {
+  if (fromObject.id === toObject.id) {
+    // A self-loop is judged on the loop routeSelfLoop draws: the other boxes it runs through.
+    const loop = routeSelfLoop(fromObject, storedConnection, obstacles, canvasStyle, connections);
+    const others = { ...withoutSections(routeKeepOut(fromObject, toObject, loop.start, loop.end, obstacles, canvasStyle)), selves: [] };
+    return routeBlockers(loop.points ?? [], others).filter((blocker) => blocker.kind === "box").map((blocker) => blocker.objectId);
+  }
+  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle);
   const { start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
   const keepOut = { ...withoutSections(routeKeepOut(fromObject, toObject, start, end, obstacles, canvasStyle)), selves: [] };
   const route = routeConnectionPolyline(fromObject, toObject, connection, obstacles, canvasStyle);
@@ -556,11 +815,12 @@ export function routeThroughBoxIds(
 export function waypointRouteBlockers(
   fromObject: InteractiveCanvasObject,
   toObject: InteractiveCanvasObject,
-  connection: InteractiveCanvasConnection,
+  storedConnection: InteractiveCanvasConnection,
   waypoints: ReadonlyArray<[number, number]>,
   obstacles: ReadonlyArray<InteractiveCanvasObject>,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
 ): RouteBlocker[] | null {
+  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle);
   const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
   const keepOut = { ...withoutSections(routeKeepOut(fromObject, toObject, start, end, obstacles, canvasStyle)), selves: [] };
   let fewest: RouteBlocker[] | null = null;

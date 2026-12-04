@@ -1,5 +1,5 @@
 import { NAME_MAX_CHARS, NAME_MAX_WORDS, NAME_TARGET_WORDS } from "../board/text-rules";
-import { formatCraftTargets } from "./style-guide/craft-targets";
+import { formatCraftTargets } from "./craft-targets";
 import { creationDefaultFor } from "../session/tools/creation-defaults";
 import { AGENT_GRID } from "../session/tools/grid";
 import type { AuthoringTopic } from "./design";

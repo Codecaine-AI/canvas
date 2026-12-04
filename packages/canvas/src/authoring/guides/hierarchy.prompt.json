@@ -1,0 +1,131 @@
+{
+  "kind": "prompt",
+  "schemaVersion": "prompt-kit/v1",
+  "id": "canvas-guide-hierarchy",
+  "title": "Canvas Family: hierarchy",
+  "archetype": "workflow",
+  "nodes": [
+    {
+      "type": "section",
+      "id": "sec-when",
+      "tag": "when_to_use",
+      "children": [
+        {
+          "type": "paragraph",
+          "id": "p-when-1",
+          "content": [
+            "Use `hierarchy` for trees, org charts, package/module trees, inheritance-only class trees, and nested containment. If any node has several parents or cross-links that are not parent->child, switch to `system-map`."
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-story",
+      "tag": "story_and_feel",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-story-1",
+              "content": [
+                "Focal point: the root anchors the top center."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-story-2",
+              "content": [
+                "Keep each sibling subtree in a contiguous group and leave a wider gap between groups so readers can compare their depth and breadth at a glance."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-limits",
+      "tag": "budget",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-limits",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-limits-1",
+              "content": [
+                "Warning budget: depth 4 (root = depth 1), 12 nodes total."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-limits-2",
+              "content": [
+                "If a tree exceeds depth 4 or 12 nodes, collapse subtrees into summary nodes and link to a child board."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-layout",
+      "tag": "layout_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-layout",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-layout-1",
+              "content": [
+                "Place the root at the top center and arrange each depth level in its own horizontal row. Never skip a level."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-layout-2",
+              "content": [
+                "Keep sibling spacing even using `arrange`. Color by depth level or top-level branch; with more than 4 top-level branches, color by depth only so you stay within 2 to 4 color roles."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-wires",
+      "tag": "wire_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-wires",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-wires-1",
+              "content": [
+                "Connect parent bottom to child top so wires form clean drop-and-bus trunks without diagonal crossings."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-wires-2",
+              "content": [
+                "Omit wire labels on standard parent-child containment edges; label only when the edge role differs."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

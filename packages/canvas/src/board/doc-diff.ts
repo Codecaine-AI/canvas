@@ -9,9 +9,12 @@
  * structural equality, so a field written back to an identical value
  * produces no op.
  *
- * Channel policy: the document description, connection `waypoints`, and
- * annotation threads are compared and emitted; `parentId` is omitted because
- * it is derived from geometry and re-derived on accept.
+ * Channel policy: the document description, the board metadata (`family`,
+ * `cardinalityNotation`), an entity card's fields (`rows`, `collapsed`,
+ * `stereotype`, `methods`, `stateShapeRef`), a connection's row ends (`rowId`
+ * on an endpoint) and `cardinality`, connection `waypoints`, and annotation
+ * threads are compared and emitted; `parentId` is omitted because it is
+ * derived from geometry and re-derived on accept.
  *
  * A cleared optional channel is emitted as `null`, never as an own
  * `undefined`: the proposal reaches the reducer through JSON (the accept
@@ -68,6 +71,10 @@ function structurallyEqual(a: unknown, b: unknown): boolean {
   return true;
 }
 
+function cloneRows(rows: NonNullable<InteractiveCanvasObject["rows"]>): NonNullable<InteractiveCanvasObject["rows"]> {
+  return rows.map((row) => ({ ...row }));
+}
+
 function cloneObject(object: InteractiveCanvasObject): InteractiveCanvasObject {
   const { parentId: _ignored, ...rest } = object;
   return {
@@ -75,6 +82,9 @@ function cloneObject(object: InteractiveCanvasObject): InteractiveCanvasObject {
     geometry: { ...object.geometry },
     ...(object.style ? { style: { ...object.style } } : {}),
     ...(object.layout ? { layout: { ...object.layout } } : {}),
+    // An entity card's rows and methods (the scalar entity fields ride in `rest`).
+    ...(object.rows ? { rows: cloneRows(object.rows) } : {}),
+    ...(object.methods ? { methods: [...object.methods] } : {}),
   };
 }
 
@@ -108,6 +118,7 @@ function cloneConnection(
     to: cloneEndpoint(connection.to),
     ...(connection.waypoints ? { waypoints: cloneWaypoints(connection.waypoints) } : {}),
     ...(connection.labelPosition ? { labelPosition: { ...connection.labelPosition } } : {}),
+    ...(connection.cardinality ? { cardinality: { ...connection.cardinality } } : {}),
   };
 }
 
@@ -194,6 +205,17 @@ function objectPatch(
     patch.layout = draft.layout ? { ...draft.layout } : null;
   }
   if (baseline.locked !== draft.locked) patch.locked = draft.locked ?? null;
+  // The entity card's own fields. Rows travel whole: a row keeps its id when
+  // it is renamed or moved, so the list as it stands is the one honest value.
+  if (baseline.stereotype !== draft.stereotype) patch.stereotype = draft.stereotype ?? null;
+  if (!structurallyEqual(baseline.rows, draft.rows)) {
+    patch.rows = draft.rows ? cloneRows(draft.rows) : null;
+  }
+  if (!structurallyEqual(baseline.methods, draft.methods)) {
+    patch.methods = draft.methods ? [...draft.methods] : null;
+  }
+  if (baseline.collapsed !== draft.collapsed) patch.collapsed = draft.collapsed ?? null;
+  if (baseline.stateShapeRef !== draft.stateShapeRef) patch.stateShapeRef = draft.stateShapeRef ?? null;
 
   return patch;
 }
@@ -241,6 +263,13 @@ function connectionPatch(
   if (baseline.style !== draft.style) patch.style = draft.style ?? null;
   if (baseline.color !== draft.color) patch.color = draft.color ?? null;
   if (baseline.arrow !== draft.arrow) patch.arrow = draft.arrow ?? null;
+  // The cardinality marks travel whole, like an endpoint: `{ to: "1" }` after
+  // `{ from: "0..*", to: "1" }` clears the start mark.
+  if (!structurallyEqual(baseline.cardinality, draft.cardinality)) {
+    patch.cardinality = draft.cardinality ? { ...draft.cardinality } : null;
+  }
+  // An endpoint carries its row attachment (`rowId`), so a repoint to another
+  // row of the same card is a changed endpoint.
   if (!structurallyEqual(baseline.from, draft.from)) patch.from = cloneEndpoint(draft.from);
   if (!structurallyEqual(baseline.to, draft.to)) patch.to = cloneEndpoint(draft.to);
   // Waypoints are stored agent steering, but the reducer re-derives them from
@@ -303,6 +332,14 @@ export function diffDocuments(
   if ((baseline.description ?? "") !== (draft.description ?? "")) {
     descriptionOps.push({ type: "updateDescription", description: draft.description ?? "" });
   }
+  // Board metadata: one op carries every changed key, and a cleared one as `null`.
+  const metaOps: CanvasAgentPatchOperation[] = [];
+  const meta: Extract<CanvasAgentPatchOperation, { type: "updateBoardMeta" }>["meta"] = {};
+  if (baseline.family !== draft.family) meta.family = draft.family ?? null;
+  if (baseline.cardinalityNotation !== draft.cardinalityNotation) {
+    meta.cardinalityNotation = draft.cardinalityNotation ?? null;
+  }
+  if (Object.keys(meta).length > 0) metaOps.push({ type: "updateBoardMeta", meta });
 
   // Draft order determines deterministic adds and updates.
   for (const object of draft.objects) {
@@ -358,6 +395,7 @@ export function diffDocuments(
   return [
     ...titleOps,
     ...descriptionOps,
+    ...metaOps,
     ...addObjectOps,
     ...updateObjectOps,
     ...updateConnectionOps,

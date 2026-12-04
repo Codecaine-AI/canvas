@@ -83,6 +83,14 @@ export * from "./state/schema";
 export { OBJECT_TYPE_DEFAULTS, objectTypeDefaults } from "./state/schema/object-defaults";
 export { objectDefForType } from "./objects/object-def";
 export { fitNotesToText, noteNeededHeight } from "./objects/sticky/note-fit";
+// The entity card: its one layout (sizes, row boxes, row wire ends), its
+// Dark+ colors, and where a row end of a wire attaches.
+export { ENTITY_CARD, entityCardBounds, entityRowAnchorPoint, layoutEntityCard } from "./objects/entity/layout";
+export type { EntityCardContent, EntityCardLayout, EntityRowLayout } from "./objects/entity/layout";
+export { ENTITY_CARD_TOKENS } from "./theme/entity-tokens";
+export { rowEndResolution } from "./connectors/row-endpoints";
+export type { RowEndResolution } from "./connectors/row-endpoints";
+export { isSelfLoop } from "./connectors/self-loop";
 export {
   BELOW_BAND_GAP_PX,
   BELOW_BAND_MIN_WIDTH_PX,

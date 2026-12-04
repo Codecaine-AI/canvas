@@ -112,7 +112,7 @@ export function labelEditPoint(
   // The inline editor opens over the chip, so it reads the same effective
   // placed point the chip is drawn at (connectors/label-placement.ts).
   return placedLabelPoint(
-    routeConnection(fromObject, toObject, connection, document.objects, canvasStyle),
+    routeConnection(fromObject, toObject, connection, document.objects, canvasStyle, document.connections),
     connection,
     document,
     canvasStyle,

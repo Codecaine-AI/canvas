@@ -56,9 +56,9 @@ export type ManifestUnit = {
   behavior?: Behavior;
 };
 const SKILL = "src/skill/SKILL.md";
-/** The text every edit tool returns until the server process reads topic workflow. */
+/** The text every edit tool returns until the server process reads topic core (or alias workflow). */
 export const WORKFLOW_GATE =
-  "Read the canvas workflow before your first edit: call canvas_guidance('workflow'), that is canvas_guidance with topic \"workflow\". Required once per server process.";
+  "Read the canvas core guide before your first edit: call canvas_guidance('core') (or alias 'workflow'). Required once per server process.";
 
 const workflow = { topic: "workflow" } as const;
 const rules = { topic: "rules" } as const;
@@ -214,7 +214,7 @@ export function guidanceManifest(): ManifestUnit[] {
 export const UNGATED: ReadonlySet<string> = new Set(OPEN_TOOLS);
 
 /** The topics a tool needs, read in this server process. The index lists the result as each topic's required_for. */
-export const requiredTopics = (tool: string): readonly string[] => UNGATED.has(tool) ? [] : ["workflow"];
+export const requiredTopics = (tool: string): readonly string[] => UNGATED.has(tool) ? [] : ["core"];
 
 /** The fixed fields of the canvas_capabilities index. Each other field is live. */
 export const CAPABILITIES = {

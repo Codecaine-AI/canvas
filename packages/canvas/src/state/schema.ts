@@ -21,21 +21,26 @@
  */
 export type {
   CanvasArrowShapeDirection,
+  CanvasEntityRow,
+  CanvasEntityRowKey,
   CanvasIconGlyph,
   CanvasShapeDirection,
   InteractiveCanvasObjectType,
 } from "./schema/object-types";
-export { CANVAS_ICON_GLYPHS } from "./schema/object-types";
+export { CANVAS_ENTITY_ROW_KEYS, CANVAS_ICON_GLYPHS, isCanvasEntityRowKey } from "./schema/object-types";
 export { CANVAS_COLORS, CANVAS_HUES, isCanvasColor } from "./schema/colors";
 export type { CanvasColor, CanvasHue } from "./schema/colors";
 export type { CanvasObjectStyle, CanvasSectionStrokeStyle } from "./schema/style";
 export type { CanvasGeometry, InteractiveCanvasObject } from "./schema/objects";
 export type {
   CanvasArrowDirection,
+  CanvasCardinality,
+  CanvasConnectionCardinality,
   CanvasConnectionEndpoint,
   CanvasConnectionStyle,
   InteractiveCanvasConnection,
 } from "./schema/connections";
+export { CANVAS_CARDINALITIES, connectionArrow, isCanvasCardinality } from "./schema/connections";
 export type {
   CanvasAnnotationAuthor,
   CanvasAnnotationIntent,
@@ -46,9 +51,19 @@ export type {
   InteractiveCanvasAnnotation,
 } from "./schema/annotations";
 export type {
+  CanvasCardinalityNotation,
+  CanvasDiagramFamily,
   CanvasViewport,
   InteractiveCanvasDocument,
   InteractiveCanvasMode,
+} from "./schema/document";
+export {
+  CANVAS_CARDINALITY_NOTATIONS,
+  CANVAS_DIAGRAM_FAMILIES,
+  DEFAULT_CARDINALITY_NOTATION,
+  cardinalityNotationOf,
+  isCanvasCardinalityNotation,
+  isCanvasDiagramFamily,
 } from "./schema/document";
 // Explicit .ts extension: this is the barrel's ONE value re-export, so it is
 // the one specifier Node's type-stripping loader must resolve when a Node

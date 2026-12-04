@@ -18,9 +18,11 @@
  * being swallowed. The description is stored verbatim and must not be blank.
  * A field that already reads exactly what was sent is the ordinary no-op.
  */
+import { formatEntityDigest } from "../../../board/digest";
 import { formatDiagnostics, sessionDiagnostics } from "../../../board/lints/run";
 import { commitDraft } from "../../perception/live-draft-view";
 import { lintDeltaBlock, type SessionEventSink } from "../../perception/perception";
+import type { InteractiveCanvasDocument } from "../../../state/schema";
 import type { LayoutSession } from "../../session";
 import type { LayoutToolTextResult } from "../runtime";
 import { nullableString } from "../schemas";
@@ -30,6 +32,20 @@ import { defineWorkflowTool } from "./workflow-tool";
 export interface DescribeBoardFields {
   title?: string | null | undefined;
   description?: string | null | undefined;
+}
+
+/**
+ * What the board declares and models, after the result's own lines: the
+ * diagram family when set, then the data-model content in the digest's line
+ * grammar (board/digest.ts formatEntityDigest): the cardinality notation when
+ * set, each entity card with its rows and collapsed state, and each edge with
+ * a row end or a cardinality mark. A board with none of these adds no line.
+ */
+function declaredLines(document: InteractiveCanvasDocument): string[] {
+  return [
+    ...(document.family === undefined ? [] : [`FAMILY · ${document.family}`]),
+    ...formatEntityDigest(document),
+  ];
 }
 
 export function toolDescribeBoard(
@@ -70,7 +86,10 @@ export function toolDescribeBoard(
       ...(nextTitle !== undefined ? ["the board is already called that"] : []),
       ...(description !== undefined ? ["the board description already reads exactly this"] : []),
     ];
-    return { text: `NO-OP · ${label} — ${notes.join(", and ")}.`, details };
+    return {
+      text: [`NO-OP · ${label} — ${notes.join(", and ")}.`, ...declaredLines(before)].join("\n"),
+      details,
+    };
   }
 
   commitDraft(session, {
@@ -100,6 +119,7 @@ export function toolDescribeBoard(
       ...(redescribe
         ? [`DELTA · description ${before.description === undefined ? "none" : before.description.length} → ${description.length} chars`]
         : []),
+      ...declaredLines(session.draft),
       lintDeltaBlock(session, diagnostics, before),
     ].join("\n"),
     details,
@@ -111,7 +131,7 @@ export const describeBoard = defineWorkflowTool({
   name: "describe_board",
   label: "Describe board",
   description:
-    "Rename the board, rewrite its description, or both, in one call. Send title, description or both; a call with neither is refused, and a null field counts as absent. title is the name shown above the board, not the description: change it when the diagram's subject has moved on from the name it was created with. description is the board's standing account of what the diagram represents, its pieces, and how it reads, replaced whole with this markdown; a later run reads it to orientate before editing. Both fields are checked before anything is saved, and the board saves once.",
+    "Rename the board, rewrite its description, or both, in one call. The result also prints what the board declares: its family, its cardinality notation, each entity card with its rows, and each edge with a row end or a cardinality mark. Send title, description or both; a call with neither is refused, and a null field counts as absent. title is the name shown above the board, not the description: change it when the diagram's subject has moved on from the name it was created with. description is the board's standing account of what the diagram represents, its pieces, and how it reads, replaced whole with this markdown; a later run reads it to orientate before editing. Both fields are checked before anything is saved, and the board saves once.",
   fields: {
     title: nullableString(
       "The board's new name — short, and what a person would call it. Omit it, or send null, to keep the name.",

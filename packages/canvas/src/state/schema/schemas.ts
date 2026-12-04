@@ -18,9 +18,14 @@ import { Schema, Struct } from "effect";
 
 import type { CanvasAnnotationTarget, InteractiveCanvasAnnotation } from "./annotations";
 import { CANVAS_COLORS, type CanvasColor } from "./colors";
-import type { InteractiveCanvasConnection } from "./connections";
-import type { CanvasViewport, InteractiveCanvasDocument } from "./document";
-import { CANVAS_ICON_GLYPHS } from "./object-types";
+import { CANVAS_CARDINALITIES, type InteractiveCanvasConnection } from "./connections";
+import {
+  CANVAS_CARDINALITY_NOTATIONS,
+  CANVAS_DIAGRAM_FAMILIES,
+  type CanvasViewport,
+  type InteractiveCanvasDocument,
+} from "./document";
+import { CANVAS_ENTITY_ROW_KEYS, CANVAS_ICON_GLYPHS } from "./object-types";
 import type { CanvasGeometry, InteractiveCanvasObject } from "./objects";
 import type { CanvasSelection, CanvasTool } from "../actions/types";
 import type { CanvasBounds, CanvasPoint } from "../geometry";
@@ -70,7 +75,16 @@ const CanvasObjectTypeSchema = Schema.Literals([
   "triangle",
   "octagon",
   "icon",
+  "entity",
 ]);
+
+const CanvasEntityRowSchema = Schema.Struct({
+  id: req(Schema.String),
+  name: req(Schema.String),
+  type: opt(Schema.String),
+  key: opt(Schema.Literals(CANVAS_ENTITY_ROW_KEYS)),
+  optional: opt(Schema.Boolean),
+});
 
 const CanvasObjectStyleSchema = Schema.Struct({
   shape: opt(
@@ -86,6 +100,7 @@ const CanvasObjectStyleSchema = Schema.Struct({
       "triangle",
       "octagon",
       "icon",
+      "entity",
     ]),
   ),
   strokeWidth: opt(Schema.Number),
@@ -112,6 +127,11 @@ export const CanvasObjectSchema = Schema.Struct({
   direction: opt(Schema.Literals(["left", "right", "up", "down"])),
   author: opt(Schema.String),
   icon: opt(Schema.Literals(CANVAS_ICON_GLYPHS)),
+  stereotype: opt(Schema.String),
+  rows: opt(Schema.mutable(Schema.Array(CanvasEntityRowSchema))),
+  methods: opt(Schema.mutable(Schema.Array(Schema.String))),
+  collapsed: opt(Schema.Boolean),
+  stateShapeRef: opt(Schema.String),
 });
 
 // --- Connections ----------------------------------------------------------------
@@ -120,6 +140,7 @@ const CanvasPairSchema = Schema.mutable(Schema.Tuple([Schema.Number, Schema.Numb
 
 const CanvasConnectionEndpointSchema = Schema.Struct({
   objectId: req(Schema.String),
+  rowId: opt(Schema.String),
   anchor: opt(Schema.Literals(["top", "right", "bottom", "left", "center"])),
   position: opt(CanvasPairSchema),
 });
@@ -131,6 +152,12 @@ export const CanvasConnectionSchema = Schema.Struct({
   label: opt(Schema.String),
   style: opt(Schema.Literals(["solid", "dashed"])),
   arrow: opt(Schema.Literals(["none", "forward", "back", "both"])),
+  cardinality: opt(
+    Schema.Struct({
+      from: opt(Schema.Literals(CANVAS_CARDINALITIES)),
+      to: opt(Schema.Literals(CANVAS_CARDINALITIES)),
+    }),
+  ),
   color: opt(CanvasColorSchema),
   waypoints: opt(Schema.mutable(Schema.Array(CanvasPairSchema))),
   labelPosition: opt(
@@ -181,6 +208,8 @@ export const CanvasDocumentSchema = Schema.Struct({
   id: req(Schema.String),
   title: opt(Schema.String),
   description: opt(Schema.String),
+  family: opt(Schema.Literals(CANVAS_DIAGRAM_FAMILIES)),
+  cardinalityNotation: opt(Schema.Literals(CANVAS_CARDINALITY_NOTATIONS)),
   mode: req(Schema.Literal("diagram")),
   viewport: opt(CanvasViewportSchema),
   size: opt(Schema.Struct({ width: req(Schema.Number), height: req(Schema.Number) })),
@@ -218,6 +247,7 @@ export const CanvasToolSchema = Schema.Literals([
   "triangle",
   "octagon",
   "icon",
+  "entity",
 ]);
 
 // --- Canvas style ---------------------------------------------------------------

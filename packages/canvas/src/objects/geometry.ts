@@ -39,6 +39,7 @@ import type {
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../theme/canvas-style";
 import { belowBandSize, belowExtendedBoundsPx, iconGlyphBoxPx } from "./text-slots";
 import { NATURAL_ASPECT_BY_TYPE, naturalAspectRect } from "./natural-aspect";
+import { entityCardBounds, isEntity } from "./entity/layout";
 export { inscribedTextRect } from "./inscribed-text-rects";
 
 /**
@@ -208,6 +209,8 @@ export function hitBoundsForObject(
   object: InteractiveCanvasObject,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
 ): CanvasBounds {
+  // An entity card draws at the size its rows give (./entity/layout.ts).
+  if (isEntity(object)) return entityCardBounds(object);
   const local = belowExtendedBoundsPx(object, canvasStyle);
   const minX = Math.min(0, local.x);
   const minY = Math.min(0, local.y);
@@ -226,13 +229,16 @@ export function hitBoundsForObject(
  * obstacles): the glyph box's x/width — a tile-style icon's tile, so
  * connectors meet the tile — extended DOWN through any below-slot caption
  * band so the bottom anchor sits under the caption. A caption wider than the
- * glyph never widens it — side endpoints land on the glyph. Default style
- * when `canvasStyle` is omitted.
+ * glyph never widens it — side endpoints land on the glyph. An entity card's
+ * bounds are the box it draws: its layout size, the pill when collapsed
+ * (./entity/layout.ts), so a wire meets the card and a row end its row.
+ * Default style when `canvasStyle` is omitted.
  */
 export function connectionBoundsForObject(
   object: InteractiveCanvasObject,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
 ): CanvasBounds {
+  if (isEntity(object)) return entityCardBounds(object);
   const glyph = iconGlyphBoxPx(object, canvasStyle);
   const local = belowExtendedBoundsPx(object, canvasStyle);
   return {

@@ -15,7 +15,7 @@
  *   the same fill the renderer paints (section-colors.ts; the page is
  *   exempt), which place_section and every agent edit refuse to make. A
  *   Studio recolor keeps the person's pick, so this reports it;
- * - a self-loop, dangling or zero-length wire (wire-integrity.ts);
+ * - a dangling or zero-length wire (wire-integrity.ts);
  * - a wire whose drawn route runs through a box other than its ends, judged
  *   by the router's own check (routeThroughBoxIds), so lint and router agree.
  */
@@ -34,7 +34,7 @@ an older file, a route with no clear path). Blocking (error tier):
 - a box whose text overflows it — resize it to the size the finding names;
 - a child outside its section — move it back inside, or resize the section;
 - a nested section in its parent section's color — change_color one of them so the levels differ;
-- a self-loop, dangling or zero-length wire — delete it, or reconnect it with change_connection;
+- a dangling or zero-length wire — delete it, or reconnect it with change_connection;
 - a wire drawn through a box because no clear route exists — move the box or an end so a path opens.`;
 
 /** The remedy for an overflowing name: grow to the needed size, else shorten it. */
@@ -53,7 +53,6 @@ function overflowPast(inner: InteractiveCanvasObject, outer: InteractiveCanvasOb
 const round = (value: number) => Math.round(value * 100) / 100;
 
 const WIRE_FIX: Record<ReturnType<typeof brokenWires>[number]["kind"], (id: string) => string> = {
-  "self-loop": (id) => `delete ${id}; put the self-transition in the node's text`,
   dangling: (id) => `delete ${id}, or reconnect it with change_connection`,
   "zero-length": (id) => `move one end of ${id} clear of the other, or delete ${id}`,
 };
@@ -70,6 +69,9 @@ export const rule: LayoutRule = {
     // Text that overflows a box. Nodes auto-size, so this is a bypass.
     for (const object of document.objects) {
       if (kindOf(object) !== "node") continue;
+      // An entity card is not one string in a box: it sizes itself to its
+      // name and rows (objects/entity/layout.ts), so nothing overflows it.
+      if (object.type === "entity") continue;
       const text = object.text ?? "";
       if (text === "") continue;
       const report = textFitReport(object, object.geometry, text, canvasStyle);
@@ -160,7 +162,7 @@ export const rule: LayoutRule = {
       if (brokenIds.has(edge.id)) continue;
       const from = byId.get(edge.from.objectId)!;
       const to = byId.get(edge.to.objectId)!;
-      const through = routeThroughBoxIds(from, to, edge, document.objects, canvasStyle);
+      const through = routeThroughBoxIds(from, to, edge, document.objects, canvasStyle, document.connections);
       if (through.length === 0) continue;
       findings.push({
         rule: "integrity",

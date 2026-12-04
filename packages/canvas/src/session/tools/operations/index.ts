@@ -2,9 +2,9 @@
  * Registration surface for the layout editor's mutation tools — the gesture
  * roster (docs/10-system-design/70-agent-tool-surface), in six groups:
  *
- *   Place     place_section, place_sticky, place_shape, clone, connect
+ *   Place     place_section, place_sticky, place_shape, place_entity, clone, connect
  *   Arrange   move, resize, arrange, arrange_section, tighten_wires
- *   Content   update_text, change_color, change_shape
+ *   Content   update_text, change_color, change_shape, edit_rows
  *   Sections  fit_section, lock
  *   Edges     style_edge, change_connection, route, move_label
  *   Delete    delete
@@ -38,6 +38,7 @@ import {
   updateText,
 } from "./content";
 import { deleteEntity } from "./delete";
+import { editRows, placeEntity } from "./entities";
 import {
   changeConnection,
   moveLabel,
@@ -74,6 +75,8 @@ export const operationTools: readonly OperationTool[] = [
   placeSection,
   placeSticky,
   placeShape,
+  // The record card (./entities.ts): its name and its field rows in one call.
+  placeEntity,
   clone,
   connect,
   // Arrange (./arrange.ts). The geometry-only gestures; frames travel
@@ -92,6 +95,8 @@ export const operationTools: readonly OperationTool[] = [
   updateText,
   changeColor,
   changeShape,
+  // An entity card's rows, collapsed state, stereotype and methods (./entities.ts).
+  editRows,
   // Sections (./sections.ts). A frame as a frame: close it, and protect or
   // release its region.
   fitSection,

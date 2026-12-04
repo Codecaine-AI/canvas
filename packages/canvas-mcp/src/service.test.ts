@@ -69,8 +69,10 @@ describe("canvas service", () => {
 
     const opened = textOf(await service.call("canvas_open", { canvas: SOURCE_ID }));
 
-    expect(opened).toContain("BROKEN WIRES · 2 in this file");
-    expect(opened).toContain(`loop-wire connects ${node.id} to itself`);
+    // A self-loop is a wire the router draws: it is not a broken wire.
+    expect(opened).toContain("BROKEN WIRES · 1 in this file");
+    const brokenLine = opened.split("\n").find((line) => line.includes("BROKEN WIRES"))!;
+    expect(brokenLine).not.toContain("loop-wire");
     expect(opened).toContain(`flat-wire has zero length: ${node.id} and twin share one center`);
     const clean = workspaceWith(SOURCE_ID, original);
     const cleanText = textOf(await createCanvasService({ workspace: clean.workspace }).call("canvas_open", { canvas: SOURCE_ID }));
@@ -218,7 +220,7 @@ describe("canvas service", () => {
       annotation.target.objectId === target && annotation.createdBy === "agent")).toBe(true);
 
     const names = service.listTools().map((tool) => tool.name);
-    expect(names).toHaveLength(30);
+    expect(names).toHaveLength(33);
     expect(names.slice(0, 6)).toEqual(["canvas_capabilities", "canvas_list", "canvas_open", "canvas_guidance", "canvas_create", "canvas_check"]);
     expect(names).not.toContain("finalize");
     expect(names).toEqual(expect.arrayContaining(["look", "describe_board", "annotate", "resolve_request"]));
@@ -517,9 +519,9 @@ describe("canvas service", () => {
     expect(textOf(listed)).toBe(`CANVASES · 1 in canvases\n  ${SOURCE_ID}  ${JSON.stringify(realCanvas().title)}  ${realCanvas().objects.length} objects`);
 
     const topics = await service.call("canvas_guidance", {});
-    expect(textOf(topics)).toMatch(/^  diagram_design  ".+"  ~\d+ tokens$/m);
+    expect(textOf(topics)).toMatch(/^  system-map  ".+"  ~\d+ tokens$/m);
 
-    const topic = await service.call("canvas_guidance", { topic: "diagram_design" });
+    const topic = await service.call("canvas_guidance", { topic: "system-map" });
     expect(topic.isError).toBeUndefined();
     expect(textOf(topic).length).toBeGreaterThan(1000);
 

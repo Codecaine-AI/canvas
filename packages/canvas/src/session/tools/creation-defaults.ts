@@ -46,7 +46,7 @@ import {
   isPlaceableType,
   type FoldedTypeName,
 } from "./placeable-types";
-import { CRAFT_TARGETS } from "../../authoring/style-guide/craft-targets";
+import { CRAFT_TARGETS } from "../../authoring/craft-targets";
 
 /**
  * The four things a place gesture can create. Not the document's type union:

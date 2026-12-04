@@ -28,7 +28,12 @@
 import { StringEnum, Type } from "@mariozechner/pi-ai";
 import type { Static, TSchema } from "@mariozechner/pi-ai";
 
-import { CANVAS_COLORS, CANVAS_ICON_GLYPHS } from "../../state/schema";
+import {
+  CANVAS_CARDINALITIES,
+  CANVAS_COLORS,
+  CANVAS_ENTITY_ROW_KEYS,
+  CANVAS_ICON_GLYPHS,
+} from "../../state/schema";
 
 import { NAME_TARGET_WORDS } from "../../board/text-rules";
 import { SHAPE_OBJECT_TYPES } from "../perception/op-surface";
@@ -92,6 +97,11 @@ export function nullableId(description: string) {
 /** An optional number where null counts as absent. */
 export function nullableNumber(description: string) {
   return Type.Optional(Type.Unsafe<number | null>({ type: ["number", "null"], description }));
+}
+
+/** An optional boolean where null counts as absent. */
+export function nullableBoolean(description: string) {
+  return Type.Optional(Type.Unsafe<boolean | null>({ type: ["boolean", "null"], description }));
 }
 
 /** An optional enum where null counts as absent. One `enum`, as rule 1 asks. */
@@ -217,16 +227,72 @@ const Rect = Type.Object(
 type Rect = Static<typeof Rect>;
 
 /** One end of a connector. The steering fields are optional; omitting both
- * hands the choice to the router. */
+ * hands the choice to the router. `rowId` puts the end on one field row of an
+ * entity card: the operation checks that the object has that row. */
 export const Endpoint = Type.Object(
   {
     objectId: Id,
+    rowId: Type.Optional(Type.String({
+      pattern: ID_PATTERN,
+      description:
+        "Entity cards only: the id of the field row this end attaches to. The end meets the left or right end of"
+        + " that row, so anchor is then \"left\" or \"right\", or omitted for the side that faces the other end."
+        + " A collapsed card draws the end on its edge.",
+    })),
     anchor: Type.Optional(Anchor),
     position: Type.Optional(Point),
   },
   Seal,
 );
 export type Endpoint = Static<typeof Endpoint>;
+
+// ---------------------------------------------------------------------------
+// Cardinality — how many records of an end take part in a relation
+// ---------------------------------------------------------------------------
+//
+// A wire carries one mark an end. The board's cardinalityNotation draws every
+// mark as text or as a crow's foot (update_board_meta), so no call here picks
+// a notation.
+
+const CARDINALITY_VALUES = `"1" (exactly one), "0..1" (zero or one), "0..*" (zero or more), "1..*" (one or more)`;
+
+/** One end's mark, on a new edge. */
+const CardinalityValue = StringEnum([...CANVAS_CARDINALITIES], {
+  description: `How many records of this end take part: ${CARDINALITY_VALUES}.`,
+});
+
+/** `connect`'s `cardinality`: the mark of each end. An omitted end draws no mark. */
+export const Cardinality = Type.Object(
+  {
+    from: Type.Optional(CardinalityValue),
+    to: Type.Optional(CardinalityValue),
+  },
+  {
+    ...Patch,
+    description:
+      "The cardinality mark of each end. An omitted end draws no mark. An edge with a mark draws no arrowhead"
+      + " unless arrow is sent.",
+  },
+);
+export type Cardinality = Static<typeof Cardinality>;
+
+/** One end's mark on an existing edge: a value, or the word that removes it. */
+const CardinalityChange = StringEnum([...CANVAS_CARDINALITIES, "none"] as const, {
+  description: `This end's mark: ${CARDINALITY_VALUES}, or "none" to remove it.`,
+});
+
+/** `style_edge`'s `cardinality`: the ends to change. An omitted end keeps its mark. */
+export const CardinalityPatch = Type.Object(
+  {
+    from: Type.Optional(CardinalityChange),
+    to: Type.Optional(CardinalityChange),
+  },
+  {
+    ...Patch,
+    description: "The cardinality marks to change. An omitted end keeps its mark, and \"none\" removes one.",
+  },
+);
+export type CardinalityPatch = Static<typeof CardinalityPatch>;
 
 /**
  * Where an edge's label chip is pinned along its own routed path. Absent —
@@ -329,6 +395,7 @@ const ConnectionPayload = Type.Object(
     label: Type.Optional(Type.String()),
     style: Type.Optional(LineStyle),
     arrow: Type.Optional(Arrow),
+    cardinality: Type.Optional(Cardinality),
     color: Type.Optional(Color),
     waypoints: Type.Optional(Type.Array(Point)),
     labelPosition: Type.Optional(LabelPosition),
@@ -344,6 +411,7 @@ export const ConnectionPatch = Type.Object(
     label: Type.Optional(Type.String()),
     style: Type.Optional(LineStyle),
     arrow: Type.Optional(Arrow),
+    cardinality: Type.Optional(Cardinality),
     color: Type.Optional(Color),
     waypoints: Type.Optional(Type.Array(Point)),
     labelPosition: Type.Optional(LabelPosition),
@@ -429,6 +497,108 @@ export const PlaceShapeParams = Type.Object(
 );
 export type PlaceShapeParams = Static<typeof PlaceShapeParams>;
 
+// ---------------------------------------------------------------------------
+// Entity cards — a record drawn as a name and its field rows
+// ---------------------------------------------------------------------------
+
+/** The key badge a row draws at its start. */
+const RowKey = StringEnum([...CANVAS_ENTITY_ROW_KEYS], {
+  description: "The key badge at the row start: a primary key, a foreign key, or both.",
+});
+
+const ROW_ID_RULE =
+  "The row's id, unique in the card. A wire attaches by this id, and it stays fixed when the row is renamed or moved.";
+
+/** One field row, as `place_entity` and `edit_rows` add it. */
+const EntityRowInput = {
+  id: Type.Optional(Type.String({
+    pattern: ID_PATTERN,
+    description: `${ROW_ID_RULE} Omit it and the row takes its name as its id ("run_id").`,
+  })),
+  name: Type.String({ minLength: 1, description: "The field name." }),
+  type: Type.Optional(Type.String({
+    description: "The field type as written, such as text or \"open\" | \"done\". A quoted literal draws as a string.",
+  })),
+  key: Type.Optional(RowKey),
+  optional: Type.Optional(Type.Boolean({ description: "True draws ? after the name." })),
+};
+
+const EntityRow = Type.Object(EntityRowInput, { ...Seal, description: "One field row of an entity card." });
+export type EntityRow = Static<typeof EntityRow>;
+
+/** A row of an existing card, by its id. */
+const RowRef = Type.String({ pattern: ID_PATTERN, description: "The id of a row the card has." });
+
+/**
+ * `place_entity` — the record card: its name, its field rows and, optionally,
+ * the collapsed pill. The card takes the size its rows give, so there is no
+ * size here and `resize` refuses one. It draws in its own code-panel colors,
+ * so there is no color either.
+ */
+export const PlaceEntityParams = Type.Object(
+  {
+    id: Id,
+    text: Type.String({ description: "The entity's name in the card head, such as a table or type name." }),
+    at: Point,
+    rows: Type.Array(EntityRow, { description: "The field rows, top to bottom. Each row id appears once." }),
+    stereotype: Type.Optional(Type.String({
+      description: "A small label over the name, such as table or struct.",
+    })),
+    methods: Type.Optional(Type.Array(Type.String(), {
+      description: "A methods compartment under the rows, one line each, for a class. Omit it for a record.",
+    })),
+    collapsed: Type.Optional(Type.Boolean({
+      description: "True draws the card as one pill with its name and row count. Its row wires then meet the card edge.",
+    })),
+    stateShapeRef: Type.Optional(Type.String({
+      description: "A link to the full Docs state-shape block of this record.",
+    })),
+  },
+  { ...Seal, description: "Place an entity card at `at` (its top-left corner), with its field rows." },
+);
+export type PlaceEntityParams = Static<typeof PlaceEntityParams>;
+
+/** One row `edit_rows` adds: a row, and where it goes. */
+export const EntityRowAdd = Type.Object(
+  {
+    ...EntityRowInput,
+    before: Type.Optional(Type.String({
+      pattern: ID_PATTERN,
+      description: "The id of the row this one goes in front of. Omit it to add the row at the end.",
+    })),
+  },
+  { ...Seal, description: "One row to add." },
+);
+export type EntityRowAdd = Static<typeof EntityRowAdd>;
+
+/** One row `edit_rows` changes in place. The row keeps its id, so its wires stay on it. */
+export const EntityRowUpdate = Type.Object(
+  {
+    row: RowRef,
+    name: Type.Optional(Type.String({ minLength: 1, description: "The new field name." })),
+    type: Type.Optional(Type.String({ description: "The new field type. An empty string removes it." })),
+    key: Type.Optional(StringEnum([...CANVAS_ENTITY_ROW_KEYS, "none"] as const, {
+      description: "The new key badge, or \"none\" to remove it.",
+    })),
+    optional: Type.Optional(Type.Boolean({ description: "True draws ? after the name; false removes it." })),
+  },
+  { ...Seal, minProperties: 2, description: "One row to rename or change. Name the row and at least one change." },
+);
+export type EntityRowUpdate = Static<typeof EntityRowUpdate>;
+
+/** One row `edit_rows` moves. */
+export const EntityRowMove = Type.Object(
+  {
+    row: RowRef,
+    before: Type.Optional(Type.String({
+      pattern: ID_PATTERN,
+      description: "The id of the row this one goes in front of. Omit it to move the row to the end.",
+    })),
+  },
+  { ...Seal, description: "One row to move." },
+);
+export type EntityRowMove = Static<typeof EntityRowMove>;
+
 /**
  * `clone` — "make another one of these". Everything about the source travels
  * with the copy (kind, size, color, shape type/direction/icon, border style),
@@ -473,9 +643,10 @@ export const ConnectParams = Type.Object(
     label: Type.Optional(Type.String({ description: "Text for the edge's label chip." })),
     style: Type.Optional(LineStyle),
     arrow: Type.Optional(Arrow),
+    cardinality: Type.Optional(Cardinality),
     color: Type.Optional(Color),
   },
-  { ...Seal, description: "Route an edge from one object to another." },
+  { ...Seal, description: "Route an edge from one object to another, or from an object back to itself." },
 );
 export type ConnectParams = Static<typeof ConnectParams>;
 
@@ -611,7 +782,8 @@ export type ShapeSwapPatch = Static<typeof ShapeSwapPatch>;
 // schemas are what keep them from bleeding into one another
 // (docs/10-system-design/70-agent-tool-surface/20-gestures §Edges):
 //
-//  - `EdgeStylePatch` carries the LINE and the ARROWHEADS and nothing else.
+//  - `EdgeStylePatch` carries the LINE, the ARROWHEADS and the CARDINALITY
+//    MARKS, and nothing else.
 //    An edge's color is `change_color` and an edge's label is `update_text` —
 //    one home per concern — so neither has a key here to reach for.
 //  - `RepointPatch` carries the two ENDS. It cannot express a route, so a
@@ -623,27 +795,29 @@ export type ShapeSwapPatch = Static<typeof ShapeSwapPatch>;
 //    word that clears the pin.
 
 /**
- * `style_edge`'s patch — how the wire is DRAWN. Both fields are optional and
+ * `style_edge`'s patch — how the wire is DRAWN. Every field is optional and
  * at least one is required, because "restyle this edge" without saying what to
- * change is not a gesture.
+ * change is not a gesture. The cardinality marks are part of the drawn wire:
+ * each end names a value or "none", and an end left out keeps its mark.
  */
 export const EdgeStylePatch = Type.Object(
   {
     style: Type.Optional(LineStyle),
     arrow: Type.Optional(Arrow),
+    cardinality: Type.Optional(CardinalityPatch),
   },
   {
     ...Patch,
     description:
-      "How the edge is drawn: its line, its arrowheads. Color is change_color and the label is update_text.",
+      "How the edge is drawn: its line, its arrowheads, its cardinality marks. Color is change_color and the label is update_text.",
   },
 );
 export type EdgeStylePatch = Static<typeof EdgeStylePatch>;
 
 /**
- * `change_connection`'s patch — where the edge LANDS. A patch usually carries
- * one side, so the other is read off the stored edge when the operation checks
- * that the two ends still name different objects.
+ * `change_connection`'s patch — where the edge LANDS: which object, which
+ * side, and on an entity card which row. A patch usually carries one side, and
+ * the other stays. Both ends may name one object: that is a self-loop.
  */
 export const RepointPatch = Type.Object(
   {
@@ -653,7 +827,7 @@ export const RepointPatch = Type.Object(
   {
     ...Patch,
     description:
-      "Which objects the edge joins, and where on them it meets. Name the end you are moving; the other stays.",
+      "Which objects the edge joins, and where on them it meets: a side, or a row of an entity card. Name the end you are moving; the other stays.",
   },
 );
 export type RepointPatch = Static<typeof RepointPatch>;

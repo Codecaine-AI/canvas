@@ -30,6 +30,13 @@
  * bounds, and the host reads the object from its document by `objectId`.
  *
  * It has no slots.
+ *
+ * Entity cards: a click on a card's collapse toggle flips the card here, in
+ * the viewer's own Model (`entityCollapsed`), and never in the document. The
+ * viewer draws `props.document` with those flips laid over it, so the wires
+ * of a collapsed card fall back to its edge. The flips last as long as the
+ * viewer shows that document id, and no event reports them: the host's
+ * document is as it was. Only the editor stores `collapsed`.
  */
 import { Component, Mount, Subscription, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
@@ -44,6 +51,7 @@ import {
   zoomOutViewport,
   zoomTo100Viewport,
 } from "../../navigation/canvas-viewport";
+import { entityCollapsePatch, isEntity } from "../../objects/entity/layout";
 import { documentBounds, type CanvasBounds } from "../../state/geometry";
 import type { InteractiveCanvasDocument } from "../../state/schema";
 import {
@@ -98,6 +106,14 @@ const CanvasViewerModel = Schema.Struct({
   shellSize: Schema.NullOr(ScreenSizeSchema),
   /** Text-measure backend switches seen: measured geometry is drawn again after each. */
   measureEpoch: Schema.Number,
+  /**
+   * The entity cards this viewer flipped, by object id: true draws the pill,
+   * false draws the rows. A card with no entry draws as the document stores
+   * it. View state only: the document is never changed.
+   */
+  entityCollapsed: Schema.Record(Schema.String, Schema.Boolean),
+  /** The document id the flips belong to: another document starts with none. */
+  entityCollapsedFor: Schema.String,
 });
 
 export const CanvasViewerMessage = UiSchema.TaggedEnum({
@@ -107,6 +123,7 @@ export const CanvasViewerMessage = UiSchema.TaggedEnum({
   StartedPan: {},
   EndedPan: {},
   ClickedStage: { hit: StageDomHitSchema },
+  ClickedEntityToggle: { objectId: Schema.String },
   OpenedContextMenu: { hit: StageDomHitSchema, clientX: Schema.Number, clientY: Schema.Number },
   ClickedFit: {},
   ClickedZoomOut: {},
@@ -182,6 +199,41 @@ function viewBoundsOf(board: InteractiveCanvasDocument, view: string | undefined
   return bounds;
 }
 
+type EntityCollapsed = Readonly<Record<string, boolean>>;
+
+const NO_FLIPS: EntityCollapsed = {};
+
+const drawnByDocument = new WeakMap<
+  InteractiveCanvasDocument,
+  { flips: EntityCollapsed; drawn: InteractiveCanvasDocument }
+>();
+
+/**
+ * The document the viewer draws: `board` with the viewer's entity flips laid
+ * over it. Each flipped card takes the other state and the box that state
+ * draws in (entityCollapsePatch), so the wires meet the card as drawn. `board`
+ * itself when no flip differs from what it stores. Kept per document, so a
+ * render that changes nothing draws the same document object.
+ */
+function boardAsDrawn(board: InteractiveCanvasDocument, flips: EntityCollapsed): InteractiveCanvasDocument {
+  const known = drawnByDocument.get(board);
+  if (known && known.flips === flips) return known.drawn;
+  let changed = false;
+  const objects = board.objects.map((object) => {
+    const collapsed = flips[object.id];
+    if (collapsed === undefined || !isEntity(object) || collapsed === Boolean(object.collapsed)) return object;
+    changed = true;
+    return { ...object, ...entityCollapsePatch(object) };
+  });
+  const drawn = changed ? { ...board, objects } : board;
+  drawnByDocument.set(board, { flips, drawn });
+  return drawn;
+}
+
+/** The viewer's flips for `documentId`: none for a document they were not made on. */
+const flipsFor = (model: typeof CanvasViewerModel.Type, documentId: string): EntityCollapsed =>
+  model.entityCollapsedFor === documentId ? model.entityCollapsed : NO_FLIPS;
+
 /** The static viewer's viewport: the view, or the whole document, fitted to the measured shell. */
 function fittedViewport(
   board: InteractiveCanvasDocument,
@@ -229,6 +281,7 @@ const toMessage = (result: StageInputResult) =>
     PanStarted: () => CanvasViewerMessage.StartedPan(),
     PanEnded: () => CanvasViewerMessage.EndedPan(),
     Clicked: ({ hit }) => CanvasViewerMessage.ClickedStage({ hit }),
+    EntityToggleClicked: ({ objectId }) => CanvasViewerMessage.ClickedEntityToggle({ objectId }),
     ContextMenu: ({ hit, client }) =>
       CanvasViewerMessage.OpenedContextMenu({ hit, clientX: client.x, clientY: client.y }),
     // The viewer asks for neither.
@@ -286,7 +339,8 @@ const NavigationControls = (h: Html.H<CanvasViewerMessage>, zoom: number) => {
 
 const canvasViewerView = CanvasViewerDef.view((h, model) => {
   const props = h.props;
-  const board = props.document;
+  // The document as drawn: the host's document with this viewer's entity flips over it.
+  const board = boardAsDrawn(props.document, flipsFor(model, props.document.id));
   const interactive = props.interactive ?? false;
   const bare = props.bare ?? false;
   const showNavigationControls = props.showNavigationControls ?? interactive;
@@ -445,6 +499,8 @@ export const CanvasViewerNoDeps = CanvasViewerDef.make({
     stageSize: null,
     shellSize: null,
     measureEpoch: 0,
+    entityCollapsed: NO_FLIPS,
+    entityCollapsedFor: "",
   }),
   update: {
     MeasuredShell: ($, { width, height }) =>
@@ -461,6 +517,15 @@ export const CanvasViewerNoDeps = CanvasViewerDef.make({
       }
       if (hit.kind === "object-layer") return $.emit(CanvasViewerEvents.CanvasSelected());
       return $.model;
+    },
+    ClickedEntityToggle: ($, { objectId }) => {
+      // The flip is the viewer's own: the document is read, never written, and no event goes out.
+      const board = $.props.document;
+      const card = board.objects.find((object) => object.id === objectId);
+      if (!card || !isEntity(card)) return $.model;
+      const flips = flipsFor($.model, board.id);
+      const shown = flips[objectId] ?? Boolean(card.collapsed);
+      return $.evolve({ entityCollapsed: { ...flips, [objectId]: !shown }, entityCollapsedFor: board.id });
     },
     OpenedContextMenu: ($, { hit, clientX, clientY }) => {
       // The bounds a host's menu gets are the document's world bounds.

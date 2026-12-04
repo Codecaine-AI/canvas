@@ -1,0 +1,134 @@
+/**
+ * Row ends through the router (connectors/routing.ts routeConnection): a
+ * wire end with a `rowId` meets its row on an expanded entity card, and the
+ * card edge otherwise.
+ */
+import { describe, expect, it } from "bun:test";
+
+import { entityCardBounds, layoutEntityCard } from "../../objects/entity/layout";
+import type { InteractiveCanvasConnection, InteractiveCanvasObject } from "../../state/schema";
+import { rowEndResolution } from "../row-endpoints";
+import { routeConnection } from "../routing";
+
+function card(id: string, x: number, y: number, extra: Partial<InteractiveCanvasObject> = {}): InteractiveCanvasObject {
+  const object: InteractiveCanvasObject = {
+    id,
+    type: "entity",
+    text: id,
+    geometry: { x, y, width: 1, height: 1 },
+    rows: [
+      { id: "r1", name: "id", type: "text", key: "PK" },
+      { id: "r2", name: "run_id", type: "text", key: "FK" },
+      { id: "r3", name: "status", type: "text" },
+    ],
+    ...extra,
+  };
+  // The stored box is the size the layout gives, as the writers keep it.
+  return { ...object, geometry: entityCardBounds(object) };
+}
+
+function rowY(object: InteractiveCanvasObject, rowId: string): number {
+  return object.geometry.y + layoutEntityCard(object).rows.find((row) => row.id === rowId)!.anchorY;
+}
+
+const runs = card("runs", 0, 0);
+const sessions = card("sessions", 600, 40);
+
+function route(connection: Omit<InteractiveCanvasConnection, "id">, from = runs, to = sessions) {
+  return routeConnection(from, to, { id: "c", ...connection }, [from, to]);
+}
+
+describe("row ends · expanded card", () => {
+  it("starts and ends on the facing ends of the two rows", () => {
+    const routed = route({ from: { objectId: "runs", rowId: "r2" }, to: { objectId: "sessions", rowId: "r1" } });
+    expect(routed.start).toEqual({ x: runs.geometry.x + runs.geometry.width, y: rowY(runs, "r2") });
+    expect(routed.end).toEqual({ x: sessions.geometry.x, y: rowY(sessions, "r1") });
+    expect(routed.startAnchor).toBe("right");
+    expect(routed.endAnchor).toBe("left");
+  });
+
+  it("attaches each row at its own y: two wires of one card do not share an end", () => {
+    const far = card("far", 600, 400);
+    const first = route({ from: { objectId: "runs", rowId: "r1" }, to: { objectId: "far" } }, runs, far);
+    const third = route({ from: { objectId: "runs", rowId: "r3" }, to: { objectId: "far" } }, runs, far);
+    expect(first.start.y).toBe(rowY(runs, "r1"));
+    expect(third.start.y).toBe(rowY(runs, "r3"));
+    expect(third.start.y).toBeGreaterThan(first.start.y);
+  });
+
+  it("draws a level wire to an end a few px off its row, and the end stays inside the row", () => {
+    // A plain box whose side midpoint is 6px under row r1's wire end.
+    const y = rowY(runs, "r1") + 6;
+    const box: InteractiveCanvasObject = { id: "box", type: "process", text: "box", geometry: { x: 600, y: y - 40, width: 160, height: 80 } };
+    const routed = route({ from: { objectId: "runs", rowId: "r1" }, to: { objectId: "box" } }, runs, box);
+    expect(routed.points).toHaveLength(2);
+    expect(routed.start.y).toBe(routed.end.y);
+    const row = layoutEntityCard(runs).rows[0]!.rect;
+    expect(routed.start.y).toBeGreaterThan(runs.geometry.y + row.y);
+    expect(routed.start.y).toBeLessThan(runs.geometry.y + row.y + row.height);
+  });
+
+  it("honors an explicit side that faces away from the other card", () => {
+    const routed = route({ from: { objectId: "runs", rowId: "r2", anchor: "left" }, to: { objectId: "sessions", rowId: "r1", anchor: "left" } });
+    expect(routed.start).toEqual({ x: runs.geometry.x, y: rowY(runs, "r2") });
+    expect(routed.end).toEqual({ x: sessions.geometry.x, y: rowY(sessions, "r1") });
+    expect(routed.startAnchor).toBe("left");
+    expect(routed.endAnchor).toBe("left");
+  });
+
+  it("routes a wire between two left row ends around the cards, never under one", () => {
+    // The target sits up and to the left of the source, and both ends leave
+    // left: the plain elbow turns at the midpoint between them, under the target.
+    const target = card("target", 80, 80);
+    const source = card("source", 520, 360);
+    const routed = route(
+      { from: { objectId: "source", rowId: "r2", anchor: "left" }, to: { objectId: "target", rowId: "r1", anchor: "left" } },
+      source,
+      target,
+    );
+    expect(routed.end).toEqual({ x: target.geometry.x, y: rowY(target, "r1") });
+    const points = routed.points ?? [];
+    for (const object of [source, target]) {
+      const { x, y, width, height } = object.geometry;
+      for (let index = 1; index < points.length; index += 1) {
+        const a = points[index - 1]!;
+        const b = points[index]!;
+        // An orthogonal run crosses the card when it spans the card's inside on both axes.
+        const crosses =
+          Math.max(a.x, b.x) > x && Math.min(a.x, b.x) < x + width && Math.max(a.y, b.y) > y && Math.min(a.y, b.y) < y + height;
+        expect(crosses, `run ${index} of ${JSON.stringify(points)} crosses ${object.id}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe("row ends · card-edge fallback", () => {
+  const plainRoute = (from: InteractiveCanvasObject, to: InteractiveCanvasObject) =>
+    routeConnection(from, to, { id: "c", from: { objectId: from.id }, to: { objectId: to.id } }, [from, to]);
+
+  it.each([
+    { name: "a collapsed card", from: card("runs", 0, 0, { collapsed: true }), rowId: "r2", reason: "collapsed" },
+    { name: "a row id the card does not have", from: runs, rowId: "gone", reason: "missing-row" },
+    {
+      name: "an object that is not an entity",
+      from: { id: "runs", type: "process", text: "runs", geometry: { x: 0, y: 0, width: 200, height: 100 } } satisfies InteractiveCanvasObject,
+      rowId: "r2",
+      reason: "not-an-entity",
+    },
+  ])("routes a row end on $name like a plain end of that object", ({ from, rowId, reason }) => {
+    const endpoint = { objectId: "runs", rowId };
+    expect(rowEndResolution(endpoint, from, sessions)).toEqual({ kind: "card-edge", reason });
+    const routed = routeConnection(from, sessions, { id: "c", from: endpoint, to: { objectId: "sessions" } }, [from, sessions]);
+    const plain = plainRoute(from, sessions);
+    expect(routed.points).toEqual(plain.points!);
+    expect(routed.start).toEqual(plain.start);
+  });
+
+  it("meets the collapsed pill's edge, not the edge of the expanded card", () => {
+    const collapsed = card("runs", 0, 0, { collapsed: true });
+    const routed = routeConnection(collapsed, sessions, { id: "c", from: { objectId: "runs", rowId: "r3", anchor: "right" }, to: { objectId: "sessions" } }, [collapsed, sessions]);
+    const pill = layoutEntityCard(collapsed).size;
+    expect(routed.start).toEqual({ x: pill.width, y: pill.height / 2 });
+    expect(routed.start.y).toBeLessThan(rowY(runs, "r1"));
+  });
+});

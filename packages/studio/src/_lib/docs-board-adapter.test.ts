@@ -133,4 +133,50 @@ describe("adaptStudioDocumentToProject", () => {
     expect(reloaded.ok).toBe(true);
     if (reloaded.ok) expect(adaptStudioDocumentToProject(reloaded.document, wire)).toEqual(wire);
   });
+
+  it("preserves entity rows, family, cardinalityNotation, and cleared collapsed state on round-trip", () => {
+    const raw = {
+      schemaVersion: 1,
+      id: "erd-roundtrip",
+      title: "ERD Roundtrip",
+      mode: "diagram",
+      size: { width: 960, height: 560 },
+      viewport: { x: 0, y: 0, zoom: 1 },
+      family: "data-model",
+      cardinalityNotation: "crows-foot",
+      objects: [
+        {
+          id: "order",
+          type: "entity",
+          text: "Order",
+          collapsed: true,
+          stereotype: "table",
+          rows: [
+            { id: "id", name: "id", type: "uuid", key: "PK" },
+            { id: "customer_id", name: "customer_id", type: "uuid", key: "FK" },
+          ],
+          geometry: { x: 100, y: 100, width: 240, height: 120 },
+        },
+      ],
+      connections: [],
+      annotations: [],
+    };
+    const loaded = adaptProjectCanvasToStudio(raw);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.document.family).toBe("data-model");
+    expect(loaded.document.cardinalityNotation).toBe("crows-foot");
+    const entity = loaded.document.objects.find((o) => o.id === "order")!;
+    expect(entity.rows).toHaveLength(2);
+    expect(entity.collapsed).toBe(true);
+
+    // Expanding clears collapsed and must not leave stale collapsed: true on save.
+    delete entity.collapsed;
+    const wire = adaptStudioDocumentToProject(loaded.document, raw);
+    expect(wire.family).toBe("data-model");
+    expect(wire.cardinalityNotation).toBe("crows-foot");
+    const savedEntity = (wire.objects as Record<string, unknown>[]).find((o) => o.id === "order")!;
+    expect(savedEntity.rows).toHaveLength(2);
+    expect(savedEntity.collapsed).toBeUndefined();
+  });
 });

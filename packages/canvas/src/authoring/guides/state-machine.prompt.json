@@ -1,0 +1,131 @@
+{
+  "kind": "prompt",
+  "schemaVersion": "prompt-kit/v1",
+  "id": "canvas-guide-state-machine",
+  "title": "Canvas Family: state-machine",
+  "archetype": "workflow",
+  "nodes": [
+    {
+      "type": "section",
+      "id": "sec-when",
+      "tag": "when_to_use",
+      "children": [
+        {
+          "type": "paragraph",
+          "id": "p-when-1",
+          "content": [
+            "Use `state-machine` for entity lifecycles, protocol states, and finite-state transitions with explicit triggers and guards."
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-story",
+      "tag": "story_and_feel",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-story",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-story-1",
+              "content": [
+                "Focal point: the main active state anchors the normal lifecycle so readers grasp forward progress first and edge transitions second."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-story-2",
+              "content": [
+                "Make the recurring cycle the main path when the protocol has no terminal state, and keep retries that stay in one state tight to their host state."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-limits",
+      "tag": "budget",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-limits",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-limits-1",
+              "content": [
+                "Warning budget: 9 states, 12 transitions, and at most 2 self-loops per state (labels <= 2 words)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-limits-2",
+              "content": [
+                "If a lifecycle has more than 9 states, group sub-states into a composite state and document the sub-machine on a second board."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-layout",
+      "tag": "layout_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-layout",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-layout-1",
+              "content": [
+                "Mark the initial state clearly (start dot or `initial` entry) and progress the main lifecycle left-to-right toward terminal states."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-layout-2",
+              "content": [
+                "Place exceptional or paused states below the main spine so normal forward progress stays linear."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-wires",
+      "tag": "wire_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-wires",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-wires-1",
+              "content": [
+                "Label every transition with its trigger event or guard (`approve`, `timeout [retries < 3]`)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-wires-2",
+              "content": [
+                "Use a routed self-loop for an in-state retry or heartbeat: call `connect` with the state as both `from` and `to`, and label it with its trigger."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

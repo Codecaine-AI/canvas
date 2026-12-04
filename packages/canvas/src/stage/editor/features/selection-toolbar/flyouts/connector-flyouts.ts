@@ -10,7 +10,7 @@ import {
   ConnectorNoArrowheadsIcon,
   ConnectorSolidLineIcon,
 } from "../../../../../ui/icons";
-import type { CanvasArrowDirection, CanvasConnectionStyle } from "../../../../../state/schema";
+import { connectionArrow, type CanvasArrowDirection, type CanvasConnectionStyle } from "../../../../../state/schema";
 
 /**
  * Connector toolbar flyouts: editor interface views, resolved by def kind +
@@ -71,7 +71,7 @@ const ConnectorDashFlyout: ToolbarFlyout = (h, args) => {
 const ConnectorArrowheadFlyout: ToolbarFlyout = (h, args) => {
   const { selectedConnection } = args;
   if (!selectedConnection) return null;
-  const currentArrow = selectedConnection.arrow ?? "forward";
+  const currentArrow = connectionArrow(selectedConnection);
   return FlyoutPanel(h, { flyout: "connector-arrowhead", style: { display: "flex", gap: cssVar("space.1") } }).children(
     CONNECTOR_ARROWHEAD_OPTIONS.map(({ value, label, Icon }) => {
       const item = `connector-arrowhead:${value}`;

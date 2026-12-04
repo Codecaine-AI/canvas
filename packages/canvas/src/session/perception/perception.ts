@@ -30,6 +30,7 @@ import { sectionDescendantIds } from "../../state/geometry";
 import { formatRequestsBlock, targetText } from "../snapshots/user-requests";
 import { formatBoardDigest } from "../../board/digest";
 import { diffDocuments } from "../../board/doc-diff";
+import { boardMetaText } from "../apply-ops";
 import { formatNumberedSegments, numberedSegmentsForPolyline } from "../../board/edge-route";
 import { kindOf } from "../../board/helpers";
 import type { Diagnostic } from "../../board/lints";
@@ -126,7 +127,68 @@ function isSection(object: InteractiveCanvasObject): boolean {
  * spelling. A stored `detail` never renders, so it never prints.
  */
 function addedObjectExtras(object: InteractiveCanvasObject): string {
+  if (object.type === "entity") {
+    return ` rows=${object.rows?.length ?? 0}${object.collapsed ? " collapsed" : ""}`;
+  }
   return isSection(object) && object.icon !== undefined ? ` icon=${object.icon}` : "";
+}
+
+/** One field row as a DELTA line names it: `rowId name[?][: type] [key]`. */
+function fmtEntityRow(row: NonNullable<InteractiveCanvasObject["rows"]>[number]): string {
+  const type = (row.type ?? "").replace(/\s+/g, " ").trim();
+  return `${row.id} ${row.key !== undefined ? `${row.key} ` : ""}${row.name}${row.optional ? "?" : ""}`
+    + (type === "" ? "" : `: ${type}`);
+}
+
+/**
+ * What changed on an entity card besides its box and name: each row added,
+ * removed or changed (by row id), a reorder of the rows that stayed, and the
+ * collapsed, stereotype, methods and state-shape-link fields.
+ */
+function entityDeltaLines(previous: InteractiveCanvasObject, object: InteractiveCanvasObject): string[] {
+  if (previous.type !== "entity" && object.type !== "entity") return [];
+  const lines: string[] = [];
+  const before = previous.rows ?? [];
+  const after = object.rows ?? [];
+  const beforeById = new Map(before.map((row) => [row.id, row]));
+  const afterIds = new Set(after.map((row) => row.id));
+  for (const row of after) {
+    const was = beforeById.get(row.id);
+    if (!was) lines.push(`${object.id}  + row ${fmtEntityRow(row)}`);
+    else if (JSON.stringify(was) !== JSON.stringify(row)) lines.push(`${object.id}  ~ row ${fmtEntityRow(row)}`);
+  }
+  for (const row of before) {
+    if (!afterIds.has(row.id)) lines.push(`${object.id}  − row ${row.id}`);
+  }
+  // A reorder is judged over the rows both lists hold, so an add or a remove alone is not one.
+  const keptBefore = before.filter((row) => afterIds.has(row.id)).map((row) => row.id);
+  const keptAfter = after.filter((row) => beforeById.has(row.id)).map((row) => row.id);
+  if (keptBefore.join("\x00") !== keptAfter.join("\x00")) {
+    lines.push(`${object.id}  rows order ${after.map((row) => row.id).join(", ")}`);
+  }
+  if (Boolean(previous.collapsed) !== Boolean(object.collapsed)) {
+    lines.push(`${object.id}  collapsed ${Boolean(previous.collapsed)} → ${Boolean(object.collapsed)}`);
+  }
+  if (previous.stereotype !== object.stereotype) {
+    lines.push(`${object.id}  stereotype ${fmtChannelValue(previous.stereotype)} → ${fmtChannelValue(object.stereotype)}`);
+  }
+  if (JSON.stringify(previous.methods ?? []) !== JSON.stringify(object.methods ?? [])) {
+    lines.push(`${object.id}  methods ${previous.methods?.length ?? 0} → ${object.methods?.length ?? 0}`);
+  }
+  if (previous.stateShapeRef !== object.stateShapeRef) {
+    lines.push(`${object.id}  ref ${fmtChannelValue(previous.stateShapeRef)} → ${fmtChannelValue(object.stateShapeRef)}`);
+  }
+  return lines;
+}
+
+/** The entity row each end is on, `—` for an end on none. */
+function fmtEndpointRows(connection: InteractiveCanvasConnection): string {
+  return `${connection.from.rowId ?? "—"}→${connection.to.rowId ?? "—"}`;
+}
+
+/** The cardinality mark of each end, `—` for an end with none. */
+function fmtCardinality(connection: InteractiveCanvasConnection): string {
+  return `${connection.cardinality?.from ?? "—"}→${connection.cardinality?.to ?? "—"}`;
 }
 
 export interface DocumentDelta {
@@ -231,6 +293,19 @@ export function documentDelta(
     );
     lines.push(...channelLines);
     if (channelLines.length > 0) touchedObjectIds.add(object.id);
+    // An entity card's rows and collapsed state decide where its row wires
+    // meet it, so a change to either re-reports every wire on one of its rows.
+    const entityLines = entityDeltaLines(previous, object);
+    lines.push(...entityLines);
+    if (entityLines.length > 0) {
+      touchedObjectIds.add(object.id);
+      for (const connection of after.connections) {
+        if ((connection.from.objectId === object.id && connection.from.rowId !== undefined)
+          || (connection.to.objectId === object.id && connection.to.rowId !== undefined)) {
+          touchedConnectionIds.add(connection.id);
+        }
+      }
+    }
   }
   for (const object of before.objects) {
     if (afterIds.has(object.id)) continue;
@@ -247,7 +322,13 @@ export function documentDelta(
   for (const connection of after.connections) {
     const previous = beforeConnections.get(connection.id);
     if (!previous) {
-      lines.push(`+ ${connection.id}  ${connection.from.objectId} → ${connection.to.objectId}`);
+      const rows = connection.from.rowId !== undefined || connection.to.rowId !== undefined
+        ? `  row ${fmtEndpointRows(connection)}`
+        : "";
+      const marks = connection.cardinality?.from !== undefined || connection.cardinality?.to !== undefined
+        ? `  cardinality ${fmtCardinality(connection)}`
+        : "";
+      lines.push(`+ ${connection.id}  ${connection.from.objectId} → ${connection.to.objectId}${rows}${marks}`);
       touchedConnectionIds.add(connection.id);
       continue;
     }
@@ -257,6 +338,16 @@ export function documentDelta(
         `${connection.id}  route ${previous.from.objectId}→${previous.to.objectId}`
         + ` → ${connection.from.objectId}→${connection.to.objectId}`,
       );
+      touchedConnectionIds.add(connection.id);
+    }
+    // A row end moved to another row, or off its row: the wire meets the card elsewhere.
+    if (fmtEndpointRows(previous) !== fmtEndpointRows(connection)) {
+      lines.push(`${connection.id}  row ${fmtEndpointRows(previous)} → ${fmtEndpointRows(connection)}`);
+      touchedConnectionIds.add(connection.id);
+    }
+    // The cardinality marks are part of the drawn wire, like its arrowheads.
+    if (fmtCardinality(previous) !== fmtCardinality(connection)) {
+      lines.push(`${connection.id}  cardinality ${fmtCardinality(previous)} → ${fmtCardinality(connection)}`);
       touchedConnectionIds.add(connection.id);
     }
     // Steering channels re-route the wire, so they are geometric and route-reported.
@@ -440,6 +531,10 @@ export function boardDiffBlock(session: LayoutSession): string {
       lines.push(`  updateTitle  ${JSON.stringify(operation.title)}`);
       continue;
     }
+    if (operation.type === "updateBoardMeta") {
+      lines.push(`  updateBoardMeta  ${boardMetaText(operation.meta)}`);
+      continue;
+    }
     if (operation.type === "updateDescription") {
       const change = operation.description.trim() === ""
         ? "cleared"
@@ -501,17 +596,15 @@ function connectionRouteRow(
     const plural = missing.length === 1 ? "" : "s";
     return `  ${connection.id}  unroutable (missing endpoint${plural} ${missing.join(", ")})`;
   }
-  const routed = routeConnection(from, to, connection, document.objects, canvasStyle);
+  const routed = routeConnection(from, to, connection, document.objects, canvasStyle, document.connections);
   const points = routed.points ?? [routed.start, routed.end];
-  const violations = connection.from.objectId === connection.to.objectId
-    ? []
-    : pathBoxViolationIds(
-      points,
-      connection.from.objectId,
-      connection.to.objectId,
-      document.objects,
-      canvasStyle,
-    );
+  const violations = pathBoxViolationIds(
+    points,
+    connection.from.objectId,
+    connection.to.objectId,
+    document.objects,
+    canvasStyle,
+  );
   // Same numbered-segment string the digest prints and the routing ops
   // return, so `sN` means one thing everywhere the model can read it.
   const numbered = formatNumberedSegments(

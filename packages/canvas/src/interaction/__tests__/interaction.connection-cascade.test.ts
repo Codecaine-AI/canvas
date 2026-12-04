@@ -94,6 +94,32 @@ function cascadeDoc() {
 const PORT_HIT = { kind: "port" as const, objectId: "a", anchor: "right" as const };
 const ENDPOINT_HIT = { kind: "endpoint" as const, connectionId: "c1", end: "to" as const };
 
+describe("connector-create: a drop back on the source makes a self-loop", () => {
+  it("offers the source as a target once the pointer has left it, and commits a connection from it to itself", () => {
+    const ctx = makeContext(cascadeDoc());
+    let result = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 100, y: 50 }, PORT_HIT), ctx);
+    // Out into free canvas, then back onto a's top anchor at (50, 0).
+    result = stepInteraction(result.state, move({ x: 200, y: -60 }), ctx);
+    expect(result.overlay.connectorDrag?.candidate).toBeUndefined();
+    result = stepInteraction(result.state, move({ x: 50, y: -2 }), ctx);
+    expect(result.overlay.connectorDrag?.candidate?.objectId).toBe("a");
+    result = stepInteraction(result.state, up({ x: 50, y: -2 }), ctx);
+    expect(result.dispatch).toEqual([
+      { type: "canvas.addConnection", fromObjectId: "a", toObjectId: "a", fromAnchor: "right", toAnchor: "top" },
+    ]);
+  });
+
+  it("keeps the source out of the targets while the pointer has not left it", () => {
+    const ctx = makeContext(cascadeDoc());
+    let result = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 100, y: 50 }, PORT_HIT), ctx);
+    // A drag that stays on a: no candidate, so the release is no self-loop.
+    result = stepInteraction(result.state, move({ x: 80, y: 40 }), ctx);
+    expect(result.overlay.connectorDrag?.candidate).toBeUndefined();
+    result = stepInteraction(result.state, up({ x: 80, y: 40 }), ctx);
+    expect(result.dispatch.some((action) => action.type === "canvas.addConnection")).toBe(false);
+  });
+});
+
 describe("connector-create: cascade snapping (W3b)", () => {
   it("anchor snap: releasing within 8 view px of a cardinal anchor commits that anchor with NO position", () => {
     const ctx = makeContext(cascadeDoc());
@@ -287,11 +313,15 @@ describe("connector-endpoint-drag: cascade snapping (W3b)", () => {
     expect(action.patch.to!.position?.[1]).toBeCloseTo(0, 5);
   });
 
-  it("still excludes the other (unmoved) endpoint's object from candidates", () => {
+  it("takes the other (unmoved) endpoint's object as a candidate: the drop makes a self-loop", () => {
     const ctx = makeContext(cascadeDoc());
     let result = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 300, y: 50 }, ENDPOINT_HIT), ctx);
-    // Dead center of "a" (the connection's from-object): excluded, no candidate.
+    // Dead center of "a" (the connection's from-object).
     result = stepInteraction(result.state, move({ x: 50, y: 50 }), ctx);
-    expect(result.overlay.connectorDrag?.candidate).toBeUndefined();
+    expect(result.overlay.connectorDrag?.candidate?.objectId).toBe("a");
+    result = stepInteraction(result.state, up({ x: 50, y: 50 }), ctx);
+    const action = result.dispatch[0] as Extract<CanvasAction, { type: "canvas.updateConnection" }>;
+    expect(action.type).toBe("canvas.updateConnection");
+    expect(action.patch.to?.objectId).toBe("a");
   });
 });

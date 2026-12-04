@@ -59,6 +59,8 @@ const EXPECTED: Record<
   triangle: { geometry: { x: 160, y: 160, width: 140, height: 120 }, label: "Triangle", shape: "triangle" },
   octagon: { geometry: { x: 160, y: 160, width: 140, height: 140 }, label: "Octagon", shape: "octagon" },
   icon: { geometry: { x: 160, y: 160, width: 120, height: 120 }, label: "Icon", shape: "icon" },
+  // Added with the entity card (it postdates the deleted switches).
+  entity: { geometry: { x: 160, y: 160, width: 240, height: 80 }, label: "Entity", shape: "entity" },
 };
 
 describe("type-defaults: value freeze (old switches === leaf table)", () => {

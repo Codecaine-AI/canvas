@@ -8,6 +8,7 @@ import type { CanvasAction, CanvasSelection } from "../../../state/actions";
 import { objectById } from "../../../state/geometry";
 import { connectorBendSegments } from "../../../connectors/bend-editing";
 import { routeConnection } from "../../../connectors/routing";
+import { isSelfLoop } from "../../../connectors/self-loop";
 import { createMoveGesture, stepFromMove } from "../features/move/move";
 import { stepFromResize } from "../features/selection/resize";
 import { stepFromDragSelect } from "../features/selection/drag-select";
@@ -54,7 +55,7 @@ function toggleSelection(selection: CanvasSelection, objectId: string): CanvasSe
   return { kind: "objects", objectIds: next };
 }
 
-function isLockedForManipulation(
+export function isLockedForManipulation(
   objectId: string,
   document: InteractionContext["document"],
 ): boolean {
@@ -194,12 +195,10 @@ function stepFromIdle(
     const hit = event.hit;
     const connection = ctx.document.connections.find((candidate) => candidate.id === hit.connectionId);
     if (!connection) return toIdle();
-    const otherObjectId = hit.end === "from" ? connection.to.objectId : connection.from.objectId;
     const pending: ConnectorEndpointDragGesture = {
       kind: "connector-endpoint-drag",
       connectionId: hit.connectionId,
       end: hit.end,
-      otherObjectId,
       point: event.world,
     };
     // Small handle target; commits to the drag gesture immediately (no click
@@ -210,12 +209,13 @@ function stepFromIdle(
   if (event.hit.kind === "bend-segment") {
     const hit = event.hit;
     const connection = ctx.document.connections.find((candidate) => candidate.id === hit.connectionId);
-    if (!connection) return toIdle();
+    // A self-loop stores no bends (connectors/self-loop.ts).
+    if (!connection || isSelfLoop(connection)) return toIdle();
     const fromObject = objectById(ctx.document, connection.from.objectId);
     const toObject = objectById(ctx.document, connection.to.objectId);
     if (!fromObject || !toObject) return toIdle();
 
-    const routed = routeConnection(fromObject, toObject, connection, ctx.document.objects, ctx.canvasStyle);
+    const routed = routeConnection(fromObject, toObject, connection, ctx.document.objects, ctx.canvasStyle, ctx.document.connections);
     const points = routed.points ?? [];
     if (!connectorBendSegments(points).some((segment) => segment.index === hit.segmentIndex)) {
       return toIdle();

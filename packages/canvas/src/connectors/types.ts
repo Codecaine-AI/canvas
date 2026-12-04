@@ -62,8 +62,6 @@ export type ConnectorEndpointDragGesture = {
   kind: "connector-endpoint-drag";
   connectionId: string;
   end: "from" | "to";
-  /** The other (unmoved) endpoint's objectId - excluded from candidate hit-testing to prevent self-loops. */
-  otherObjectId: string;
   point: CanvasPoint;
   candidate?: ConnectorAnchorCandidate | undefined;
 };
@@ -76,6 +74,11 @@ export type ConnectorCreateGesture = {
   startWorld: CanvasPoint;
   point: CanvasPoint;
   hasDragged: boolean;
+  /**
+   * True once the pointer has left the source object. Until then the source
+   * is no drop target; after it, a drop back on the source makes a self-loop.
+   */
+  leftSource?: boolean | undefined;
   candidate?: ConnectorAnchorCandidate | undefined;
 };
 

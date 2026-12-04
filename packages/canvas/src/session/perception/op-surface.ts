@@ -55,9 +55,13 @@ export type BoardDelta =
   | { type: "updateConnection"; connectionId: string; patch: Record<string, unknown> }
   | { type: "removeConnection"; connectionId: string };
 
-/** Shape/node types: the full object roster minus the kinds with their own ops. */
+/**
+ * Shape/node types: the full object roster minus the kinds with their own
+ * ops. An entity card is one of those kinds: it is placed with its rows, not
+ * as a shape with a name.
+ */
 export const SHAPE_OBJECT_TYPES: ReadonlySet<string> = new Set(
-  Object.keys(OBJECT_TYPE_DEFAULTS).filter((type) => type !== "section" && type !== "sticky"),
+  Object.keys(OBJECT_TYPE_DEFAULTS).filter((type) => type !== "section" && type !== "sticky" && type !== "entity"),
 );
 
 /** The entity family a delta verb is chosen from, for a canvas object. */

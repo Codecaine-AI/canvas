@@ -3,7 +3,7 @@
  * runner that turns a document into numbered findings. Another host runs them
  * with `runDiagnostics(document, FINISHING_RULES)` and no agent package.
  */
-export { FINISHING_RULES, LAYOUT_RULES } from "./board/lints/index";
+export { FAMILY_LIMITS, FINISHING_RULES, LAYOUT_RULES, type FamilyLimits } from "./board/lints/index";
 export {
   blockingDiagnostics,
   diagnosticLines,

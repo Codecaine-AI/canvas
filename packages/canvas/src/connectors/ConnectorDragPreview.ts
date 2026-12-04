@@ -26,11 +26,12 @@ import { worldToScreen, type ViewportState } from "../stage/viewport";
 import { ObjectShape } from "../stage/ObjectShape";
 import { resolveConnectorPaint } from "../theme/palette";
 import { FIRST_USE_COLORS } from "../state/schema/object-defaults";
-import type {
-  CanvasColor,
-  InteractiveCanvasConnection,
-  InteractiveCanvasDocument,
-  InteractiveCanvasObject,
+import {
+  connectionArrow,
+  type CanvasColor,
+  type InteractiveCanvasConnection,
+  type InteractiveCanvasDocument,
+  type InteractiveCanvasObject,
 } from "../state/schema";
 import type { ConnectorDragOverlay } from "./types";
 import { arrowMarkerUrl } from "./arrow-markers";
@@ -310,10 +311,11 @@ function routedPreviewPath(
         previewConnection,
         doc.objects,
         canvasStyle,
+        doc.connections,
       ).path;
     }
 
-    const routed = routeConnection(fromObject, toObject, connection, doc.objects, canvasStyle);
+    const routed = routeConnection(fromObject, toObject, connection, doc.objects, canvasStyle, doc.connections);
     const fixedObject = drag.end === "from" ? toObject : fromObject;
     const fixedAnchor = drag.end === "from" ? routed.endAnchor : routed.startAnchor;
     return routeConnectionToPoint(fixedObject, fixedAnchor, drag.point, canvasStyle).path;
@@ -340,7 +342,7 @@ function routedPreviewPath(
         ...(drag.candidate.position ? { position: drag.candidate.position } : {}),
       },
     };
-    return routeConnection(sourceObject, candidateObject, previewConnection, doc.objects, canvasStyle)
+    return routeConnection(sourceObject, candidateObject, previewConnection, doc.objects, canvasStyle, doc.connections)
       .path;
   }
 
@@ -350,7 +352,7 @@ function routedPreviewPath(
       from: { objectId: sourceObject.id, anchor: fromAnchor },
       to: { objectId: ghostWorldObject.id },
     };
-    return routeConnection(sourceObject, ghostWorldObject, previewConnection, doc.objects, canvasStyle)
+    return routeConnection(sourceObject, ghostWorldObject, previewConnection, doc.objects, canvasStyle, doc.connections)
       .path;
   }
 
@@ -364,7 +366,7 @@ function previewShowsForwardArrowhead(
   if (!drag.connectionId) return true;
   if (drag.end !== "to") return false;
   const connection = doc.connections.find((item) => item.id === drag.connectionId);
-  const arrow = connection?.arrow ?? "forward";
+  const arrow = connection ? connectionArrow(connection) : "forward";
   return arrow === "forward" || arrow === "both";
 }
 

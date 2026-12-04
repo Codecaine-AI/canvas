@@ -18,6 +18,8 @@
  */
 import {
   DIGEST_DEFAULTS_LEGEND,
+  DIGEST_ENTITY_EDGE_LEGEND,
+  DIGEST_ENTITY_ROW_GRAMMAR,
   DIGEST_GRAMMAR,
   DIGEST_ROUTE_LEGEND,
 } from "../board/digest";
@@ -77,11 +79,37 @@ const BLOCKS: ReadonlyArray<{ tag: string; bullets: readonly Bullet[] }> = [
         ],
       },
       {
+        text: "an entity card (type entity) is a record: its text is the name, and its field rows print under it",
+        children: [
+          "card extras: rows=N (the row count, always) · collapsed (drawn as one pill; the rows are still stored) · stereotype= · ref= (its Docs state-shape block)",
+          `lines under the card: ${DIGEST_ENTITY_ROW_GRAMMAR}`,
+          "a rowId stays fixed when the row is renamed or moved: connect and change_connection attach a wire to it, and edit_rows names it",
+          "the card's w×h is the size its rows give, or the pill's when collapsed: resize does not apply",
+        ],
+      },
+      {
         text: 'edge line: id from→to "label" [extras] · route',
-        children: [{
-          text: "extras when set:",
-          children: ["dashed", "a color", "arrow=", "anchors=a→b", "pos=", "wp=", "lp=along[@offset] (the label chip's pin)"],
-        }],
+        children: [
+          {
+            text: "extras when set:",
+            children: ["dashed", "a color", "arrow=", "anchors=a→b", "pos=", "wp=", "lp=along[@offset] (the label chip's pin)"],
+          },
+          {
+            text: DIGEST_ENTITY_EDGE_LEGEND,
+            children: [
+              "a row end meets the left or right end of its row; on a collapsed card it meets the card edge",
+              "an edge with a cardinality mark draws no arrowhead unless it has an arrow of its own, so it prints arrow=none",
+              "from→to with one id twice is a self-loop: Canvas draws its route, on one face of a box or between two rows of one card",
+            ],
+          },
+        ],
+      },
+      {
+        text: "BOARD · cardinalityNotation=text|crows-foot heads the board when it sets one",
+        children: [
+          "every cardinality mark on the board draws in that notation: the value as text, or the crow's-foot symbol",
+          "a board that sets none draws text; update_board_meta sets it",
+        ],
       },
       DIGEST_ROUTE_LEGEND,
       {
@@ -147,9 +175,11 @@ const BLOCKS: ReadonlyArray<{ tag: string; bullets: readonly Bullet[] }> = [
       },
       "W* warnings and N* notes never block: they ride along in the proposal",
       {
-        text: "overlap and integrity are the only checks: overlap is a box on a box, or a section on a section",
+        text: "overlap, integrity, and family-limit are the core checks: overlap is a box on a box or a section on a section; family-limit warns when a board with a family exceeds its budget",
         children: [
           "wire routes, label chips, text fit, and section fit are automatic; integrity fires only when something bypassed them",
+          "dangling-row is an error: a wire end names a row its entity card does not have",
+          "entity-row-budget, self-loop-clearance and cardinality-end warn: too many rows on an expanded card, a loop or its label on a neighbor, a cardinality mark with no entity end or under a label (or a data-model relation with none)",
           "canvas_check counts label chips that found no clear spot under LAYOUT, never as a finding",
         ],
       },
@@ -220,6 +250,10 @@ const BLOCKS: ReadonlyArray<{ tag: string; bullets: readonly Bullet[] }> = [
             "id field before → after",
             "route a→b → c→d repointed",
             "anchors|pos|wp … → … steered",
+            "row a→b → c→d a wire end moved to another row, or off its row (—)",
+            "cardinality a→b → c→d the marks of the two ends changed",
+            "id + row rowId … · − row rowId · ~ row rowId … · rows order … an entity card's rows added, removed, changed, reordered",
+            "id collapsed|stereotype|methods before → after an entity card's other fields",
           ],
         }],
       },
