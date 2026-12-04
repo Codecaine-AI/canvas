@@ -41,7 +41,11 @@
         "b-rulebook-idx-r9-13",
         "b-rulebook-idx-r10-14",
         "b-rulebook-lab-heading-19",
-        "b-rulebook-lab-body-20"
+        "b-rulebook-lab-body-20",
+        "b-rulebook-numbers-heading",
+        "b-rulebook-numbers-lead",
+        "b-rulebook-numbers-table",
+        "b-rulebook-numbers-rows"
       ]
     },
     "b-rulebook-intro-2": {
@@ -465,6 +469,91 @@
         },
         {
           "insert": " section shows the resulting composition patterns."
+        }
+      ],
+      "children": []
+    },
+    "b-rulebook-numbers-heading": {
+      "id": "b-rulebook-numbers-heading",
+      "type": "heading",
+      "props": {
+        "level": 2
+      },
+      "text": [
+        {
+          "insert": "Layout Numbers"
+        }
+      ],
+      "children": []
+    },
+    "b-rulebook-numbers-lead": {
+      "id": "b-rulebook-numbers-lead",
+      "type": "paragraph",
+      "props": {},
+      "text": [
+        {
+          "insert": "The layout numbers measure how a board's wires sit. "
+        },
+        {
+          "insert": "layoutNumbers",
+          "attributes": {
+            "code": true,
+            "reference": {
+              "kind": "source",
+              "path": "packages/canvas/src/board/layout-numbers.ts"
+            }
+          }
+        },
+        {
+          "insert": " computes them, and the eval runner writes them to each board's metrics.json. No lint reads them."
+        }
+      ],
+      "children": []
+    },
+    "b-rulebook-numbers-table": {
+      "id": "b-rulebook-numbers-table",
+      "type": "structured-table",
+      "props": {
+        "columns": [
+          "Number",
+          "What it counts"
+        ],
+        "rows": [
+          [
+            "Bends",
+            "Turns in each wire's path"
+          ],
+          [
+            "Collinear overlap",
+            "Px where a wire runs within 1px of another wire. A stored shared trunk does not count up to its first corner."
+          ],
+          [
+            "Crowded ends and pins",
+            "Ends within 1px of another wire's end on one object, and the spots they share. Ends of one stored trunk do not count."
+          ],
+          [
+            "Off-grid ends",
+            "Ends whose lane is off the 20px grid. For a row end, the count reads the lane after its first turn."
+          ],
+          [
+            "Jogs and reversals",
+            "Steps shorter than the grid between runs that go one way, and runs that double back"
+          ],
+          [
+            "Crossings near shared nodes",
+            "Crossings of two wires that share a node, within 24px of it"
+          ]
+        ]
+      },
+      "children": []
+    },
+    "b-rulebook-numbers-rows": {
+      "id": "b-rulebook-numbers-rows",
+      "type": "paragraph",
+      "props": {},
+      "text": [
+        {
+          "insert": "An entity row is 28px tall, so a row anchor is off the grid. The router keeps the row's y up to the first bend, and that first run is exempt from the off-grid count."
         }
       ],
       "children": []
