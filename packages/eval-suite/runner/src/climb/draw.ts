@@ -1,7 +1,9 @@
 /**
  * `climb draw`: the fixed drawer. One headless Claude Code process per brief
  * (Opus 5.5, high effort, the canvas MCP and nothing else) draws the brief
- * on a new board in `round-<n>/<brief>/`.
+ * on a new board in `round-<n>/<brief>/`. `--draws <n>` draws each brief n
+ * times: draw 1 goes to `<brief>/`, draw k > 1 to `<brief>--<k>/`
+ * (drawDirName). Up to `--parallel` drawers (default and max 16) run at once.
  *
  * The drawer must be the same in every round, so it runs in bare mode: no
  * CLAUDE.md discovery, hooks, plugins or skills, and no built-in tools. Auth
@@ -18,7 +20,9 @@ import { InvalidInput, makeDir, parseJsonRaw, readText, removeTree, writeText } 
 import {
   CANVAS_REPO_ROOT,
   DEFAULT_CLIMB_ROOT,
+  briefFamily,
   briefPath,
+  drawDirName,
   parseFlags,
   readSets,
   roundDir,
@@ -28,7 +32,8 @@ import {
 export const DRAWER_MODEL = "claude-opus-5-5";
 export const DRAWER_EFFORT = "high";
 const MCP_SERVER = "canvas";
-const MAX_PARALLEL = 5;
+/** The most drawers that run at once, and the default for `--parallel`. */
+export const MAX_PARALLEL = 16;
 const DEFAULT_TIMEOUT_MINUTES = 45;
 
 /** The session variables of the Claude Code that launched the climb, which must not leak into a drawer. */
@@ -48,6 +53,8 @@ const PARENT_SESSION_VARIABLES = [
 export interface DrawRecord {
   brief: string;
   round: number;
+  /** Which draw of the brief this is: 1, or n for the `<brief>--<n>` folder (`--draws`). Absent in older records means 1. */
+  draw?: number;
   model: string;
   effort: string;
   exitCode: number | null;
@@ -59,10 +66,13 @@ export interface DrawRecord {
   board: string | null;
 }
 
-export function drawerPrompt(brief: string, briefText: string): string {
+export function drawerPrompt(brief: string, briefText: string, family?: string): string {
+  const create = family === undefined
+    ? `canvas_create, canvas id "${brief}"`
+    : `canvas_create, canvas id "${brief}" and family "${family}"`;
   return [
     "Draw the diagram this brief asks for as a new Codecaine Canvas board.",
-    `Create the board with canvas_create, canvas id "${brief}". Every edit saves to the board file by itself.`,
+    `Create the board with ${create}. Every edit saves to the board file by itself.`,
     "Stop when the board is finished.",
     "",
     "<brief>",
@@ -113,20 +123,22 @@ export function drawerArgs(dir: string, prompt: string, settingsPath: string): s
 const drawOne = Effect.fn("drawOne")(function* (options: {
   brief: string;
   round: number;
+  draw: number;
   climbRoot: string;
   settingsPath: string;
   timeoutMs: number;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const { brief, round } = options;
-  const dir = resolve(roundDir(options.climbRoot, round), brief);
+  const { brief, round, draw } = options;
+  const name = drawDirName(brief, draw);
+  const dir = resolve(roundDir(options.climbRoot, round), name);
   // A rerun of a round redraws only the briefs that have no finished board.
   const recordPath = resolve(dir, "draw.json");
   if (existsSync(recordPath)) {
     const previous = (yield* parseJsonRaw(yield* readText(recordPath))) as DrawRecord;
     if (previous.exitCode === 0 && previous.board) {
-      yield* Console.log(`${brief}: already drawn in round ${round}, skipped`);
+      yield* Console.log(`${name}: already drawn in round ${round}, skipped`);
       return previous;
     }
   }
@@ -134,7 +146,7 @@ const drawOne = Effect.fn("drawOne")(function* (options: {
   const canvasesDir = resolve(dir, "canvases");
   yield* makeDir(canvasesDir);
 
-  const prompt = drawerPrompt(brief, yield* readText(yield* briefPath(brief)));
+  const prompt = drawerPrompt(brief, yield* readText(yield* briefPath(brief)), yield* briefFamily(brief));
   const startedAt = new Date();
   let timedOut = false;
   const [exitCode, signal] = yield* Effect.scoped(Effect.gen(function* () {
@@ -170,6 +182,7 @@ const drawOne = Effect.fn("drawOne")(function* (options: {
   const record: DrawRecord = {
     brief,
     round,
+    draw,
     model: DRAWER_MODEL,
     effort: DRAWER_EFFORT,
     exitCode,
@@ -181,7 +194,7 @@ const drawOne = Effect.fn("drawOne")(function* (options: {
   };
   yield* writeText(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   const seconds = Math.round(record.durationMs / 1000);
-  yield* Console.log(`${brief}: exit ${exitCode ?? signal}${timedOut ? " (timed out)" : ""} · ${seconds} s · board ${hasBoard ? "saved" : "missing"}`);
+  yield* Console.log(`${name}: exit ${exitCode ?? signal}${timedOut ? " (timed out)" : ""} · ${seconds} s · board ${hasBoard ? "saved" : "missing"}`);
   return record;
 });
 
@@ -192,8 +205,21 @@ export class DrawersFailed extends Data.TaggedError("DrawersFailed")<{ readonly 
   }
 }
 
+/** `--parallel`: how many drawers run at once, 1 to MAX_PARALLEL. No value means MAX_PARALLEL. */
+export function parallelLimit(value: string | undefined): Effect.Effect<number, InvalidInput> {
+  if (value === undefined) return Effect.succeed(MAX_PARALLEL);
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PARALLEL) {
+    return Effect.fail(new InvalidInput({ message: `--parallel must be a whole number from 1 to ${MAX_PARALLEL}` }));
+  }
+  return Effect.succeed(limit);
+}
+
 export const runDraw = Effect.fn("runDraw")(function* (argv: string[]) {
-  const flags = yield* parseFlags(argv, ["--round", "--set", "--briefs", "--climb-root", "--settings", "--timeout-min"]);
+  const flags = yield* parseFlags(argv, ["--round", "--set", "--briefs", "--climb-root", "--settings", "--timeout-min", "--parallel", "--draws"]);
+  const parallel = yield* parallelLimit(flags.get("--parallel"));
+  const draws = Number(flags.get("--draws") ?? 1);
+  if (!Number.isInteger(draws) || draws < 1) return yield* new InvalidInput({ message: "--draws must be a whole number of draws per brief (1, 2, ...)" });
   const round = yield* roundNumber(flags.get("--round"));
   const sets = yield* readSets();
   const setName = flags.get("--set") ?? (flags.has("--briefs") ? undefined : "climb");
@@ -218,13 +244,15 @@ export const runDraw = Effect.fn("runDraw")(function* (argv: string[]) {
   }
   const climbRoot = resolve(flags.get("--climb-root") ?? DEFAULT_CLIMB_ROOT);
 
+  // Draw 1 of every brief first, so a cut-short round still has one board per brief.
+  const jobs = Array.from({ length: draws }, (_, index) => briefs.map((brief) => ({ brief, draw: index + 1 }))).flat();
   const records = yield* Effect.forEach(
-    briefs,
-    (brief) => drawOne({ brief, round, climbRoot, settingsPath, timeoutMs: timeoutMinutes * 60_000 }),
-    { concurrency: MAX_PARALLEL },
+    jobs,
+    ({ brief, draw }) => drawOne({ brief, round, draw, climbRoot, settingsPath, timeoutMs: timeoutMinutes * 60_000 }),
+    { concurrency: parallel },
   );
   const failed = records.filter((record) => record.exitCode !== 0 || !record.board);
   if (failed.length > 0) {
-    return yield* new DrawersFailed({ failed: failed.map((record) => record.brief), total: records.length });
+    return yield* new DrawersFailed({ failed: failed.map((record) => drawDirName(record.brief, record.draw ?? 1)), total: records.length });
   }
 });

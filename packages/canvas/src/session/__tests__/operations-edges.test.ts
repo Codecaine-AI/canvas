@@ -25,7 +25,8 @@ import {
   createInteractiveCanvasState,
   reduceInteractiveCanvasState,
 } from "../../state/actions";
-import type { InteractiveCanvasConnection } from "../../state/schema";
+import { entityCardBounds } from "../../objects/entity/layout";
+import type { InteractiveCanvasConnection, InteractiveCanvasObject } from "../../state/schema";
 
 import { diffDocuments } from "../../board/doc-diff";
 import { formatNumberedRoute } from "../../board/edge-route";
@@ -289,6 +290,86 @@ describe("route points", () => {
     expect(result.text).toContain("340,150");
     expect(result.text).toContain("560,390");
     expect(edgeOf(session).waypoints).toBeUndefined();
+  });
+
+  test("corners on a row's middle line apply to a row end that has its own pin", () => {
+    // Two wires leave row r2 (middle y=80) of the card's right side, so each
+    // has its own pin: steps heads down and sits at y=84. Its corners on the
+    // row's middle line follow it to the pin, as the router draws them.
+    const card: InteractiveCanvasObject = {
+      id: "runs",
+      type: "entity",
+      text: "runs",
+      geometry: { x: 0, y: -2, width: 1, height: 1 },
+      rows: [
+        { id: "r1", name: "id", type: "text", key: "PK" },
+        { id: "r2", name: "run_id", type: "text", key: "FK" },
+        { id: "r3", name: "status", type: "text" },
+      ],
+    };
+    const runs = { ...card, geometry: { ...entityCardBounds(card), x: 0, y: -2 } };
+    const board = makeDocument(
+      [runs, box("down", 600, 280, 160, 80), box("up", 600, -240, 160, 80)],
+      [
+        { id: "steps", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "down", anchor: "left" } },
+        { id: "upper", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up", anchor: "left" } },
+      ],
+    );
+    const session = makeTestSession(board, ["runs", "down", "up"]);
+
+    const result = runOp(session, "route", { id: "steps", points: [[400, 80], [400, 320]] });
+
+    expect(result.text).toStartWith("APPLIED · route steps");
+    expect(edgeOf(session, "steps").waypoints).toEqual([[400, 80], [400, 320]]);
+    expect(result.text).toContain("(s0 h y=84)");
+  });
+
+  test("corners that would leave a row end on an upright leg are refused", () => {
+    // Both rows hold a second wire, so the wire's pins sit at y=86 and y=90.
+    // One level run at y=80 meets neither, and the router will not draw it.
+    const entity = (id: string, x: number, y: number): InteractiveCanvasObject => {
+      const object: InteractiveCanvasObject = {
+        id, type: "entity", text: id, geometry: { x, y, width: 1, height: 1 },
+        rows: [
+          { id: "r1", name: "id", type: "text", key: "PK" },
+          { id: "r2", name: "run_id", type: "text", key: "FK" },
+          { id: "r3", name: "status", type: "text" },
+        ],
+      };
+      return { ...object, geometry: { ...entityCardBounds(object), x, y } };
+    };
+    const board = makeDocument(
+      [entity("runs", 0, 0), entity("other", 800, 4), box("up", 500, -440, 160, 80), box("up2", 500, -560, 160, 80)],
+      [
+        { id: "joint", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "other", rowId: "r2", anchor: "left" } },
+        { id: "left-up", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up", anchor: "left" } },
+        { id: "right-up", from: { objectId: "other", rowId: "r2" }, to: { objectId: "up2", anchor: "right" } },
+      ],
+    );
+    const session = makeTestSession(board, ["runs", "other", "up", "up2"]);
+
+    const result = runOp(session, "route", { id: "joint", points: [[160, 82], [800, 82]] });
+
+    expect(result.isError).toBe(true);
+    expect(edgeOf(session, "joint").waypoints).toBeUndefined();
+  });
+
+  test("corners for a wire that shares a box side apply where the router puts its pin with the new corners", () => {
+    // a-wire's stored line leaves hub's right side at y=140. With the new
+    // corners b-wire's pin moves up to y=120, where its first corner can meet it.
+    const board = makeDocument(
+      [box("hub", 0, 100, 160, 80), box("a", 520, -100, 160, 80), box("b", 520, 300, 160, 80)],
+      [
+        { id: "a-wire", from: { objectId: "hub", anchor: "right" }, to: { objectId: "a", anchor: "left" }, waypoints: [[280, 140], [280, -60]] },
+        { id: "b-wire", from: { objectId: "hub", anchor: "right" }, to: { objectId: "b", anchor: "left" } },
+      ],
+    );
+    const session = makeTestSession(board, ["hub", "a", "b"]);
+
+    const result = runOp(session, "route", { id: "b-wire", points: [[400, 140], [400, 340]] });
+
+    expect(result.text).toStartWith("APPLIED · route b-wire");
+    expect(edgeOf(session, "b-wire").waypoints).toEqual([[400, 140], [400, 340]]);
   });
 
   test("corners whose route crosses another box are refused, naming the box", () => {

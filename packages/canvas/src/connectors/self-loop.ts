@@ -23,7 +23,7 @@
  *
  * Pure and Node-safe: no routing import, no DOM.
  */
-import type { CanvasBounds, CanvasPoint } from "../state/geometry";
+import { AGENT_GRID, type CanvasBounds, type CanvasPoint } from "../state/geometry";
 import type { Anchor, InteractiveCanvasConnection } from "../state/schema/connections";
 
 /** Loop metrics, in world px. */
@@ -82,6 +82,8 @@ export interface SelfLoopFace {
    * straddle one of them finds the face busy.
    */
   readonly wireEnds: readonly number[];
+  /** The other boxes near the object: a row loop moves out to a grid lane only through clear space. */
+  readonly boxes?: readonly CanvasBounds[];
 }
 
 /** Where one loop sits. */
@@ -139,6 +141,7 @@ function placementOn(
   request: SelfLoopRequest,
   bounds: CanvasBounds,
   lane: Lane,
+  boxes?: readonly CanvasBounds[],
 ): { placement: SelfLoopPlacement; extent: number; crowded: boolean; span: readonly [number, number] } {
   const horizontal = isHorizontalFace(face);
   const chip = request.chip;
@@ -146,8 +149,20 @@ function placementOn(
   const across = chip ? (horizontal ? chip.height : chip.width) / 2 : 0;
   const along = chip ? (horizontal ? chip.width : chip.height) / 2 + SELF_LOOP.labelPadPx : 0;
   const clearance = lane.count > 0 ? SELF_LOOP.laneGapPx : chip ? SELF_LOOP.labelClearPx : 0;
-  const depth = Math.max(SELF_LOOP.depthPx, lane.extent + clearance + across);
+  let depth = Math.max(SELF_LOOP.depthPx, lane.extent + clearance + across);
   if (request.rows) {
+    // A row loop's outer run sits on a grid lane: its depth grows to the next
+    // grid line out from the card's side, unless the loop's lines would then
+    // run through a box they miss at the plain depth.
+    const edge = face === "right" ? bounds.x + bounds.width : bounds.x;
+    const lanePosition = face === "right"
+      ? Math.ceil((edge + depth) / AGENT_GRID) * AGENT_GRID
+      : Math.floor((edge - depth) / AGENT_GRID) * AGENT_GRID;
+    const plain = face === "right" ? edge + depth : edge - depth;
+    const ys = [request.rows.fromY, request.rows.toY];
+    if (!rowLoopHits(boxes ?? [], edge, lanePosition, ys) || rowLoopHits(boxes ?? [], edge, plain, ys)) {
+      depth = Math.abs(lanePosition - edge);
+    }
     const fromRowOffset = sharedRowOffset(request.rows.fromY, request.rows.toY, lane.rowEnds);
     const toRowOffset = sharedRowOffset(request.rows.toY, request.rows.fromY, lane.rowEnds);
     const span = [Math.min(request.rows.fromY, request.rows.toY), Math.max(request.rows.fromY, request.rows.toY)] as const;
@@ -169,6 +184,23 @@ function placementOn(
     crowded: half < outside,
     span: [middle - half, middle + half],
   };
+}
+
+/** How close (px) a row loop's lines may pass a box. */
+const ROW_LOOP_BOX_CLEARANCE_PX = 2;
+
+/**
+ * Whether a row loop whose legs leave `edge` at the row y's `ys` and whose
+ * outer run sits at x=`lane` runs through one of `boxes`.
+ */
+export function rowLoopHits(boxes: readonly CanvasBounds[], edge: number, lane: number, ys: readonly number[]): boolean {
+  const [left, right] = [Math.min(edge, lane), Math.max(edge, lane)];
+  const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+  const near = (box: CanvasBounds, x0: number, x1: number, y0: number, y1: number) =>
+    box.x - ROW_LOOP_BOX_CLEARANCE_PX < x1 && box.x + box.width + ROW_LOOP_BOX_CLEARANCE_PX > x0
+    && box.y - ROW_LOOP_BOX_CLEARANCE_PX < y1 && box.y + box.height + ROW_LOOP_BOX_CLEARANCE_PX > y0;
+  return boxes.some((box) =>
+    ys.some((y) => near(box, left, right, y, y)) || near(box, lane, lane, top, bottom));
 }
 
 /** How far apart a row loop's two ends are. -1 for a face loop, so face loops plan first. */
@@ -200,7 +232,7 @@ export function planSelfLoops(
       : [];
     let best: { placement: SelfLoopPlacement; extent: number; cost: number } | null = null;
     for (const face of request.faces.length > 0 ? request.faces : SELF_LOOP_FACES) {
-      const candidate = placementOn(face, request, bounds, lanes[face]);
+      const candidate = placementOn(face, request, bounds, lanes[face], faces[face].boxes);
       const sharesRow = rowEnds.some(({ y }) => lanes[face].rowEnds.some((used) => Math.abs(used.y - y) < 1));
       // Another wire's end between the loop's legs: the loop would run across that wire.
       const [low, high] = candidate.span;

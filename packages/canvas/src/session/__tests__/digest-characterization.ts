@@ -80,10 +80,10 @@ EDGES
       node-b decision "Second node" orange 480,400 190×110
     sticky-all sticky "Sticky text" 820,100 180×180
 EDGES
-  edge-forward node-a→node-b "forward label" blue · node-a ─(s0 h y=210)→ ─(s1 h y=210)→ (s2 v x=378) ─(s3 h y=455)→ ─(s4 h y=455)→ node-b
-  edge-none node-a→node-b "none label" dashed red arrow=none · node-a ─(s0 h y=210)→ ─(s1 h y=210)→ (s2 v x=378) ─(s3 h y=455)→ ─(s4 h y=455)→ node-b
-  edge-back node-b→node-a "back label" arrow=back wp=400,300→320,280 · node-b ─(s0 h y=455)→ ─(s1 h y=455)→ (s2 v x=378) ─(s3 h y=210)→ ─(s4 h y=210)→ node-a
-  edge-both node-b→node-a — arrow=both · node-b ─(s0 h y=455)→ ─(s1 h y=455)→ (s2 v x=378) ─(s3 h y=210)→ ─(s4 h y=210)→ node-a`,
+  edge-forward node-a→node-b "forward label" blue · node-a ─(s0 h y=220)→ ─(s1 h y=220)→ (s2 v x=378) ─(s3 h y=440)→ ─(s4 h y=440)→ node-b
+  edge-none node-a→node-b "none label" dashed red arrow=none · node-a ─(s0 h y=240)→ ─(s1 h y=240)→ (s2 v x=378) ─(s3 h y=460)→ ─(s4 h y=460)→ node-b
+  edge-back node-b→node-a "back label" arrow=back wp=400,300→320,280 · node-b ─(s0 h y=480)→ ─(s1 h y=480)→ (s2 v x=378) ─(s3 h y=180)→ ─(s4 h y=180)→ node-a
+  edge-both node-b→node-a — arrow=both · node-b ─(s0 h y=420)→ ─(s1 h y=420)→ (s2 v x=378) ─(s3 h y=200)→ ─(s4 h y=200)→ node-a`,
 };
 
 const CLEAN = "DIAGNOSTICS · clean";

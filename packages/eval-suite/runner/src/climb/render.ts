@@ -1,8 +1,10 @@
 /**
  * `climb render`: for each drawn board in a round, `board.png` (the whole
  * board, framed as `canvas_check` frames it) and `metrics.json` (lint
- * findings by rule id, tool calls, tokens, PNG size, and the board's long
- * edge with an `overJudgeCap` flag past JUDGE_PNG_MAX_EDGE).
+ * findings by rule id, layout numbers from this checkout, tool calls,
+ * tokens, PNG size, and the board's long edge with an `overJudgeCap` flag
+ * past JUDGE_PNG_MAX_EDGE), plus the judge view in `view/` (view.ts: the
+ * overview and real-size section crops).
  *
  * Judges score `board.png` at 1:1 world scale, capped so its long edge is at
  * most 2576 px, the largest image Opus reads without scaling it down
@@ -23,10 +25,11 @@ import { Console, Data, Effect } from "effect";
 import { JUDGE_PNG_MAX_EDGE, renderAtJudgeSize, type PngSize } from "../../../../canvas/src/render/judge-size.ts";
 import { CommandFailed, InvalidInput, MissingPath, messageOf, parseJsonRaw, readText, writeBytes, writeText } from "../lib/files.ts";
 import type { DrawRecord } from "./draw.ts";
-import { CANVAS_REPO_ROOT, DEFAULT_CLIMB_ROOT, parseFlags, roundDir, roundNumber } from "./paths.ts";
+import { CANVAS_REPO_ROOT, DEFAULT_CLIMB_ROOT, parseDrawDir, parseFlags, roundDir, roundNumber } from "./paths.ts";
+import { sha256File, writeJudgeView } from "./view.ts";
 
 /** The slice of `@codecaine-ai/canvas` this command calls. */
-interface CanvasFile { session: { canvasStyle: unknown }; persisted: unknown }
+export interface CanvasFile { session: { canvasStyle: unknown }; persisted: unknown }
 interface Toolkit {
   openCanvasFile(path: string): CanvasFile;
   checkCanvasFile(file: CanvasFile, label: string): { isError?: boolean; text: string; pngs?: Buffer[] };
@@ -39,11 +42,60 @@ interface Headless { useHarfBuzz(): Promise<void> }
 interface WorldRect { x: number; y: number; width: number; height: number }
 interface Render {
   renderBoardView(board: unknown, opts: { width: number; canvasStyle?: unknown }): { svg: string; camera: WorldRect };
+  renderSectionView(board: unknown, sectionId: string, opts: { width: number; canvasStyle?: unknown }): { svg: string; camera: WorldRect };
 }
 interface Rasterize { rasterizeSvgToPng(svg: string): { png: Buffer; width: number; height: number } }
 interface Views { BOARD_VIEW_WIDTH: number }
 
-interface CanvasModules { toolkit: Toolkit; lints: Lints; render: Render; rasterize: Rasterize; views: Views }
+export interface CanvasModules { toolkit: Toolkit; lints: Lints; render: Render; rasterize: Rasterize; views: Views }
+interface Layout { layoutNumbers(board: unknown, canvasStyle?: unknown): LayoutNumbersSlice }
+
+/** The slice of canvas `LayoutNumbers` (board/layout-numbers.ts) that metrics.json keeps. */
+export interface LayoutNumbersSlice {
+  wireLength: number;
+  crossings: number;
+  crossingsNearSharedNodes: number;
+  sectionTraversals: number;
+  bends: number;
+  collinearOverlap: number;
+  crowdedEnds: number;
+  crowdedPins: number;
+  offGridEnds: number;
+  jogs: number;
+  reversals: number;
+  topCrossingPairs: { a: string; b: string; crossings: number }[];
+  topTraversals: { wire: string; section: string; run: number }[];
+  topBendWires: { wire: string; bends: number }[];
+  topOverlapPairs: { a: string; b: string; overlap: number }[];
+  topOffGridEnds: { wire: string; end: "from" | "to"; lane: number }[];
+  topJogWires: { wire: string; jogs: number }[];
+}
+
+/**
+ * The `layout` key of metrics.json: the board's layout numbers, px lengths
+ * rounded to whole px (lanes stay exact: how far off the grid is the point).
+ */
+export function layoutMetrics(numbers: LayoutNumbersSlice): LayoutNumbersSlice {
+  return {
+    wireLength: Math.round(numbers.wireLength),
+    crossings: numbers.crossings,
+    crossingsNearSharedNodes: numbers.crossingsNearSharedNodes,
+    sectionTraversals: numbers.sectionTraversals,
+    bends: numbers.bends,
+    collinearOverlap: Math.round(numbers.collinearOverlap),
+    crowdedEnds: numbers.crowdedEnds,
+    crowdedPins: numbers.crowdedPins,
+    offGridEnds: numbers.offGridEnds,
+    jogs: numbers.jogs,
+    reversals: numbers.reversals,
+    topCrossingPairs: numbers.topCrossingPairs.map(({ a, b, crossings }) => ({ a, b, crossings })),
+    topTraversals: numbers.topTraversals.map(({ wire, section, run }) => ({ wire, section, run: Math.round(run) })),
+    topBendWires: numbers.topBendWires.map(({ wire, bends }) => ({ wire, bends })),
+    topOverlapPairs: numbers.topOverlapPairs.map(({ a, b, overlap }) => ({ a, b, overlap: Math.round(overlap) })),
+    topOffGridEnds: numbers.topOffGridEnds.map(({ wire, end, lane }) => ({ wire, end, lane })),
+    topJogWires: numbers.topJogWires.map(({ wire, jogs }) => ({ wire, jogs })),
+  };
+}
 
 /** A canvas module did not load, or text-measure did not start. */
 export class CanvasLoadFailed extends Data.TaggedError("CanvasLoadFailed")<{ readonly cause: unknown }> {
@@ -53,7 +105,7 @@ export class CanvasLoadFailed extends Data.TaggedError("CanvasLoadFailed")<{ rea
 }
 
 /** A canvas checkout's modules, loaded by path at run time. */
-const loadCanvas = (root: string): Effect.Effect<CanvasModules, CanvasLoadFailed> =>
+export const loadCanvas = (root: string): Effect.Effect<CanvasModules, CanvasLoadFailed> =>
   Effect.tryPromise({
     try: async () => {
       const packages = resolve(root, "packages");
@@ -71,12 +123,19 @@ const loadCanvas = (root: string): Effect.Effect<CanvasModules, CanvasLoadFailed
     catch: (cause) => new CanvasLoadFailed({ cause }),
   });
 
+/** A canvas checkout's layout numbers module, loaded by path at run time. */
+const loadLayout = (root: string): Effect.Effect<Layout, CanvasLoadFailed> =>
+  Effect.tryPromise({
+    try: async () => (await import(resolve(root, "packages/canvas/src/board/layout-numbers.ts"))) as Layout,
+    catch: (cause) => new CanvasLoadFailed({ cause }),
+  });
+
 /**
  * The whole board as saved, rendered at `viewWidth` px, or at the judged size
  * (renderAtJudgeSize, the same render `canvas_check` returns) when
  * `viewWidth` is undefined.
  */
-function renderBoardPng(
+export function renderBoardPng(
   canvas: CanvasModules,
   file: CanvasFile,
   viewWidth: number | undefined,
@@ -158,7 +217,7 @@ export function transcriptMetrics(jsonl: string): TranscriptMetrics {
   };
 }
 
-function countBy<T>(items: T[], key: (item: T) => string): Record<string, number> {
+export function countBy<T>(items: T[], key: (item: T) => string): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const item of items) counts[key(item)] = (counts[key(item)] ?? 0) + 1;
   return counts;
@@ -183,6 +242,7 @@ export const runRender = Effect.fn("runRender")(function* (argv: string[]) {
   }
 
   const look = yield* loadCanvas(CANVAS_REPO_ROOT);
+  const layout = yield* loadLayout(CANVAS_REPO_ROOT);
   const judge = lintRoot === CANVAS_REPO_ROOT ? look : yield* loadCanvas(lintRoot);
   const briefs = readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(resolve(dir, entry.name, "draw.json")))
@@ -200,6 +260,7 @@ export const runRender = Effect.fn("runRender")(function* (argv: string[]) {
       continue;
     }
     const boardPath = resolve(briefDir, draw.board);
+    const inputSha256 = yield* sha256File(boardPath);
     const file = look.toolkit.openCanvasFile(boardPath);
     const check = look.toolkit.checkCanvasFile(file, brief);
     const rendered = yield* Effect.try({
@@ -216,13 +277,24 @@ export const runRender = Effect.fn("runRender")(function* (argv: string[]) {
     }
     const board = rendered.success;
     yield* writeBytes(resolve(briefDir, "board.png"), board.png);
+    yield* writeJudgeView({
+      canvas: look,
+      document: file.persisted,
+      canvasStyle: file.session.canvasStyle,
+      overview: board.png,
+      dir: briefDir,
+      label: brief,
+      inputSha256,
+    });
 
     const diagnostics = judge.lints.sessionDiagnostics(judge.toolkit.openCanvasFile(boardPath).session, judge.lints.FINISHING_RULES);
     const bySeverity = (severity: string) => countBy(diagnostics.filter((d) => d.severity === severity), (d) => d.rule);
     const transcriptPath = resolve(briefDir, "transcript.jsonl");
     const transcript = transcriptMetrics(existsSync(transcriptPath) ? yield* readText(transcriptPath) : "");
+    const { brief: briefId, draw: drawNumber } = parseDrawDir(brief);
     const metrics = {
-      brief,
+      brief: briefId,
+      draw: drawNumber,
       round,
       lintRoot,
       summary: check.text.split("\n")[0],
@@ -236,6 +308,7 @@ export const runRender = Effect.fn("runRender")(function* (argv: string[]) {
         warningsByRule: bySeverity("warning"),
         notesByRule: bySeverity("note"),
       },
+      layout: layoutMetrics(layout.layoutNumbers(file.persisted, file.session.canvasStyle)),
       ...transcript,
       durationMs: draw.durationMs,
       model: draw.model,

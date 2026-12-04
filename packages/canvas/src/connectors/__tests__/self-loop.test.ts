@@ -344,7 +344,40 @@ describe("several self-loops on one object", () => {
     expect(overlapsOf([...routes.values()])).toEqual({ shared: 0, crossings: 0 });
   });
 
-  it("nests two row loops that name one side, the shorter row span inside, with no shared run and no crossing", () => {
+  it("keeps a row loop's outer run off the grid lane when a box sits in the space it would grow into", () => {
+    // The card's right side is x=164: the loop's run sits 40px out at x=204; the grid lane x=220 is inside nearby.
+    const runs = card("runs", 4, 0);
+    const right = runs.geometry.x + runs.geometry.width;
+    const nearby: InteractiveCanvasObject = { id: "nearby", type: "rectangle", text: "", geometry: { x: right + 46, y: rowY(runs, "r1") - 20, width: 100, height: 80 } };
+    const routes = routesOf(board([runs, nearby], [
+      loop("row-loop", "runs", { from: { objectId: "runs", rowId: "r1", anchor: "right" }, to: { objectId: "runs", rowId: "r2", anchor: "right" } }),
+    ]));
+    const outer = routes.get("row-loop")!.points![1]!.x;
+    expect(outer).toBeLessThan(nearby.geometry.x);
+  });
+
+  it("keeps a row loop on its grid lane when a box sits inside the loop, clear of its lines", () => {
+    // The card's right side is x=184. The plain depth puts the outer run at
+    // x=224, through the small box (x=215..230); the grid lane x=240 clears it.
+    const runs = card("runs", 4, 0);
+    const right = runs.geometry.x + runs.geometry.width;
+    const inside: InteractiveCanvasObject = { id: "inside", type: "rectangle", text: "", geometry: { x: right + 31, y: rowY(runs, "r1") + 4, width: 15, height: 12 } };
+    const routes = routesOf(board([runs, inside], [
+      loop("row-loop", "runs", { from: { objectId: "runs", rowId: "r1", anchor: "right" }, to: { objectId: "runs", rowId: "r2", anchor: "right" } }),
+    ]));
+    expect(routes.get("row-loop")!.points![1]!.x).toBe(240);
+  });
+
+  it("puts each outer run of a row loop that wraps from the left side to the right on its own grid lane", () => {
+    const runs = card("runs", 4, 0);
+    const routes = routesOf(board([runs], [
+      loop("wrap", "runs", { from: { objectId: "runs", rowId: "r1", anchor: "left" }, to: { objectId: "runs", rowId: "r2", anchor: "right" } }),
+    ]));
+    const points = routes.get("wrap")!.points!;
+    expect([points[1]!.x % 20, points[4]!.x % 20].map(Math.abs)).toEqual([0, 0]);
+  });
+
+  it("nests two row loops that name one side, the shorter row span inside, each outer run on a grid lane, with no shared run and no crossing", () => {
     const runs = card("runs", 200, 200);
     const right = runs.geometry.x + runs.geometry.width;
     const onRight = (id: string, from: string, to: string) =>
@@ -352,7 +385,9 @@ describe("several self-loops on one object", () => {
     // The long loop comes first in the document; it still sits outside.
     const routes = routesOf(board([runs], [onRight("long", "r4", "r1"), onRight("short", "r3", "r2")]));
     expect(routes.get("short")!.points![1]!.x).toBe(right + SELF_LOOP.depthPx);
-    expect(routes.get("long")!.points![1]!.x).toBe(right + SELF_LOOP.depthPx + SELF_LOOP.laneGapPx);
+    // One lane gap out from the short loop is x=432, off the grid: the long loop's run moves out to x=440.
+    expect(right + SELF_LOOP.depthPx + SELF_LOOP.laneGapPx).toBe(432);
+    expect(routes.get("long")!.points![1]!.x).toBe(440);
     expect(overlapsOf([...routes.values()])).toEqual({ shared: 0, crossings: 0 });
   });
 
@@ -519,15 +554,17 @@ describe("boards with no self-loop", () => {
 
   /**
    * What commit 07430b26, the last one before self-loops, drew for `boxes`
-   * and `wires`: a level wire, a detour around `wall`, a steered wire and a
-   * wire on stored bends, with each chip's placed center.
+   * and `wires` (a level wire, a detour around `wall`, a steered wire and a
+   * wire on stored bends, with each chip's placed center), but for side pins
+   * (./side-pins.ts): ab and ac share a's right side, so ac leaves 20px under
+   * ab, which keeps its straight line.
    */
   const BEFORE = {
     routes: {
       ab: { path: "M 170 40 L 390 40", points: [{ x: 160, y: 40 }, { x: 400, y: 40 }] },
       ac: {
-        path: "M 170 40 L 372 40 Q 380 40 380 48 L 380 275 Q 380 280 385 280 L 390 280",
-        points: [{ x: 160, y: 40 }, { x: 380, y: 40 }, { x: 380, y: 280 }, { x: 400, y: 280 }],
+        path: "M 170 60 L 372 60 Q 380 60 380 68 L 380 275 Q 380 280 385 280 L 390 280",
+        points: [{ x: 160, y: 60 }, { x: 380, y: 60 }, { x: 380, y: 280 }, { x: 400, y: 280 }],
       },
       cb: { path: "M 480 230 L 480 90", points: [{ x: 480, y: 240 }, { x: 480, y: 80 }] },
       ba: {
@@ -535,11 +572,12 @@ describe("boards with no self-loop", () => {
         points: [{ x: 480, y: 0 }, { x: 480, y: -64 }, { x: 80, y: -64 }, { x: 80, y: 0 }],
       },
     },
-    placed: { ab: { x: 365.49, y: 40 }, ac: { x: 380, y: 200 }, ba: { x: 280, y: -64 } },
-    blocked: ["ab"],
+    // ac no longer runs under ab's chip, so the chip takes ab's middle and is no longer blocked.
+    placed: { ab: { x: 280, y: 40 }, ac: { x: 380, y: 204 }, ba: { x: 280, y: -64 } },
+    blocked: [] as string[],
   };
 
-  it("draws every wire and places every chip as the last commit before self-loops did, to the pixel", () => {
+  it("draws every wire and places every chip as the last commit before self-loops did, side pins aside, to the pixel", () => {
     const document = board(boxes, wires);
     const routes = Object.fromEntries(
       [...routesOf(document)].map(([id, routed]) => [id, { path: routed.path, points: routed.points }]),
@@ -556,8 +594,9 @@ describe("boards with no self-loop", () => {
   ];
   const byId = new Map(objects.map((object) => [object.id, object]));
 
-  it("routes every wire the same with and without the document's connections", () => {
-    for (const connection of connections) {
+  it("routes every wire whose sides no other wire shares the same with and without the document's connections", () => {
+    // ab and ac share a's right side, so only the document's connections give them their side pins.
+    for (const connection of connections.filter((wire) => wire.id !== "ab" && wire.id !== "ac")) {
       const from = byId.get(connection.from.objectId)!;
       const to = byId.get(connection.to.objectId)!;
       expect(routeConnection(from, to, connection, objects, undefined, connections)).toEqual(

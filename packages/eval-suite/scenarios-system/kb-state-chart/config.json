@@ -1,5 +1,6 @@
 {
   "complexity": 3,
+  "family": "state-machine",
   "page": {
     "width": 2240,
     "height": 1400

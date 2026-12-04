@@ -4,7 +4,10 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import type { InteractiveCanvasDocument } from "../../state/schema";
+import { routedPolyline } from "../../board/lints/geometry";
+import { rowEndResolution } from "../../connectors/row-endpoints";
+import { entityCardBounds } from "../../objects/entity/layout";
+import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 import { makeTestSession, runOp } from "./helpers";
 import { box, connect, makeDocument } from "./synthetic";
 
@@ -26,7 +29,99 @@ function strayBoard(): InteractiveCanvasDocument {
   );
 }
 
+/** An entity card on the page, sized as the writers store it, with an id row and two key rows. */
+function card(id: string, x: number, y: number): InteractiveCanvasObject {
+  const object: InteractiveCanvasObject = {
+    id,
+    type: "entity",
+    text: id,
+    parentId: "page",
+    geometry: { x, y, width: 1, height: 1 },
+    rows: [
+      { id: "r1", name: "id", type: "text", key: "PK" },
+      { id: "r2", name: "b_id", type: "text", key: "FK" },
+      { id: "r3", name: "c_id", type: "text", key: "FK" },
+    ],
+  };
+  return { ...object, geometry: { ...entityCardBounds(object), x, y } };
+}
+
+/** The side every row end attaches on, by `wire:end`. */
+function rowSides(document: InteractiveCanvasDocument): Record<string, string> {
+  const sides: Record<string, string> = {};
+  for (const edge of document.connections) {
+    for (const [end, other] of [["from", "to"], ["to", "from"]] as const) {
+      const resolution = rowEndResolution(edge[end], objectOf(document, edge[end].objectId), objectOf(document, edge[other].objectId));
+      if (resolution?.kind === "row") sides[`${edge.id}:${end}`] = resolution.side;
+    }
+  }
+  return sides;
+}
+
+/** The side of its card each row end is drawn on, read from the routed wire, by `wire:end`. */
+function drawnRowSides(document: InteractiveCanvasDocument): Record<string, string> {
+  const sides: Record<string, string> = {};
+  for (const edge of document.connections) {
+    const points = routedPolyline(edge, document);
+    for (const end of ["from", "to"] as const) {
+      if (edge[end].rowId === undefined) continue;
+      const { x, width } = objectOf(document, edge[end].objectId).geometry;
+      const point = end === "from" ? points[0]! : points[points.length - 1]!;
+      sides[`${edge.id}:${end}`] = point.x < x + width / 2 ? "left" : "right";
+    }
+  }
+  return sides;
+}
+
 describe("arrange · tighten_wires", () => {
+  test("never moves a card so a row end drawn round the card's left side ends up on its right", () => {
+    // A wall just right of runs and caps above and below it block the right side,
+    // so both row wires leave from the left and loop round to the targets on
+    // the right. The targets stay right of runs whatever moves, so the side
+    // each end faces never changes; only the drawn side can.
+    const page = { ...box("page", 0, 0, 2400, 1000, "section"), text: "Page" };
+    const inPage = (object: InteractiveCanvasObject) => ({ ...object, parentId: "page" });
+    const document = makeDocument(
+      [
+        page,
+        card("runs", 100, 200),
+        inPage(box("down", 1200, 600, 160, 80)),
+        inPage(box("up", 1200, 120, 160, 80)),
+        inPage(box("wall", 268, 200, 40, 164)),
+        inPage(box("cap-top", 90, 152, 180, 40)),
+        inPage(box("cap-bottom", 90, 336, 180, 40)),
+      ],
+      [
+        { id: "to-down", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "down" } },
+        { id: "to-up", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up" } },
+      ],
+    );
+    expect(drawnRowSides(document)).toEqual({ "to-down:from": "left", "to-up:from": "left" });
+    const session = makeTestSession(document, ["page"]);
+
+    runOp(session, "tighten_wires", {});
+
+    expect(drawnRowSides(session.draft)).toEqual({ "to-down:from": "left", "to-up:from": "left" });
+  });
+
+  test("never moves an entity card so a row end turns to the card's other side", () => {
+    // runs is wired by rows to b and to c, both on its right. The shortest
+    // wires put runs between b and c, which would turn its b wire to its left.
+    const document = makeDocument(
+      [{ ...box("page", 0, 0, 2400, 1000, "section"), text: "Page" }, card("runs", 100, 300), card("b", 700, 300), card("c", 1700, 300)],
+      [
+        { id: "to-b", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "b", rowId: "r1" } },
+        { id: "to-c", from: { objectId: "runs", rowId: "r3" }, to: { objectId: "c", rowId: "r1" } },
+      ],
+    );
+    const session = makeTestSession(document, ["page"]);
+
+    const result = runOp(session, "tighten_wires", {});
+
+    expect(result.text).toStartWith("APPLIED");
+    expect(rowSides(session.draft)).toEqual({ "to-b:from": "right", "to-b:to": "left", "to-c:from": "right", "to-c:to": "left" });
+  });
+
   test("pulls a stray node toward the node that feeds it and reports the saving", () => {
     const session = makeTestSession(strayBoard(), ["page"]);
     const before = objectOf(session.draft, "c").geometry;

@@ -5,23 +5,36 @@
  * and anchor picks for canvas connections.
  */
 import { invariant } from "../lib/invariant";
-import { centerOf, type CanvasBounds, type CanvasPoint } from "../state/geometry";
+import { AGENT_GRID, centerOf, type CanvasBounds, type CanvasPoint } from "../state/geometry";
 import type { InteractiveCanvasConnection, InteractiveCanvasObject } from "../state/schema";
 import type { Anchor } from "../state/schema/connections";
 import {
   captionBandBounds,
   connectionBoundsForObject,
   getConnectionAnchors,
+  hasExternalBelowBand,
   hitBoundsForObject,
   outlinePolygon,
 } from "../objects/geometry";
-import { layoutEntityCard } from "../objects/entity/layout";
+import { iconGlyphBoxPx } from "../objects/text-slots";
+import { isEntity, layoutEntityCard } from "../objects/entity/layout";
 import { connectionLabelChipMetrics } from "./label-chip";
 import { PathGenerator, PathfindingError, type OrthogonalObstacle } from "./pathfinding/path-generator";
-import { rowEndResolution, withResolvedRowEnds } from "./row-endpoints";
+import { rowEndResolution, rowPinRoom, withResolvedRowEnds, type RowEndContext, type RowPinRoom } from "./row-endpoints";
+import { placeSidePins, spareSideSpots, storedTrunk, type SideEnd, type SideLine, type SidePin } from "./side-pins";
+import { onBackendChange } from "../theme/text-measure";
+
+/** The document a row end spreads in, when the caller passed its connections (./row-endpoints.ts). */
+function rowEndContext(
+  obstacles: ReadonlyArray<InteractiveCanvasObject> | undefined,
+  connections: ReadonlyArray<InteractiveCanvasConnection> | undefined,
+): RowEndContext | undefined {
+  return obstacles && connections ? { objects: obstacles, connections } : undefined;
+}
 import {
   SELF_LOOP,
   SELF_LOOP_FACES,
+  rowLoopHits,
   SELF_LOOP_ROW_SIDES,
   planSelfLoops,
   selfLoopFootprint,
@@ -197,7 +210,14 @@ export function routeConnection(
   if (fromObject.id === toObject.id) return routeSelfLoop(fromObject, connection, obstacles, canvasStyle, connections);
   return withCornerRadius(
     // A row end routes as a side and a pin on its row (./row-endpoints.ts).
-    routeConnectionPolyline(fromObject, toObject, withResolvedRowEnds(connection, fromObject, toObject, canvasStyle), obstacles, canvasStyle),
+    routeConnectionPolyline(
+      fromObject,
+      toObject,
+      withResolvedRowEnds(connection, fromObject, toObject, canvasStyle, rowEndContext(obstacles, connections)),
+      obstacles,
+      canvasStyle,
+      sidePinBoardFor(obstacles, connections, canvasStyle),
+    ),
     canvasStyle.connectorCornerRadiusPx,
   );
 }
@@ -251,8 +271,22 @@ export function routeSelfLoop(
     const depth = placement.depth;
     const fromEdge = fromExplicit === "right" ? right : left;
     const toEdge = toExplicit === "right" ? right : left;
-    const fromOut = fromExplicit === "right" ? right + depth : left - depth;
-    const toOut = toExplicit === "right" ? right + depth : left - depth;
+    // Each side's outer run moves out to its own grid lane, when no box sits
+    // in the space it grows into.
+    // Each side's lines (the row leg and the upright run to the wrap) are
+    // checked like a row loop's (./self-loop.ts rowLoopHits).
+    const outOn = (side: "left" | "right") => {
+      const raw = side === "right" ? right + depth : left - depth;
+      const lane = side === "right" ? Math.ceil(raw / AGENT_GRID) * AGENT_GRID : Math.floor(raw / AGENT_GRID) * AGENT_GRID;
+      const edge = side === "right" ? right : left;
+      const rowY = side === fromExplicit ? request.rows!.fromY : request.rows!.toY;
+      const ys = [rowY, top - depth, bottom + depth];
+      const boxes = faceInfo[side].boxes ?? [];
+      const hits = (x: number) => rowLoopHits(boxes, edge, x, [rowY]) || rowLoopHits(boxes, x, x, ys);
+      return !hits(lane) || hits(raw) ? lane : raw;
+    };
+    const fromOut = outOn(fromExplicit);
+    const toOut = outOn(toExplicit);
     const pad = SELF_LOOP.laneGapPx;
     const topCorridor: CanvasBounds = {
       x: left - depth - pad,
@@ -375,7 +409,13 @@ function selfLoopFaces(
     const fromObject = atStart ? object : byId.get(other.from.objectId);
     const toObject = atEnd ? object : byId.get(other.to.objectId);
     if (!fromObject || !toObject) continue;
-    const ends = routeEnds(fromObject, toObject, withResolvedRowEnds(other, fromObject, toObject, canvasStyle), canvasStyle);
+    const ends = routeEnds(
+      fromObject,
+      toObject,
+      withResolvedRowEnds(other, fromObject, toObject, canvasStyle, { objects: obstacles, connections }),
+      canvasStyle,
+      sidePinBoardFor(obstacles, connections, canvasStyle),
+    );
     const face = atStart ? ends.startAnchor : ends.endAnchor;
     const point = atStart ? ends.start : ends.end;
     wireEnds[face].push(face === "top" || face === "bottom" ? point.x : point.y);
@@ -390,6 +430,7 @@ function selfLoopFaces(
           Math.min(footprint.y + footprint.height, box.y + box.height) - Math.max(footprint.y, box.y) > ROUTE_EPSILON,
       ),
       wireEnds: wireEnds[face],
+      boxes,
     };
   };
   return { top: faceOf("top"), right: faceOf("right"), bottom: faceOf("bottom"), left: faceOf("left") };
@@ -434,17 +475,21 @@ function routeEnds(
   toObject: InteractiveCanvasObject,
   connection: InteractiveCanvasConnection,
   canvasStyle: CanvasStyle,
+  board?: SidePinBoard,
 ): { startAnchor: Anchor; endAnchor: Anchor; start: CanvasPoint; end: CanvasPoint } {
   const fromBounds = connectionBoundsForObject(fromObject, canvasStyle);
   const toBounds = connectionBoundsForObject(toObject, canvasStyle);
   const pickedAnchors = autoPickAnchors(fromBounds, toBounds);
   const startAnchor = explicitAnchor(connection.from.anchor) ?? pickedAnchors.startAnchor;
   const endAnchor = explicitAnchor(connection.to.anchor) ?? pickedAnchors.endAnchor;
+  // An end with no pin of its own takes its side pin (./side-pins.ts), else the side's anchor.
   const start =
     pointForObjectPosition(fromObject, connection.from.position, startAnchor, canvasStyle) ??
+    board?.pin(fromObject, startAnchor, connection.id, "from")?.point ??
     pointForObjectAnchor(fromObject, startAnchor, canvasStyle);
   const end =
     pointForObjectPosition(toObject, connection.to.position, endAnchor, canvasStyle) ??
+    board?.pin(toObject, endAnchor, connection.id, "to")?.point ??
     pointForObjectAnchor(toObject, endAnchor, canvasStyle);
   return { startAnchor, endAnchor, start, end };
 }
@@ -455,15 +500,17 @@ function routeConnectionPolyline(
   connection: InteractiveCanvasConnection,
   obstacles: ReadonlyArray<InteractiveCanvasObject> | undefined,
   canvasStyle: CanvasStyle,
+  board?: SidePinBoard,
 ): RoutedConnection {
-  const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
+  const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle, board);
 
   const withSelves = routeKeepOut(fromObject, toObject, start, end, obstacles ?? [], canvasStyle);
   // A row end (./row-endpoints.ts) sits on one side of its card by rule, and
   // two cards in a column often wire from the same side. The plain elbow for
   // that runs under the card, so a route with a row end keeps out of its
   // ends' own boxes from the first tier on.
-  const hasRowEnd = connection.from.rowId !== undefined || connection.to.rowId !== undefined;
+  const pinned = withSidePinRoom(rowPinned(connection), board, connection, fromObject, toObject, startAnchor, endAnchor);
+  const hasRowEnd = pinned.start?.row === true || pinned.end?.row === true;
   const keepOut = hasRowEnd ? withSelves : { ...withSelves, selves: [] };
   const boxesOnly = withoutSections(keepOut);
   const detourKeepOut = withoutSections(withSelves);
@@ -471,15 +518,19 @@ function routeConnectionPolyline(
   // Stored bends are drawn only while they stay clear of boxes and the ends'
   // own captions: a move that puts one under them hands the edge back to the
   // router. Crossing an unrelated section's frame is allowed, as on stage.
-  const explicitWaypoints = validWaypoints(connection.waypoints);
-  if (explicitWaypoints) {
-    const waypointRoute = routeWaypoints(start, end, explicitWaypoints, startAnchor, endAnchor, {
+  const storedWaypoints = validWaypoints(connection.waypoints);
+  if (storedWaypoints) {
+    // A box end that shares its side keeps its own side pin: its stored
+    // bends' run next to it moves onto the pin, and the end does not slide
+    // to meet them, which could land it on another wire's pin.
+    const { waypoints, startShared, endShared } = bendsOntoSidePins(storedWaypoints, fromObject, toObject, connection, startAnchor, endAnchor, board);
+    const waypointRoute = routeWaypoints(start, end, waypoints, startAnchor, endAnchor, {
       fromObject,
       toObject,
-      canSlideStart: !connection.from.position,
-      canSlideEnd: !connection.to.position,
+      canSlideStart: !connection.from.position && !startShared,
+      canSlideEnd: !connection.to.position && !endShared,
       canvasStyle,
-    }, (route) => isClear(route, boxesOnly));
+    }, (route) => clearOfAll(route, boxesOnly, pinned));
     if (waypointRoute) return waypointRoute;
   }
 
@@ -491,42 +542,48 @@ function routeConnectionPolyline(
     startAnchor,
     endAnchor,
     canvasStyle,
+    pinned,
   );
-  const elbow = routeElbow(start, end, startAnchor, endAnchor, canvasStyle.connectorCornerRadiusPx);
+  // A row end's elbow turns on a grid lane, so the lane after its row stub is on the grid.
+  const elbow = routeElbow(start, end, startAnchor, endAnchor, canvasStyle.connectorCornerRadiusPx, hasRowEnd);
+  // A row end's elbow whose nearest grid lane is blocked tries the next one.
+  const nextElbow = hasRowEnd ? routeElbow(start, end, startAnchor, endAnchor, canvasStyle.connectorCornerRadiusPx, true, 1) : null;
   const tried: Array<RoutedConnection | null> = [straight, elbow];
 
   // Unrelated sections are kept out first, so a wire goes around a group it
   // does not belong to.
-  if (straight && isClear(straight, keepOut)) return straight;
-  if (isClear(elbow, keepOut)) return elbow;
+  if (straight && clearOfAll(straight, keepOut, pinned)) return straight;
+  if (clearOfAll(elbow, keepOut, pinned)) return elbow;
+  if (nextElbow && clearOfAll(nextElbow, keepOut, pinned)) return nextElbow;
   const aStar = (level: KeepOut) =>
     exitsClear(start, startAnchor, end, endAnchor, level)
-      ? routeOrthogonalAStar(fromObject, toObject, start, end, startAnchor, endAnchor, aStarObstacles(level), canvasStyle)
+      ? routeOrthogonalAStar(fromObject, toObject, start, end, startAnchor, endAnchor, aStarObstacles(level), canvasStyle, pinned)
       : null;
   const strict = aStar(keepOut);
-  if (strict && isClear(strict, keepOut)) return strict;
+  if (strict && clearOfAll(strict, keepOut, pinned)) return strict;
   tried.push(strict);
   // When sections wall the route in, only boxes count.
-  if (straight && isClear(straight, detourKeepOut)) return straight;
-  if (isClear(elbow, detourKeepOut)) return elbow;
+  if (straight && clearOfAll(straight, detourKeepOut, pinned)) return straight;
+  if (clearOfAll(elbow, detourKeepOut, pinned)) return elbow;
+  if (nextElbow && clearOfAll(nextElbow, detourKeepOut, pinned)) return nextElbow;
 
   // The facing sides are walled in. Cheapest first: an elbow from the other
   // sides an unpinned end may leave from; then A* with only boxes (a failed
   // A* search is the costly step); then A* from those other sides; then the
   // same from any side, explicit anchors and pins included; and only then the
   // least-bad route.
-  const otherSides = detourPairs(fromObject, toObject, connection, startAnchor, endAnchor, false, canvasStyle);
-  const otherElbow = clearElbow(otherSides, detourKeepOut);
+  const otherSides = detourPairs(fromObject, toObject, connection, startAnchor, endAnchor, false, canvasStyle, board);
+  const otherElbow = clearElbow(otherSides, detourKeepOut, pinned);
   if (otherElbow) return otherElbow;
   if (boxesOnly.boxes.length < keepOut.boxes.length) {
     const relaxed = aStar(boxesOnly);
-    if (relaxed && isClear(relaxed, boxesOnly)) return relaxed;
+    if (relaxed && clearOfAll(relaxed, boxesOnly, pinned)) return relaxed;
     tried.push(relaxed);
   }
   const detour =
-    searchDetour(fromObject, toObject, otherSides, detourKeepOut, canvasStyle) ??
+    searchDetour(fromObject, toObject, otherSides, detourKeepOut, canvasStyle, pinned) ??
     (hasSteeredEnd(connection)
-      ? clearDetour(fromObject, toObject, detourPairs(fromObject, toObject, connection, startAnchor, endAnchor, true, canvasStyle), detourKeepOut, canvasStyle)
+      ? clearDetour(fromObject, toObject, detourPairs(fromObject, toObject, connection, startAnchor, endAnchor, true, canvasStyle, board), detourKeepOut, canvasStyle, pinned)
       : null);
   return detour ?? leastBlocked(tried, boxesOnly);
 }
@@ -600,6 +657,29 @@ function withoutSections(keepOut: KeepOut): KeepOut {
 }
 
 /** Whether `route` is orthogonal and runs through nothing in `keepOut`. */
+/**
+ * Whether `route` is clear of `keepOut` and keeps each row end's stub: a
+ * route leaves and meets a row end level, out from the card, and its next
+ * run turns off that line rather than doubling back along it, so the wire
+ * keeps its row's y up to its first bend (./row-endpoints.ts).
+ */
+function clearOfAll(route: RoutedConnection, keepOut: KeepOut, pinned: RowPinned): boolean {
+  return isClear(route, keepOut) && keepsRowStubs(route, pinned);
+}
+
+function keepsRowStubs(route: RoutedConnection, pinned: RowPinned): boolean {
+  const points = route.points ?? [];
+  if (points.length < 2) return !pinned.start?.row && !pinned.end?.row;
+  const holds = (end: CanvasPoint, next: CanvasPoint, after: CanvasPoint | undefined, side: Anchor) => {
+    const out = side === "left" ? -1 : side === "right" ? 1 : 0;
+    if (out === 0 || Math.abs(next.y - end.y) > ROUTE_EPSILON || (next.x - end.x) * out <= ROUTE_EPSILON) return false;
+    return !after || Math.abs(after.y - next.y) > ROUTE_EPSILON || (after.x - next.x) * out >= -ROUTE_EPSILON;
+  };
+  const last = points.length - 1;
+  return (!pinned.start?.row || holds(points[0]!, points[1]!, points[2], route.startAnchor))
+    && (!pinned.end?.row || holds(points[last]!, points[last - 1]!, points[last - 2], route.endAnchor));
+}
+
 function isClear(route: RoutedConnection, keepOut: KeepOut): boolean {
   const points = route.points ?? [];
   return isOrthogonalPolyline(points, WAYPOINT_ORTHOGONAL_EPSILON_PX) && routeBlockers(points, keepOut).length === 0;
@@ -675,6 +755,392 @@ type DetourPair = {
  * unpinned end may leave from (an explicit anchor keeps its side and a pin its
  * point), or with `anySide` every pair, anchors and pins included.
  */
+/**
+ * `waypoints` with the run next to one end that sits on one line along that
+ * end's side (the end's stub ran along it) moved onto the side pin `pin`,
+ * when the run's first bend lies within the side's usable span. `alongY`
+ * says the side runs along y (a left or right side).
+ */
+/**
+ * `waypoints` with the runs next to each box end that shares its side moved
+ * onto that end's side pin, and which ends share their side.
+ */
+function bendsOntoSidePins(
+  waypoints: CanvasPoint[],
+  fromObject: InteractiveCanvasObject,
+  toObject: InteractiveCanvasObject,
+  connection: InteractiveCanvasConnection,
+  startAnchor: Anchor,
+  endAnchor: Anchor,
+  board: SidePinBoard | undefined,
+): { waypoints: CanvasPoint[]; startShared: boolean; endShared: boolean } {
+  const startPin = connection.from.position ? null : board?.pin(fromObject, startAnchor, connection.id, "from") ?? null;
+  const endPin = connection.to.position ? null : board?.pin(toObject, endAnchor, connection.id, "to") ?? null;
+  const shared = (pin: SidePinAt | null): pin is SidePinAt => pin !== null && !(pin.low > 0 && pin.high > 0);
+  let moved = waypoints;
+  if (shared(startPin)) moved = waypointsOntoSidePin(moved, true, startPin, isHorizontalAnchor(startAnchor));
+  if (shared(endPin)) moved = waypointsOntoSidePin(moved, false, endPin, isHorizontalAnchor(endAnchor));
+  return { waypoints: moved, startShared: shared(startPin), endShared: shared(endPin) };
+}
+
+/**
+ * The stored bends of `connection` as the router draws them: a row end's
+ * runs on its row pin (./row-endpoints.ts) and a shared box side's runs on
+ * the end's side pin (./side-pins.ts). Empty when it stores none.
+ */
+export function drawnStoredBends(
+  fromObject: InteractiveCanvasObject,
+  toObject: InteractiveCanvasObject,
+  connection: InteractiveCanvasConnection,
+  obstacles: ReadonlyArray<InteractiveCanvasObject>,
+  canvasStyle: CanvasStyle,
+  connections: ReadonlyArray<InteractiveCanvasConnection>,
+): CanvasPoint[] {
+  const resolved = withResolvedRowEnds(connection, fromObject, toObject, canvasStyle, rowEndContext(obstacles, connections));
+  const stored = validWaypoints(resolved.waypoints);
+  if (!stored || fromObject.id === toObject.id) return [];
+  const board = sidePinBoardFor(obstacles, connections, canvasStyle);
+  const { startAnchor, endAnchor } = routeEnds(fromObject, toObject, resolved, canvasStyle, board);
+  return bendsOntoSidePins(stored, fromObject, toObject, resolved, startAnchor, endAnchor, board).waypoints;
+}
+
+function waypointsOntoSidePin(
+  waypoints: CanvasPoint[],
+  atStart: boolean,
+  pin: SidePinAt,
+  alongY: boolean,
+): CanvasPoint[] {
+  const along = (point: CanvasPoint) => (alongY ? point.y : point.x);
+  const first = waypoints[atStart ? 0 : waypoints.length - 1];
+  if (!first) return waypoints;
+  const line = along(first);
+  if (line < pin.span[0] - ROUTE_EPSILON || line > pin.span[1] + ROUTE_EPSILON) return waypoints;
+  const target = along(pin.point);
+  const moved = waypoints.map((point) => ({ ...point }));
+  for (let step = 0; step < moved.length; step += 1) {
+    const point = moved[atStart ? step : moved.length - 1 - step]!;
+    if (Math.abs(along(point) - line) > WAYPOINT_ORTHOGONAL_EPSILON_PX) break;
+    if (alongY) point.y = target;
+    else point.x = target;
+  }
+  return moved;
+}
+
+/**
+ * The row ends of a resolved connection (./row-endpoints.ts): null for an end
+ * on no row, else how far a straight wire may slide it off its pin and the
+ * spare spots a detour may move it to.
+ */
+interface RowPinned {
+  readonly start: EndRoom | null;
+  readonly end: EndRoom | null;
+}
+
+/**
+ * How an end may move off its pin: a row end's room (./row-endpoints.ts,
+ * `row` true), or a box end's side-pin slide (./side-pins.ts, no spare spots).
+ */
+type EndRoom = RowPinRoom & { readonly row: boolean; readonly lanes?: boolean };
+
+const NO_ROW_ENDS: RowPinned = { start: null, end: null };
+const NO_ROOM: RowPinRoom = { up: 0, down: 0, spare: [] };
+
+function rowPinned(connection: InteractiveCanvasConnection): RowPinned {
+  const room = (endpoint: InteractiveCanvasConnection["from"]): EndRoom | null =>
+    endpoint.rowId === undefined ? null : { ...(rowPinRoom(endpoint) ?? NO_ROOM), row: true };
+  return { start: room(connection.from), end: room(connection.to) };
+}
+
+/** `rows` with each plain end that has a side pin given that pin's slide, for a straight wire. */
+function withSidePinRoom(
+  rows: RowPinned,
+  board: SidePinBoard | undefined,
+  connection: InteractiveCanvasConnection,
+  fromObject: InteractiveCanvasObject,
+  toObject: InteractiveCanvasObject,
+  startAnchor: Anchor,
+  endAnchor: Anchor,
+): RowPinned {
+  const slide = (endpoint: InteractiveCanvasConnection["from"], object: InteractiveCanvasObject, side: Anchor, end: "from" | "to"): EndRoom | null => {
+    if (!board || endpoint.position) return null;
+    const pin = board.pin(object, side, connection.id, end);
+    // A lone end keeps its side's middle, whose lane A* already has. Only a
+    // pin that moved off the middle needs its own lane offered to A*.
+    return pin ? { up: pin.low, down: pin.high, spare: [], row: false, lanes: !(pin.low > 0 && pin.high > 0) } : null;
+  };
+  return {
+    start: rows.start ?? slide(connection.from, fromObject, startAnchor, "from"),
+    end: rows.end ?? slide(connection.to, toObject, endAnchor, "to"),
+  };
+}
+
+/**
+ * The side pins of one document (./side-pins.ts): where each wire end with
+ * no pin of its own sits on the side it leaves. `pin` answers for any side
+ * a route tries: the end's own pin on the side it was placed on, else a
+ * spare spot there clear of the pins placed on that side.
+ */
+interface SidePinBoard {
+  pin(object: InteractiveCanvasObject, side: Anchor, wireId: string, end: "from" | "to"): SidePinAt | null;
+}
+
+/** A side pin for one wire end: its point, how far a straight wire may slide it toward the side's low and high ends, and the side's usable span. */
+interface SidePinAt {
+  readonly point: CanvasPoint;
+  readonly low: number;
+  readonly high: number;
+  readonly span: readonly [number, number];
+}
+
+/**
+ * The side pins of the document whose objects and connections these are,
+ * built once per document and style: every routed wire of one render reads
+ * the same board. Undefined without the document's connections.
+ */
+function sidePinBoardFor(
+  objects: ReadonlyArray<InteractiveCanvasObject> | undefined,
+  connections: ReadonlyArray<InteractiveCanvasConnection> | undefined,
+  canvasStyle: CanvasStyle,
+): SidePinBoard | undefined {
+  if (!objects || !connections) return undefined;
+  let byObjects = sidePinBoards.get(connections);
+  if (!byObjects) sidePinBoards.set(connections, (byObjects = new WeakMap()));
+  let byStyle = byObjects.get(objects);
+  if (!byStyle) byObjects.set(objects, (byStyle = new Map()));
+  // Styles are often freshly normalized copies, so a style is keyed by value.
+  // Icon captions (whose glyph and caption set icon pins) change size when the
+  // measuring backend switches, so each switch builds the pins again.
+  const key = `${sidePinBackendRevision}|${sidePinStyleKey(canvasStyle)}`;
+  let board = byStyle.get(key);
+  if (!board) byStyle.set(key, (board = buildSidePinBoard(objects, connections, canvasStyle)));
+  return board;
+}
+
+const sidePinBoards = new WeakMap<
+  ReadonlyArray<InteractiveCanvasConnection>,
+  WeakMap<ReadonlyArray<InteractiveCanvasObject>, Map<string, SidePinBoard>>
+>();
+const sidePinStyleKeys = new WeakMap<CanvasStyle, string>();
+function sidePinStyleKey(style: CanvasStyle): string {
+  let key = sidePinStyleKeys.get(style);
+  if (key === undefined) sidePinStyleKeys.set(style, (key = JSON.stringify(style)));
+  return key;
+}
+let sidePinBackendRevision = 0;
+onBackendChange(() => {
+  sidePinBackendRevision += 1;
+});
+
+/**
+ * One side of a box as the side pins see it, or null when its ends keep the
+ * side's anchor: an entity card (its sides hold row pins), a shape with no
+ * flat edge on that side, or an anchor off the side's middle (an icon's
+ * glyph side).
+ */
+function sideLine(object: InteractiveCanvasObject, side: Anchor, canvasStyle: CanvasStyle): SideLine | null {
+  if (isEntity(object)) return null;
+  if (hasExternalBelowBand(object, canvasStyle)) return iconSideLine(object, side, canvasStyle);
+  const bounds = connectionBoundsForObject(object, canvasStyle);
+  const middle = pointForAnchor(bounds, side);
+  const anchor = pointForObjectAnchor(object, side, canvasStyle);
+  if (Math.abs(anchor.x - middle.x) > ROUTE_EPSILON || Math.abs(anchor.y - middle.y) > ROUTE_EPSILON) return null;
+  const span = edgeSlideSpan(object, side, canvasStyle);
+  if (!span) return null;
+  const alongY = isHorizontalAnchor(side);
+  return {
+    fixed: span.fixed,
+    min: span.min,
+    max: span.max,
+    middle: alongY ? middle.y : middle.x,
+    alongY,
+    outward: side === "right" || side === "bottom" ? 1 : -1,
+  };
+}
+
+/**
+ * Where the `end` of `connection` on `object` sits before side pins: a row
+ * end at its row's middle (./row-endpoints.ts), else its own pin, else its
+ * side's anchor. `other` is the object at the wire's other end.
+ */
+function farEndPoint(
+  connection: InteractiveCanvasConnection,
+  end: "from" | "to",
+  object: InteractiveCanvasObject,
+  other: InteractiveCanvasObject,
+  side: Anchor,
+  canvasStyle: CanvasStyle,
+): CanvasPoint | null {
+  const endpoint = connection[end];
+  const row = rowEndResolution(endpoint, object, other, canvasStyle);
+  if (row?.kind === "row") {
+    const bounds = connectionBoundsForObject(object, canvasStyle);
+    return { x: row.side === "left" ? bounds.x : bounds.x + bounds.width, y: row.y };
+  }
+  return pointForObjectPosition(object, endpoint.position, side, canvasStyle) ?? pointForObjectAnchor(object, side, canvasStyle);
+}
+
+/**
+ * One side of an icon with a caption band (objects/geometry.ts
+ * getConnectionAnchors): its left, right and top anchors sit on the glyph
+ * tile, so pins spread along the tile's edge. Its bottom anchor sits under
+ * the caption, so pins spread along the caption band's bottom.
+ */
+function iconSideLine(object: InteractiveCanvasObject, side: Anchor, canvasStyle: CanvasStyle): SideLine | null {
+  const local = iconGlyphBoxPx(object, canvasStyle);
+  const glyph = { x: object.geometry.x + local.x, y: object.geometry.y + local.y, width: local.width, height: local.height };
+  const bounds = connectionBoundsForObject(object, canvasStyle);
+  const anchor = pointForObjectAnchor(object, side, canvasStyle);
+  const alongY = isHorizontalAnchor(side);
+  const [low, high] = alongY
+    ? [glyph.y, glyph.y + glyph.height]
+    : side === "top" ? [glyph.x, glyph.x + glyph.width] : [bounds.x, bounds.x + bounds.width];
+  const margin = Math.min(STRAIGHT_EDGE_MARGIN_PX, (high - low) / 2);
+  if (high - low <= ROUTE_EPSILON) return null;
+  return {
+    fixed: alongY ? anchor.x : anchor.y,
+    min: low + margin,
+    max: high - margin,
+    middle: alongY ? anchor.y : anchor.x,
+    alongY,
+    outward: side === "right" || side === "bottom" ? 1 : -1,
+  };
+}
+
+function buildSidePinBoard(
+  objects: ReadonlyArray<InteractiveCanvasObject>,
+  connections: ReadonlyArray<InteractiveCanvasConnection>,
+  canvasStyle: CanvasStyle,
+): SidePinBoard {
+  const byId = new Map(objects.map((object) => [object.id, object]));
+  const lines = new Map<string, SideLine | null>();
+  const lineFor = (object: InteractiveCanvasObject, side: Anchor) => {
+    const key = `${object.id}|${side}`;
+    if (!lines.has(key)) lines.set(key, sideLine(object, side, canvasStyle));
+    return lines.get(key)!;
+  };
+  // Each box's bounds and anchors are read once for the whole board.
+  const boundsCache = new Map<string, CanvasBounds>();
+  const boundsOf = (object: InteractiveCanvasObject) => {
+    let bounds = boundsCache.get(object.id);
+    if (!bounds) boundsCache.set(object.id, (bounds = connectionBoundsForObject(object, canvasStyle)));
+    return bounds;
+  };
+  const anchorCache = new Map<string, CanvasPoint>();
+  const anchorOf = (object: InteractiveCanvasObject, side: Anchor) => {
+    const key = `${object.id}|${side}`;
+    let point = anchorCache.get(key);
+    if (!point) anchorCache.set(key, (point = pointForObjectAnchor(object, side, canvasStyle)));
+    return point;
+  };
+  const groups = new Map<string, SideEnd[]>();
+  for (const connection of connections) {
+    if (connection.from.objectId === connection.to.objectId) continue;
+    const fromObject = byId.get(connection.from.objectId);
+    const toObject = byId.get(connection.to.objectId);
+    if (!fromObject || !toObject) continue;
+    const picked = autoPickAnchors(boundsOf(fromObject), boundsOf(toObject));
+    for (const end of ["from", "to"] as const) {
+      const endpoint = connection[end];
+      if (endpoint.rowId !== undefined) continue;
+      const [object, other] = end === "from" ? [fromObject, toObject] : [toObject, fromObject];
+      const side = explicitAnchor(endpoint.anchor) ?? (end === "from" ? picked.startAnchor : picked.endAnchor);
+      const ownLine = lineFor(object, side);
+      if (!ownLine) continue;
+      if (endpoint.position) {
+        // A stored pin position holds its spot: the side's other ends keep clear of it.
+        const at = pointForObjectPosition(object, endpoint.position, side, canvasStyle);
+        if (at) {
+          const key = `${object.id}|${side}`;
+          const group = groups.get(key) ?? [];
+          group.push({ key: `${connection.id}:${end}`, heading: at, fixedAt: ownLine.alongY ? at.y : at.x, saved: true });
+          groups.set(key, group);
+        }
+        continue;
+      }
+      const waypoints = connection.waypoints ?? [];
+      const alongY = isHorizontalAnchor(side);
+      // The first stored bend off the stub's line: where the wire turns away.
+      const fromEnd = end === "from" ? waypoints : [...waypoints].reverse();
+      const stubLine = fromEnd[0] ? (alongY ? fromEnd[0][1] : fromEnd[0][0]) : 0;
+      const bend = fromEnd.find(([x, y]) => Math.abs((alongY ? y : x) - stubLine) > WAYPOINT_ORTHOGONAL_EPSILON_PX) ?? fromEnd[0];
+      // Where the far end sits before side pins.
+      const farSide = explicitAnchor(connection[end === "from" ? "to" : "from"].anchor) ?? (end === "from" ? picked.endAnchor : picked.startAnchor);
+      const farEnd = connection[end === "from" ? "to" : "from"];
+      const farPoint = farEnd.rowId === undefined && !farEnd.position
+        ? anchorOf(other, farSide)
+        : farEndPoint(connection, end === "from" ? "to" : "from", other, object, farSide, canvasStyle) ?? centerOf(boundsOf(other));
+      const far = waypoints.length > 0 ? null : farPoint;
+      // Where the wire turns off this side's line: its nearest stored bend;
+      // else, toward a far side that faces this one, about halfway (the
+      // elbow's middle run); else at the far end, where it turns onto the far side.
+      const facing = isHorizontalAnchor(farSide) === alongY && farSide !== side;
+      const ownFixed = lineFor(object, side)!.fixed;
+      const heading = bend
+        ? { x: bend[0], y: bend[1] }
+        : facing
+          ? (alongY ? { x: (ownFixed + farPoint.x) / 2, y: farPoint.y } : { x: farPoint.x, y: (ownFixed + farPoint.y) / 2 })
+          : farPoint;
+      const key = `${object.id}|${side}`;
+      const group = groups.get(key) ?? [];
+      group.push({
+        key: `${connection.id}:${end}`,
+        heading,
+        ...(far ? { straightTo: alongY ? far.y : far.x } : {}),
+        ...(fromEnd[0] ? { fixedAt: stubLine, trunk: storedTrunk(waypoints, end), far: other.id } : {}),
+      });
+      groups.set(key, group);
+    }
+  }
+  // Each object's wire ends in a fixed order, so wires that detour onto one
+  // side are dealt different spare spots.
+  const endsOf = new Map<string, string[]>();
+  for (const connection of connections) {
+    for (const end of ["from", "to"] as const) {
+      const list = endsOf.get(connection[end].objectId) ?? [];
+      list.push(`${connection.id}:${end}`);
+      endsOf.set(connection[end].objectId, list);
+    }
+  }
+  const placed = new Map<string, Map<string, SidePin>>();
+  const pinsOn = (key: string, line: SideLine) => {
+    if (!placed.has(key)) placed.set(key, placeSidePins(line, groups.get(key) ?? []));
+    return placed.get(key)!;
+  };
+  const pointOn = (line: SideLine, at: number): CanvasPoint => (line.alongY ? { x: line.fixed, y: at } : { x: at, y: line.fixed });
+  return {
+    pin(object, side, wireId, end) {
+      const line = lineFor(object, side);
+      if (!line) return null;
+      const span = [line.min, line.max] as const;
+      const pins = pinsOn(`${object.id}|${side}`, line);
+      const own = pins.get(`${wireId}:${end}`);
+      if (own) return { point: pointOn(line, own.at), low: own.low, high: own.high, span };
+      // The ends that could detour here: the object's ends not pinned on this
+      // side, those on the two sides next to it first (a detour turns a
+      // corner, it seldom goes round to the far side).
+      const opposite: Record<Anchor, Anchor> = { top: "bottom", bottom: "top", left: "right", right: "left" };
+      const sideOf = (key: string) => (["top", "right", "bottom", "left"] as const)
+        .find((other) => groups.get(`${object.id}|${other}`)?.some((entry) => entry.key === key));
+      const unpinned = (endsOf.get(object.id) ?? []).filter((key) => !pins.has(key));
+      const others = [
+        ...unpinned.filter((key) => sideOf(key) !== opposite[side]),
+        ...unpinned.filter((key) => sideOf(key) === opposite[side]),
+      ];
+      const rank = others.indexOf(`${wireId}:${end}`);
+      if (pins.size === 0 && rank < 0) {
+        // A wire the document does not hold yet (a drag preview): a lone end.
+        const lone = placeSidePins(line, [{ key: "lone", heading: pointOn(line, line.middle) }]).get("lone")!;
+        return { point: pointOn(line, lone.at), low: lone.low, high: lone.high, span };
+      }
+      // A wire that detours onto this side: a spare spot, dealt by its place among the object's ends.
+      const spares = spareSideSpots(line, [...pins.values()].map((pin) => pin.at), others.length);
+      if (spares.length === 0) return null;
+      return { point: pointOn(line, spares[Math.max(0, rank) % spares.length]!), low: 0, high: 0, span };
+    },
+  };
+}
+
+
 function detourPairs(
   fromObject: InteractiveCanvasObject,
   toObject: InteractiveCanvasObject,
@@ -683,27 +1149,56 @@ function detourPairs(
   endAnchor: Anchor,
   anySide: boolean,
   canvasStyle: CanvasStyle,
+  board?: SidePinBoard,
 ): DetourPair[] {
-  const sides: Anchor[] = ["top", "right", "bottom", "left"];
-  const startSides = !anySide && explicitAnchor(connection.from.anchor) ? [startAnchor] : sides;
-  const endSides = !anySide && explicitAnchor(connection.to.anchor) ? [endAnchor] : sides;
-  const fromPin = anySide ? undefined : connection.from.position;
-  const toPin = anySide ? undefined : connection.to.position;
+  const pinned = rowPinned(connection);
+  const sidePin = (object: InteractiveCanvasObject, end: "from" | "to") => (side: Anchor) =>
+    board?.pin(object, side, connection.id, end)?.point ?? null;
+  const starts = detourEnds(fromObject, connection.from, startAnchor, pinned.start, anySide, canvasStyle, sidePin(fromObject, "from"));
+  const ends = detourEnds(toObject, connection.to, endAnchor, pinned.end, anySide, canvasStyle, sidePin(toObject, "to"));
   const pairs: DetourPair[] = [];
-  for (const fromSide of startSides) {
-    for (const toSide of endSides) {
-      if (!anySide && fromSide === startAnchor && toSide === endAnchor) continue;
-      const start =
-        pointForObjectPosition(fromObject, fromPin, fromSide, canvasStyle) ??
-        pointForObjectAnchor(fromObject, fromSide, canvasStyle);
-      const end =
-        pointForObjectPosition(toObject, toPin, toSide, canvasStyle) ??
-        pointForObjectAnchor(toObject, toSide, canvasStyle);
-      const elbow = routeElbow(start, end, fromSide, toSide, canvasStyle.connectorCornerRadiusPx);
-      pairs.push({ fromSide, toSide, start, end, elbow, length: polylineLength(elbow.points ?? []) });
+  for (const from of starts) {
+    for (const to of ends) {
+      if (!anySide && from.side === startAnchor && to.side === endAnchor) continue;
+      const elbow = routeElbow(from.point, to.point, from.side, to.side, canvasStyle.connectorCornerRadiusPx);
+      pairs.push({ fromSide: from.side, toSide: to.side, start: from.point, end: to.point, elbow, length: polylineLength(elbow.points ?? []) });
     }
   }
   return pairs.sort((a, b) => a.length - b.length);
+}
+
+/**
+ * Where one end of a detour may attach. A plain end: its own side when it
+ * is steered and the search is not any-side, else every side, at its pin
+ * or the side's middle (an any-side search drops the pin). A row end keeps
+ * its pin on its side; an any-side search adds only the spare spots the
+ * row's pins leave free (./row-endpoints.ts), so a detour never takes
+ * another wire's pin or leaves the row.
+ */
+function detourEnds(
+  object: InteractiveCanvasObject,
+  endpoint: InteractiveCanvasConnection["from"],
+  anchor: Anchor,
+  room: EndRoom | null,
+  anySide: boolean,
+  canvasStyle: CanvasStyle,
+  sidePin: (side: Anchor) => CanvasPoint | null = () => null,
+): Array<{ readonly side: Anchor; readonly point: CanvasPoint }> {
+  if (room?.row) {
+    const bounds = connectionBoundsForObject(object, canvasStyle);
+    const sideX = (side: Anchor) => (side === "left" ? bounds.x : bounds.x + bounds.width);
+    const pin = pointForObjectPosition(object, endpoint.position, anchor, canvasStyle) ?? pointForObjectAnchor(object, anchor, canvasStyle);
+    return [
+      { side: anchor, point: pin },
+      ...(anySide ? room.spare.map((spot) => ({ side: spot.side as Anchor, point: { x: sideX(spot.side), y: spot.y } })) : []),
+    ];
+  }
+  const sides: Anchor[] = !anySide && explicitAnchor(endpoint.anchor) ? [anchor] : ["top", "right", "bottom", "left"];
+  const position = anySide ? undefined : endpoint.position;
+  return sides.map((side) => ({
+    side,
+    point: pointForObjectPosition(object, position, side, canvasStyle) ?? sidePin(side) ?? pointForObjectAnchor(object, side, canvasStyle),
+  }));
 }
 
 /**
@@ -717,13 +1212,14 @@ function searchDetour(
   pairs: ReadonlyArray<DetourPair>,
   keepOut: KeepOut,
   canvasStyle: CanvasStyle,
+  pinned: RowPinned,
 ): RoutedConnection | null {
   for (const pair of pairs) {
     if (!exitsClear(pair.start, pair.fromSide, pair.end, pair.toSide, keepOut)) continue;
     const route = routeOrthogonalAStar(
-      fromObject, toObject, pair.start, pair.end, pair.fromSide, pair.toSide, aStarObstacles(keepOut), canvasStyle,
+      fromObject, toObject, pair.start, pair.end, pair.fromSide, pair.toSide, aStarObstacles(keepOut), canvasStyle, pinned,
     );
-    if (route && isClear(route, keepOut)) return route;
+    if (route && clearOfAll(route, keepOut, pinned)) return route;
   }
   return null;
 }
@@ -733,9 +1229,9 @@ function searchDetour(
  * sides: two stubs that meet head on collapse into one run along the boxes'
  * edges, which leaves a side sideways.
  */
-function clearElbow(pairs: ReadonlyArray<DetourPair>, keepOut: KeepOut): RoutedConnection | null {
+function clearElbow(pairs: ReadonlyArray<DetourPair>, keepOut: KeepOut, pinned: RowPinned = NO_ROW_ENDS): RoutedConnection | null {
   const pair = pairs.find(
-    (candidate) => leavesAlongSides(candidate.elbow, candidate.fromSide, candidate.toSide) && isClear(candidate.elbow, keepOut),
+    (candidate) => leavesAlongSides(candidate.elbow, candidate.fromSide, candidate.toSide) && clearOfAll(candidate.elbow, keepOut, pinned),
   );
   return pair ? pair.elbow : null;
 }
@@ -757,8 +1253,9 @@ function clearDetour(
   pairs: ReadonlyArray<DetourPair>,
   keepOut: KeepOut,
   canvasStyle: CanvasStyle,
+  pinned: RowPinned,
 ): RoutedConnection | null {
-  return clearElbow(pairs, keepOut) ?? searchDetour(fromObject, toObject, pairs, keepOut, canvasStyle);
+  return clearElbow(pairs, keepOut, pinned) ?? searchDetour(fromObject, toObject, pairs, keepOut, canvasStyle, pinned);
 }
 
 /** The last resort: the route through the fewest boxes, then the fewest own captions. */
@@ -799,10 +1296,11 @@ export function routeThroughBoxIds(
     const others = { ...withoutSections(routeKeepOut(fromObject, toObject, loop.start, loop.end, obstacles, canvasStyle)), selves: [] };
     return routeBlockers(loop.points ?? [], others).filter((blocker) => blocker.kind === "box").map((blocker) => blocker.objectId);
   }
-  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle);
-  const { start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
+  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle, rowEndContext(obstacles, connections));
+  const board = sidePinBoardFor(obstacles, connections, canvasStyle);
+  const { start, end } = routeEnds(fromObject, toObject, connection, canvasStyle, board);
   const keepOut = { ...withoutSections(routeKeepOut(fromObject, toObject, start, end, obstacles, canvasStyle)), selves: [] };
-  const route = routeConnectionPolyline(fromObject, toObject, connection, obstacles, canvasStyle);
+  const route = routeConnectionPolyline(fromObject, toObject, connection, obstacles, canvasStyle, board);
   return routeBlockers(route.points ?? [], keepOut).filter((blocker) => blocker.kind === "box").map((blocker) => blocker.objectId);
 }
 
@@ -819,12 +1317,16 @@ export function waypointRouteBlockers(
   waypoints: ReadonlyArray<[number, number]>,
   obstacles: ReadonlyArray<InteractiveCanvasObject>,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
+  connections?: ReadonlyArray<InteractiveCanvasConnection>,
 ): RouteBlocker[] | null {
-  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle);
-  const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
+  // The proposed corners resolve as the drawn wire would: row pins for the
+  // wire with these corners, and its stored bends moved to them.
+  const proposed = { ...storedConnection, waypoints: waypoints.map(([x, y]) => [x, y] as [number, number]) };
+  const connection = withResolvedRowEnds(proposed, fromObject, toObject, canvasStyle, rowEndContext(obstacles, connections));
+  const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle, sidePinBoardFor(obstacles, connections, canvasStyle));
   const keepOut = { ...withoutSections(routeKeepOut(fromObject, toObject, start, end, obstacles, canvasStyle)), selves: [] };
   let fewest: RouteBlocker[] | null = null;
-  routeWaypoints(start, end, waypoints.map(([x, y]) => ({ x, y })), startAnchor, endAnchor, {
+  routeWaypoints(start, end, (connection.waypoints ?? []).map(([x, y]) => ({ x, y })), startAnchor, endAnchor, {
     fromObject,
     toObject,
     canSlideStart: !connection.from.position,
@@ -1054,6 +1556,7 @@ function routeOrthogonalAStar(
   endAnchor: Anchor,
   extraObstacleBounds: ReadonlyArray<CanvasBounds>,
   canvasStyle: CanvasStyle,
+  pinned: RowPinned = NO_ROW_ENDS,
 ): RoutedConnection | null {
   const extraObstacles = extraObstacleBounds.map(toObstacle);
 
@@ -1067,6 +1570,7 @@ function routeOrthogonalAStar(
         startPoint: [start.x, start.y],
         endPoint: [end.x, end.y],
         obstacles: extraObstacles,
+        endLanes: pinned.start?.row === true || pinned.end?.row === true || pinned.start?.lanes === true || pinned.end?.lanes === true,
       },
       normalForVec(startAnchor),
       normalForVec(endAnchor),
@@ -1091,6 +1595,7 @@ function routeOrthogonalAStar(
         endAnchor,
         AUTO_ROUTE_ALIGNMENT_TOLERANCE_PX,
         canvasStyle,
+        pinned,
       )
     : null;
   const routedPoints = straightPoints ?? points;
@@ -1138,6 +1643,7 @@ function routeStraightIfAligned(
   startAnchor: Anchor,
   endAnchor: Anchor,
   canvasStyle: CanvasStyle,
+  pinned: RowPinned,
 ): RoutedConnection | null {
   const points = exactStraightAnchoredPoints(
     fromObject,
@@ -1148,6 +1654,7 @@ function routeStraightIfAligned(
     endAnchor,
     AUTO_ROUTE_ALIGNMENT_TOLERANCE_PX,
     canvasStyle,
+    pinned,
   );
   if (!points) return null;
   return routedConnectionFromPoints(points, points[0], points[1], startAnchor, endAnchor);
@@ -1162,12 +1669,15 @@ function exactStraightAnchoredPoints(
   endAnchor: Anchor,
   tolerance: number,
   canvasStyle: CanvasStyle,
+  pinned: RowPinned = NO_ROW_ENDS,
 ): [CanvasPoint, CanvasPoint] | null {
   const axis = straightRouteAxis(start, end, tolerance);
   if (!axis || !anchorsFaceAlongAxis(start, end, startAnchor, endAnchor, axis)) return null;
 
-  const startSpan = edgeSlideSpan(fromObject, startAnchor, canvasStyle);
-  const endSpan = edgeSlideSpan(toObject, endAnchor, canvasStyle);
+  // A row end keeps near its pin: it slides only as far as its row lets it
+  // (./row-endpoints.ts), never onto another wire's pin.
+  const startSpan = pinnedSpan(edgeSlideSpan(fromObject, startAnchor, canvasStyle), pinned.start, start, startAnchor);
+  const endSpan = pinnedSpan(edgeSlideSpan(toObject, endAnchor, canvasStyle), pinned.end, end, endAnchor);
   if (!startSpan || !endSpan) return null;
 
   const overlapMin = Math.max(startSpan.min, endSpan.min);
@@ -1189,6 +1699,20 @@ function exactStraightAnchoredPoints(
     { x, y: startSpan.fixed },
     { x, y: endSpan.fixed },
   ];
+}
+
+/** `span` narrowed to how far a row end may slide off its pin `point`; as it is for an end on no row. */
+function pinnedSpan(
+  span: EdgeSlideSpan | null,
+  slide: { readonly up: number; readonly down: number } | null,
+  point: CanvasPoint,
+  anchor: Anchor,
+): EdgeSlideSpan | null {
+  if (!span || !slide) return span;
+  const at = isHorizontalAnchor(anchor) ? point.y : point.x;
+  const min = Math.max(span.min, at - slide.up);
+  const max = Math.min(span.max, at + slide.down);
+  return min > max ? { ...span, min: at, max: at } : { ...span, min, max };
 }
 
 type EdgeSlideSpan = {
@@ -1528,14 +2052,23 @@ function routeElbow(
   startAnchor: Anchor,
   endAnchor: Anchor,
   cornerRadiusPx: number,
+  gridMiddle = false,
+  laneRank = 0,
 ): RoutedConnection {
   const stubStart = addScaled(start, normalFor(startAnchor), MIN_STUB);
   const stubEnd = addScaled(end, normalFor(endAnchor), MIN_STUB);
-  const corners = elbowCorners(stubStart, stubEnd, startAnchor, endAnchor);
+  const corners = elbowCorners(stubStart, stubEnd, startAnchor, endAnchor, gridMiddle, [start, end], laneRank);
+  // A grid lane inside a stub (close boxes) shortens that stub to the lane.
+  const along = (anchor: Anchor, point: CanvasPoint) => (isHorizontalAnchor(anchor) ? point.x : point.y);
+  const inside = (anchor: Anchor, from: CanvasPoint, stub: CanvasPoint, corner: CanvasPoint | undefined) =>
+    corner !== undefined && gridMiddle
+      && (along(anchor, corner) - along(anchor, from)) * (along(anchor, stub) - along(anchor, corner)) > 0;
+  const startStub = inside(startAnchor, start, stubStart, corners[0]) ? [] : [stubStart];
+  const endStub = inside(endAnchor, end, stubEnd, corners[corners.length - 1]) ? [] : [stubEnd];
   // Close objects (and the quick-connect ghost under a create drag) put the
   // two 24px stubs past each other, so the elbow doubles back a few px.
   const points = collapseShortReversingRuns(
-    dedupeConsecutivePoints([start, stubStart, ...corners, stubEnd, end]),
+    dedupeConsecutivePoints([start, ...startStub, ...corners, ...endStub, end]),
     cornerRadiusPx,
     true,
   );
@@ -1638,18 +2171,50 @@ function isStraightFromAnchorToPoint(
   return end.y >= start.y ? startAnchor === "bottom" : startAnchor === "top";
 }
 
+/** The shortest stub (px) a grid-lane elbow leaves at a close box's side. */
+const SHORT_STUB_PX = 8;
+
 function elbowCorners(
   stubStart: CanvasPoint,
   stubEnd: CanvasPoint,
   startAnchor: Anchor,
   endAnchor: Anchor,
+  gridMiddle = false,
+  ends?: readonly [CanvasPoint, CanvasPoint],
+  laneRank = 0,
 ): CanvasPoint[] {
   const startHorizontal = isHorizontalAnchor(startAnchor);
   const endHorizontal = isHorizontalAnchor(endAnchor);
+  // The middle lane between two stubs: halfway, or with `gridMiddle` the grid
+  // lane nearest halfway that lies between them, when one does. Else, for
+  // close boxes, the grid lane nearest halfway that keeps a short stub
+  // (PIN_GAP_PX) at both ends; the caller shortens the stubs to it.
+  // `laneRank` 1 takes the next grid lane, for when the nearest is blocked.
+  const middle = (a: number, b: number, a0?: number, b0?: number) => {
+    const half = (a + b) / 2;
+    if (!gridMiddle) return half;
+    const [low, high] = a0 === undefined || b0 === undefined
+      ? [Math.min(a, b), Math.max(a, b)]
+      : [Math.min(a0, b0) + SHORT_STUB_PX, Math.max(a0, b0) - SHORT_STUB_PX];
+    const between = (lane: number) => lane >= Math.min(a, b) && lane <= Math.max(a, b);
+    const lanes: number[] = [];
+    for (let lane = Math.ceil(low / AGENT_GRID) * AGENT_GRID; lane <= high; lane += AGENT_GRID) lanes.push(lane);
+    // Lanes between the stubs first, then those that shorten a stub; nearest halfway first.
+    lanes.sort((p, q) => Number(between(q)) - Number(between(p)) || Math.abs(p - half) - Math.abs(q - half) || q - p);
+    return lanes[laneRank] ?? lanes[0] ?? half;
+  };
 
   if (startHorizontal && endHorizontal) {
     if (stubStart.y === stubEnd.y) return [];
-    const midX = (stubStart.x + stubEnd.x) / 2;
+    // Both ends leave the same way (a C round both cards): with `gridMiddle`
+    // the outer run moves out to the next grid lane past both stubs.
+    if (gridMiddle && startAnchor === endAnchor) {
+      const lane = startAnchor === "left"
+        ? Math.floor(Math.min(stubStart.x, stubEnd.x) / AGENT_GRID) * AGENT_GRID
+        : Math.ceil(Math.max(stubStart.x, stubEnd.x) / AGENT_GRID) * AGENT_GRID;
+      return [{ x: lane, y: stubStart.y }, { x: lane, y: stubEnd.y }];
+    }
+    const midX = middle(stubStart.x, stubEnd.x, ends?.[0].x, ends?.[1].x);
     return [
       { x: midX, y: stubStart.y },
       { x: midX, y: stubEnd.y },
@@ -1658,7 +2223,7 @@ function elbowCorners(
 
   if (!startHorizontal && !endHorizontal) {
     if (stubStart.x === stubEnd.x) return [];
-    const midY = (stubStart.y + stubEnd.y) / 2;
+    const midY = middle(stubStart.y, stubEnd.y, ends?.[0].y, ends?.[1].y);
     return [
       { x: stubStart.x, y: midY },
       { x: stubEnd.x, y: midY },

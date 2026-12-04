@@ -79,6 +79,7 @@ import {
   dragOrthogonalSegment,
 } from "../../../connectors/bend-editing";
 import {
+  drawnStoredBends,
   pointForObjectAnchor,
   routeConnection,
   waypointRouteBlockers,
@@ -123,6 +124,11 @@ function connectionOf(
   id: string,
 ): InteractiveCanvasConnection | undefined {
   return ctx.draft.connections.find((connection) => connection.id === id);
+}
+
+/** `document` with `connection` in place of the stored wire of its id. */
+function withConnection(document: InteractiveCanvasDocument, connection: InteractiveCanvasConnection): InteractiveCanvasDocument {
+  return { ...document, connections: document.connections.map((other) => (other.id === connection.id ? connection : other)) };
 }
 
 function objectOf(
@@ -291,9 +297,19 @@ function routerAcceptsWaypoints(
     ...connection,
     waypoints: waypoints.map(([x, y]) => [x, y] as [number, number]),
   };
-  const points = routedPolyline(candidate, document, canvasStyle);
+  // Route the board as it stands after the edit: the wire's pins (row pins,
+  // connectors/row-endpoints.ts, and side pins, connectors/side-pins.ts) read
+  // its stored bends.
+  const edited = withConnection(document, candidate);
+  const points = routedPolyline(candidate, edited, canvasStyle);
   if (points.length === 0) return false;
-  const wanted = waypoints.map(([x, y]) => ({ x, y }));
+  // A row end or a shared box side draws its stored bends at its pin: look
+  // for the corners as the router draws them.
+  const from = objectOf(document, candidate.from.objectId);
+  const to = objectOf(document, candidate.to.objectId);
+  const wanted = from && to
+    ? drawnStoredBends(from, to, candidate, edited.objects, canvasStyle, edited.connections)
+    : (candidate.waypoints ?? []).map(([x, y]) => ({ x, y }));
   for (let start = 0; start + wanted.length <= points.length; start += 1) {
     if (wanted.every((point, offset) => pointsAlmostEqual(point, points[start + offset]!))) {
       return true;
@@ -316,7 +332,8 @@ function blockedRouteMessage(
   const from = objectOf(document, connection.from.objectId);
   const to = objectOf(document, connection.to.objectId);
   if (!from || !to) return null;
-  const blockers = waypointRouteBlockers(from, to, connection, waypoints, document.objects, canvasStyle);
+  const proposed = { ...connection, waypoints: waypoints.map(([x, y]) => [x, y] as [number, number]) };
+  const blockers = waypointRouteBlockers(from, to, connection, waypoints, document.objects, canvasStyle, withConnection(document, proposed).connections);
   if (!blockers || blockers.length === 0) return null;
   const boxes = blockers.filter((blocker) => blocker.kind === "box").map((blocker) => blocker.objectId);
   const captions = blockers.filter((blocker) => blocker.kind === "caption").map((blocker) => blocker.objectId);

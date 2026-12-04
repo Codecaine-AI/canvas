@@ -34,7 +34,12 @@
         "b-conn-chip-heading",
         "b-conn-chip-decision",
         "b-conn-chip-why",
-        "b-conn-chip-applies"
+        "b-conn-chip-applies",
+        "b-conn-pins-heading",
+        "b-conn-pins-lead",
+        "b-conn-pins-table",
+        "b-conn-pins-cache",
+        "b-conn-pins-shared"
       ]
     },
     "b-conn-role-1": {
@@ -626,6 +631,100 @@
         },
         {
           "insert": ", including every future chip consumer or chip token, which reads the metrics from this module."
+        }
+      ],
+      "children": []
+    },
+    "b-conn-pins-heading": {
+      "id": "b-conn-pins-heading",
+      "type": "heading",
+      "props": {
+        "level": 3
+      },
+      "text": [
+        {
+          "insert": "Wire Ends That Share a Side Get Their Own Pins"
+        }
+      ],
+      "children": []
+    },
+    "b-conn-pins-lead": {
+      "id": "b-conn-pins-lead",
+      "type": "paragraph",
+      "props": {},
+      "text": [
+        {
+          "insert": "The router builds the pins of a whole document once, so wires that leave one box side or one entity row start from different points. Both renderers call "
+        },
+        {
+          "insert": "routeConnection",
+          "attributes": {
+            "code": true
+          }
+        },
+        {
+          "insert": ", so the Effect UI view and the static SVG draw the same pins."
+        }
+      ],
+      "children": []
+    },
+    "b-conn-pins-table": {
+      "id": "b-conn-pins-table",
+      "type": "structured-table",
+      "props": {
+        "columns": [
+          "Case",
+          "Where the end sits",
+          "Module"
+        ],
+        "rows": [
+          [
+            "Ends on one flat box side",
+            "Grid points 20px apart, in the order each wire turns. A lone end keeps the side's middle, and a pin moves up to 10px onto its far end's line.",
+            "side-pins.ts"
+          ],
+          [
+            "A side too short for its ends",
+            "Spread 8px apart or more. With less room and no stored line, the ends keep one trunk at the middle.",
+            "side-pins.ts"
+          ],
+          [
+            "Stored bends on a shared side",
+            "The end keeps its stored line. Wires to different boxes that store one first corner keep one pin, a drop-and-bus trunk.",
+            "side-pins.ts, routing.ts"
+          ],
+          [
+            "Ends on one entity row and side",
+            "Separate pins inside the row band, ordered up, level, down. The lane after the row stub sits on a grid line when that line is clear of boxes.",
+            "row-endpoints.ts, routing.ts"
+          ],
+          [
+            "A wire that detours to another side",
+            "A spare spot on that side, dealt to the ends on the next sides first.",
+            "routing.ts"
+          ]
+        ]
+      },
+      "children": []
+    },
+    "b-conn-pins-cache": {
+      "id": "b-conn-pins-cache",
+      "type": "list-item",
+      "props": {},
+      "text": [
+        {
+          "insert": "The router caches the side pins and the row pins by the objects and connections arrays, the style's value, and the text-measure backend revision."
+        }
+      ],
+      "children": []
+    },
+    "b-conn-pins-shared": {
+      "id": "b-conn-pins-shared",
+      "type": "list-item",
+      "props": {},
+      "text": [
+        {
+          "insert": "A decision diamond's tip has no flat side, so two wires on one tip still share it."
         }
       ],
       "children": []
