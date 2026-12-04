@@ -14,7 +14,7 @@
 import { isSelfLoop } from "../../../connectors/self-loop";
 import { isEntity } from "../../../objects/entity/layout";
 import { kindOf, pageFrameOf } from "../../helpers";
-import { PAGE_FRAME_ID } from "../../page-frame";
+import { isPageSection, PAGE_FRAME_ID } from "../../page-frame";
 import { FAMILY_LIMITS, type FamilyLimits } from "../family-limits";
 import { rectOf } from "../geometry";
 
@@ -119,16 +119,9 @@ export function familyLimitFindings(document: InteractiveCanvasDocument): Findin
   const split = SPLIT[family];
   const findings: Finding[] = [];
   const boxes = document.objects.filter((object) => kindOf(object) === "node");
-  const page = pageFrameOf(document);
-  const isPageFrame = (section: InteractiveCanvasObject): boolean => {
-    if (section.id === PAGE_FRAME_ID) return true;
-    if (!page || section.id !== page.id) return false;
-    return document.objects.some(
-      (child) => kindOf(child) === "section" && child.parentId === section.id,
-    );
-  };
+  const page = pageFrameOf(document)?.id;
   const sections = document.objects.filter(
-    (object) => kindOf(object) === "section" && !isPageFrame(object),
+    (object) => kindOf(object) === "section" && object.id !== PAGE_FRAME_ID && object.id !== page,
   );
 
   if (limits.maxNodes !== undefined && boxes.length > limits.maxNodes) {
@@ -140,7 +133,10 @@ export function familyLimitFindings(document: InteractiveCanvasDocument): Findin
   }
   if (limits.maxNodesPerSection !== undefined) {
     const byId = new Map(document.objects.map((object) => [object.id, object]));
-    const domainSectionIds = new Set(sections.map((section) => section.id));
+    const domainSections = document.objects.filter(
+      (object) => kindOf(object) === "section" && !isPageSection(object),
+    );
+    const domainSectionIds = new Set(domainSections.map((section) => section.id));
     const countsBySection = new Map<string, InteractiveCanvasObject[]>();
     const ungrouped: InteractiveCanvasObject[] = [];
     for (const box of boxes) {
@@ -153,7 +149,7 @@ export function familyLimitFindings(document: InteractiveCanvasDocument): Findin
         else countsBySection.set(owner, [box]);
       }
     }
-    for (const section of sections) {
+    for (const section of domainSections) {
       const members = countsBySection.get(section.id) ?? [];
       if (members.length <= limits.maxNodesPerSection) continue;
       findings.push(warning(

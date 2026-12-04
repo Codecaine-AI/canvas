@@ -155,6 +155,29 @@ describe("family-limit", () => {
     const outerNodes = boxes(5).map((node, index) => ({ ...node, id: `on${index}`, parentId: "outer" }));
     const innerNodes = boxes(5).map((node, index) => ({ ...node, id: `in${index}`, parentId: "inner" }));
     expect(familyFindings(withFamily(makeDocument([page, outer, inner, ...outerNodes, ...innerNodes]), "data-model"))).toEqual([]);
+
+    // Frameless outer domain section (non-white, parentless) with a nested sub-domain and 4 loose entities:
+    // outer stays a domain section (6 entities), loose entities stay ungrouped (4 entities) -> 0 warnings.
+    const framelessOuter = { ...box("outer-domain", 40, 40, 1200, 1000, "section"), color: "blue" as const };
+    const nestedDomain = { ...box("nested-domain", 80, 80, 500, 500, "section"), parentId: "outer-domain" };
+    const outerSix = boxes(6).map((node, index) => ({ ...node, id: `fo${index}`, parentId: "outer-domain" }));
+    const looseFour = boxes(4).map((node, index) => ({ ...node, id: `fl${index}` }));
+    expect(familyFindings(withFamily(makeDocument([framelessOuter, nestedDomain, ...outerSix, ...looseFour]), "data-model"))).toEqual([]);
+
+    // Legacy white parentless page section (non-PAGE_FRAME_ID) with 6 direct entities + 4 loose entities -> 10 ungrouped warning.
+    const legacyPage = { ...box("board-bg", 0, 0, 4000, 4000, "section"), color: "white" as const };
+    const legacyChildren = boxes(6).map((node, index) => ({ ...node, id: `lc${index}`, parentId: "board-bg" }));
+    const legacyLoose = boxes(4).map((node, index) => ({ ...node, id: `ll${index}` }));
+    expect(familyFindings(withFamily(makeDocument([legacyPage, ...legacyChildren, ...legacyLoose]), "data-model")).map((finding) => finding.message)).toEqual([
+      "data-model board has 10 ungrouped entities, over its budget of 9 per section",
+    ]);
+
+    // System-map maxSections preserves pageFrameOf exclusion on legacy page + 3 orphan sections.
+    const orphanSections = ["a", "b", "c"].map((id, index) => ({
+      ...box(`s-${id}`, 40 + index * 500, 1000, 400, 300, "section"),
+      parentId: "missing-parent",
+    }));
+    expect(familyFindings(withFamily(makeDocument([legacyPage, ...orphanSections]), "system-map"))).toEqual([]);
   });
 
   test("boards at their budget get no family-limit warning", () => {

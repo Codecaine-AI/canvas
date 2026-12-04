@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CANVAS_COLORS, CANVAS_ICON_GLYPHS, type CanvasIconGlyph } from "../../state/schema";
+import { CANVAS_COLORS, CANVAS_DIAGRAM_FAMILIES, CANVAS_ICON_GLYPHS, type CanvasIconGlyph } from "../../state/schema";
 import { CANVAS_THEME_IDS } from "../../theme/canvas-style";
 import { getCanvasAuthoringGuidance } from "../../authoring";
-import { FAMILY_GUIDE_IDS, getCanvasFamilyGuides } from "../../authoring/family-guides";
+import { FAMILY_GUIDE_IDS, getCanvasFamilyGuides } from "@codecaine-ai/canvas/family-guides";
 import { FAMILY_LIMITS } from "../../board/lints/family-limits";
 import { NAME_MAX_CHARS, NAME_MAX_WORDS, NAME_TARGET_WORDS } from "../../board/text-rules";
 import { OBJECT_PREFERENCES } from "../../objects/registry";
@@ -131,7 +131,8 @@ describe("shared Canvas authoring guidance", () => {
 
   test("static family-guides subpath exports all 5 family guides matching authoring guidance", () => {
     const guides = getCanvasFamilyGuides();
-    expect(guides.map((guide) => guide.id)).toEqual([...FAMILY_GUIDE_IDS]);
+    expect(FAMILY_GUIDE_IDS).toEqual(CANVAS_DIAGRAM_FAMILIES);
+    expect(guides.map((guide) => guide.id)).toEqual([...CANVAS_DIAGRAM_FAMILIES]);
     for (const guide of guides) {
       expect(guide.text).toBe(topicText(guide.id));
     }

@@ -2,12 +2,13 @@
  * Light, bundle-safe exports for the 5 Canvas diagram family guides.
  *
  * Uses static JSON imports and depends only on `@codecaine-ai/prompt-kit`
- * (no `node:fs`, no `contact-sheet`, no `rasterize`), so single-file bundles
- * such as managed `docs-mcp` can import them cleanly.
+ * and `../state/schema/document` (no `node:fs`, no `contact-sheet`, no
+ * `rasterize`), so single-file bundles such as managed `docs-mcp` can import
+ * them cleanly.
  */
 import { renderXmlMarkdown, type PromptDocument } from "@codecaine-ai/prompt-kit";
 
-import type { CanvasDiagramFamily } from "../state/schema";
+import { CANVAS_DIAGRAM_FAMILIES, type CanvasDiagramFamily } from "../state/schema/document";
 
 import dataModelGuide from "./guides/data-model.prompt.json";
 import flowGuide from "./guides/flow.prompt.json";
@@ -15,24 +16,18 @@ import hierarchyGuide from "./guides/hierarchy.prompt.json";
 import stateMachineGuide from "./guides/state-machine.prompt.json";
 import systemMapGuide from "./guides/system-map.prompt.json";
 
-export const FAMILY_GUIDE_IDS = [
-  "system-map",
-  "flow",
-  "hierarchy",
-  "state-machine",
-  "data-model",
-] as const satisfies readonly CanvasDiagramFamily[];
+export const FAMILY_GUIDE_IDS: readonly CanvasDiagramFamily[] = CANVAS_DIAGRAM_FAMILIES;
 
-export type CanvasFamilyGuideId = (typeof FAMILY_GUIDE_IDS)[number];
+export type CanvasFamilyGuideId = CanvasDiagramFamily;
 
 export interface CanvasFamilyGuide {
-  readonly id: CanvasFamilyGuideId;
+  readonly id: CanvasDiagramFamily;
   readonly title: string;
   readonly text: string;
   readonly path: string;
 }
 
-const RAW_FAMILY_GUIDES: Readonly<Record<CanvasFamilyGuideId, PromptDocument>> = {
+const RAW_FAMILY_GUIDES: Readonly<Record<CanvasDiagramFamily, PromptDocument>> = {
   "system-map": systemMapGuide as unknown as PromptDocument,
   flow: flowGuide as unknown as PromptDocument,
   hierarchy: hierarchyGuide as unknown as PromptDocument,
@@ -40,7 +35,7 @@ const RAW_FAMILY_GUIDES: Readonly<Record<CanvasFamilyGuideId, PromptDocument>> =
   "data-model": dataModelGuide as unknown as PromptDocument,
 };
 
-export function getCanvasFamilyGuide(id: CanvasFamilyGuideId): CanvasFamilyGuide {
+export function getCanvasFamilyGuide(id: CanvasDiagramFamily): CanvasFamilyGuide {
   const doc = RAW_FAMILY_GUIDES[id];
   return {
     id,
