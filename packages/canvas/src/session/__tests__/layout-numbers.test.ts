@@ -136,8 +136,9 @@ const fixtures = {
       { id: "hq", from: { objectId: "hub", anchor: "bottom" }, to: { objectId: "q", anchor: "left" }, waypoints: [[80, 110]] },
     ],
   ),
-  // Both wires leave hub's right midpoint (160, 48), run level to x=280 and
-  // turn twice: 4 bends, and they share the 120px stub from x=160 to 280.
+  // Both wires leave hub's right midpoint (160, 48), run level (hp to x=280,
+  // hq to x=300: two routes, not one stored trunk) and turn twice: 4 bends,
+  // and they share the 120px stub from x=160 to 280.
   // Their hub ends crowd each other: each is pinned to the side's middle, so
   // side pins (connectors/side-pins.ts) leave them stacked. hub's lane y=48
   // is off the grid for both; p's lane y=440 is on it; q's lane y=-352 is off it.
@@ -145,7 +146,7 @@ const fixtures = {
     [box("hub", 0, 0), box("p", 400, 392), box("q", 400, -400)],
     [
       { id: "hp", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "p", anchor: "left" }, waypoints: [[280, 48], [280, 440]] },
-      { id: "hq", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "q", anchor: "left" }, waypoints: [[280, 48], [280, -352]] },
+      { id: "hq", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "q", anchor: "left" }, waypoints: [[300, 48], [300, -352]] },
     ],
   ),
   // ra and rb both leave row r2's right side, whose middle (160, 82) is off
@@ -412,6 +413,20 @@ describe("layout numbers", () => {
 
     expect(numbers.jogs).toBe(0);
     expect(numbers.reversals).toBe(2);
+  });
+
+  test("wires of one stored shared trunk neither crowd their pin nor count their shared run as overlap", () => {
+    const document = makeDocument(
+      [box("parent", 300, 100, 160, 80), box("left", 100, 400, 120, 60), box("right", 500, 400, 120, 60)],
+      [
+        { ...connect("to-left", "parent", "left"), from: { objectId: "parent", anchor: "bottom" }, to: { objectId: "left", anchor: "top" }, waypoints: [[380, 300], [160, 300]] },
+        { ...connect("to-right", "parent", "right"), from: { objectId: "parent", anchor: "bottom" }, to: { objectId: "right", anchor: "top" }, waypoints: [[380, 300], [560, 300]] },
+      ],
+    );
+    // Both wires leave one pin and share the drop to the bus.
+    expect(document.connections.map((edge) => routedPolyline(edge, document)[0])).toEqual([{ x: 380, y: 180 }, { x: 380, y: 180 }]);
+    const numbers = layoutNumbers(document);
+    expect([numbers.crowdedEnds, numbers.crowdedPins, numbers.collinearOverlap]).toEqual([0, 0, 0]);
   });
 
   test("crowded pins count each shared spot once, however many wire ends stack on it", () => {

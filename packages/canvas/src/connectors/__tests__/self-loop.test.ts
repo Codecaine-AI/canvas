@@ -344,6 +344,27 @@ describe("several self-loops on one object", () => {
     expect(overlapsOf([...routes.values()])).toEqual({ shared: 0, crossings: 0 });
   });
 
+  it("keeps a row loop's outer run off the grid lane when a box sits in the space it would grow into", () => {
+    // The card's right side is x=164: the loop's run sits 40px out at x=204; the grid lane x=220 is inside nearby.
+    const runs = card("runs", 4, 0);
+    const right = runs.geometry.x + runs.geometry.width;
+    const nearby: InteractiveCanvasObject = { id: "nearby", type: "rectangle", text: "", geometry: { x: right + 46, y: rowY(runs, "r1") - 20, width: 100, height: 80 } };
+    const routes = routesOf(board([runs, nearby], [
+      loop("row-loop", "runs", { from: { objectId: "runs", rowId: "r1", anchor: "right" }, to: { objectId: "runs", rowId: "r2", anchor: "right" } }),
+    ]));
+    const outer = routes.get("row-loop")!.points![1]!.x;
+    expect(outer).toBeLessThan(nearby.geometry.x);
+  });
+
+  it("puts each outer run of a row loop that wraps from the left side to the right on its own grid lane", () => {
+    const runs = card("runs", 4, 0);
+    const routes = routesOf(board([runs], [
+      loop("wrap", "runs", { from: { objectId: "runs", rowId: "r1", anchor: "left" }, to: { objectId: "runs", rowId: "r2", anchor: "right" } }),
+    ]));
+    const points = routes.get("wrap")!.points!;
+    expect([points[1]!.x % 20, points[4]!.x % 20].map(Math.abs)).toEqual([0, 0]);
+  });
+
   it("nests two row loops that name one side, the shorter row span inside, each outer run on a grid lane, with no shared run and no crossing", () => {
     const runs = card("runs", 200, 200);
     const right = runs.geometry.x + runs.geometry.width;

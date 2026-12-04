@@ -82,6 +82,8 @@ export interface SelfLoopFace {
    * straddle one of them finds the face busy.
    */
   readonly wireEnds: readonly number[];
+  /** The other boxes near the object: a row loop moves out to a grid lane only through clear space. */
+  readonly boxes?: readonly CanvasBounds[];
 }
 
 /** Where one loop sits. */
@@ -139,6 +141,7 @@ function placementOn(
   request: SelfLoopRequest,
   bounds: CanvasBounds,
   lane: Lane,
+  boxes?: readonly CanvasBounds[],
 ): { placement: SelfLoopPlacement; extent: number; crowded: boolean; span: readonly [number, number] } {
   const horizontal = isHorizontalFace(face);
   const chip = request.chip;
@@ -149,12 +152,18 @@ function placementOn(
   let depth = Math.max(SELF_LOOP.depthPx, lane.extent + clearance + across);
   if (request.rows) {
     // A row loop's outer run sits on a grid lane: its depth grows to the next
-    // grid line out from the card's side.
+    // grid line out from the card's side, when no box sits in the space it
+    // grows into.
     const edge = face === "right" ? bounds.x + bounds.width : bounds.x;
     const lanePosition = face === "right"
       ? Math.ceil((edge + depth) / AGENT_GRID) * AGENT_GRID
       : Math.floor((edge - depth) / AGENT_GRID) * AGENT_GRID;
-    depth = Math.abs(lanePosition - edge);
+    const low = Math.min(request.rows.fromY, request.rows.toY) - SELF_LOOP.laneGapPx;
+    const high = Math.max(request.rows.fromY, request.rows.toY) + SELF_LOOP.laneGapPx;
+    const [near, far] = face === "right" ? [edge + depth, lanePosition + SELF_LOOP.laneGapPx] : [lanePosition - SELF_LOOP.laneGapPx, edge - depth];
+    const grows = (box: CanvasBounds) =>
+      Math.min(far, box.x + box.width) > Math.max(near, box.x) && Math.min(high, box.y + box.height) > Math.max(low, box.y);
+    if (!(boxes ?? []).some(grows)) depth = Math.abs(lanePosition - edge);
     const fromRowOffset = sharedRowOffset(request.rows.fromY, request.rows.toY, lane.rowEnds);
     const toRowOffset = sharedRowOffset(request.rows.toY, request.rows.fromY, lane.rowEnds);
     const span = [Math.min(request.rows.fromY, request.rows.toY), Math.max(request.rows.fromY, request.rows.toY)] as const;
@@ -207,7 +216,7 @@ export function planSelfLoops(
       : [];
     let best: { placement: SelfLoopPlacement; extent: number; cost: number } | null = null;
     for (const face of request.faces.length > 0 ? request.faces : SELF_LOOP_FACES) {
-      const candidate = placementOn(face, request, bounds, lanes[face]);
+      const candidate = placementOn(face, request, bounds, lanes[face], faces[face].boxes);
       const sharesRow = rowEnds.some(({ y }) => lanes[face].rowEnds.some((used) => Math.abs(used.y - y) < 1));
       // Another wire's end between the loop's legs: the loop would run across that wire.
       const [low, high] = candidate.span;

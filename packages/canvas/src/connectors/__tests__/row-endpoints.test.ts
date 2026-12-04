@@ -391,4 +391,28 @@ describe("row ends · grid lanes", () => {
     expect(Math.abs(lane! % 20)).toBe(0);
     expect(lane!).toBeLessThan(Math.min(routed.points![1]!.x, routed.points!.at(-2)!.x) + 1);
   });
+
+  it("turns two close facing row ends onto a grid lane between the cards, shortening a stub", () => {
+    // The cards' sides are 60px apart, so the 24px stubs leave x=184..196 and no grid lane between them.
+    const from = card("from", 0, 0);
+    const to = card("to", from.geometry.x + from.geometry.width + 60, 200);
+    const routed = route({ from: { objectId: "from", rowId: "r2", anchor: "right" }, to: { objectId: "to", rowId: "r1", anchor: "left" } }, from, to);
+    const [lane] = lanesOf(routed.points!);
+    expect(Math.abs(lane! % 20)).toBe(0);
+  });
+
+  it("keeps the wires of one stored trunk on one row pin", () => {
+    const target = (id: string, y: number) => card(id, 600, y);
+    const [upper, lower] = [target("upper", -200), target("lower", 300)];
+    const connections: InteractiveCanvasConnection[] = [upper, lower].map((other) => ({
+      id: `to-${other.id}`,
+      from: { objectId: "runs", rowId: "r2", anchor: "right" },
+      to: { objectId: other.id, rowId: "r1", anchor: "left" },
+      waypoints: [[300, rowY(runs, "r2")], [300, rowY(other, "r1")]],
+    }));
+    const objects = [runs, upper, lower];
+    const starts = connections.map((connection) =>
+      routeConnection(runs, objects.find((object) => object.id === connection.to.objectId)!, connection, objects, undefined, connections).start);
+    expect(starts[0]).toEqual(starts[1]);
+  });
 });

@@ -226,4 +226,53 @@ describe("side pins", () => {
     const starts = Object.values(routed).map((route) => route.start.y);
     expect(new Set(starts).size).toBe(3);
   });
+
+  it("deals two wires that walls turn onto a narrow box's bottom two spots, though other wires sit between them in the board", () => {
+    const narrow = box("hub", 0, 100, 60, 80);
+    const walls = [box("right-wall", 65, -150, 40, 331), box("left-wall", -45, 100, 40, 82)];
+    const targets = [box("target-0", 450, 230), box("target-1", 450, 365)];
+    const tops = [-200, -45, 65, 220].map((x, index) => box(`top-${index}`, x, -280 - 100 * index, 40, 50));
+    const detour = (index: number): InteractiveCanvasConnection => ({ id: `wire-${index}`, from: { objectId: "hub" }, to: { objectId: `target-${index}` } });
+    const connections: InteractiveCanvasConnection[] = [
+      detour(0),
+      ...tops.map((top, index): InteractiveCanvasConnection => ({ id: `top-wire-${index}`, from: { objectId: "hub", anchor: "top" }, to: { objectId: top.id, anchor: "bottom" } })),
+      detour(1),
+    ];
+    const routed = routeAll([narrow, ...walls, ...targets, ...tops], connections);
+    expect(routed["wire-0"]!.start).not.toEqual(routed["wire-1"]!.start);
+  });
+
+  it("keeps a saved position's spot when another wire's stored bends start on the same line", () => {
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "a-stored", from: { objectId: "hub", anchor: "right" }, to: { objectId: "upper", anchor: "left" }, waypoints: [[280, 140], [280, -60]] },
+      { id: "b-saved", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "lower", anchor: "left" } },
+    ];
+    const routed = routeAll([box("hub", 0, 100, 160, 80), box("upper", 520, -100, 160, 80), box("lower", 520, 300, 160, 80)], connections);
+    expect(routed["b-saved"]!.start).toEqual({ x: 160, y: 140 });
+    expect(routed["a-stored"]!.start).not.toEqual(routed["b-saved"]!.start);
+  });
+
+  it("keeps one pin for wires whose stored bends share their first corner: a drop-and-bus trunk", () => {
+    // parent's bottom side has room for 3 grid pins; all 3 wires drop to the bus at y=300.
+    const parent = box("parent", 300, 100, 160, 80);
+    const children = [100, 300, 500].map((x, index) => box(`child-${index}`, x, 400, 120, 60));
+    const connections: InteractiveCanvasConnection[] = children.map((child, index) => ({
+      id: `drop-${index}`,
+      from: { objectId: "parent", anchor: "bottom" },
+      to: { objectId: child.id, anchor: "top" },
+      waypoints: [[380, 300], [child.geometry.x + 60, 300]],
+    }));
+    const routed = routeAll([parent, ...children], connections);
+    expect(new Set(Object.values(routed).map((route) => `${route.start.x},${route.start.y}`))).toEqual(new Set(["380,180"]));
+  });
+
+  it("keeps one trunk at an icon side's middle when its glyph tile has no room for 8px gaps between its wires", () => {
+    const icon: InteractiveCanvasObject = { id: "icon", type: "icon", text: "Hub", icon: "server", parentId: null, geometry: { x: 0, y: 100, width: 120, height: 120 } };
+    const targets = Array.from({ length: 6 }, (_, index) => box(`target-${index}`, -500 + index * 220, 500));
+    const connections: InteractiveCanvasConnection[] = targets.map((target) => ({
+      id: `to-${target.id}`, from: { objectId: "icon", anchor: "bottom" }, to: { objectId: target.id, anchor: "top" },
+    }));
+    const starts = Object.values(routeAll([icon, ...targets], connections)).map((route) => `${route.start.x},${route.start.y}`);
+    expect(new Set(starts).size).toBe(1);
+  });
 });

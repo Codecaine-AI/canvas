@@ -12,6 +12,7 @@ import type { InteractiveCanvasConnection, InteractiveCanvasDocument } from "../
 import type { CanvasStyle } from "../theme/canvas-style";
 import { AGENT_GRID, sectionDescendantIds } from "../state/geometry";
 import { rowEndResolution } from "../connectors/row-endpoints";
+import { storedTrunk } from "../connectors/side-pins";
 import { kindOf } from "./helpers";
 import { blockedLabelIds } from "../connectors/label-placement";
 import {
@@ -107,7 +108,10 @@ export interface LayoutNumbers {
    * running the same way, measured point by point along the segments (a
    * segment the router drew a fraction of a px off level drifts across it).
    * Summed over wire pairs, each shared stretch counted once per pair; runs
-   * at a shared node (the 24px stubs) count.
+   * at a shared node (the 24px stubs) count. Two wires of one stored shared
+   * trunk (they leave one object, store the same first corner and go to
+   * different objects, connectors/side-pins.ts storedTrunk) do not count:
+   * the drawer asked for it.
    */
   collinearOverlap: number;
   /** The pairs that share the most px of run, most first. */
@@ -116,7 +120,8 @@ export interface LayoutNumbers {
    * Wire ends (each wire has two: its first and its last routed point) that
    * sit within 1px of an end of a different wire on the same object. A
    * self-loop's two ends are two ends of one wire, so they never crowd each
-   * other, but either can crowd another wire's end.
+   * other, but either can crowd another wire's end. Ends of one stored
+   * shared trunk (see collinearOverlap) do not crowd each other.
    */
   crowdedEnds: number;
   /**
@@ -520,21 +525,40 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
     };
   });
 
+  // A shared trunk (connectors/side-pins.ts storedTrunk): wires that leave
+  // one object and store the same first corner. The drawer asked for one
+  // trunk, so its run is no overlap and its pin is not crowded.
+  const trunkOf = (edge: InteractiveCanvasConnection, end: "from" | "to") => {
+    const corner = storedTrunk(edge.waypoints, end);
+    return corner === undefined ? undefined : `${edge[end].objectId}|${corner}`;
+  };
+  const trunksOf = (edge: InteractiveCanvasConnection) =>
+    (["from", "to"] as const).flatMap((end) => trunkOf(edge, end) ?? []);
+  const farOf = (edge: InteractiveCanvasConnection, trunk: string) =>
+    trunkOf(edge, "from") === trunk ? edge.to.objectId : edge.from.objectId;
+  // Wires of one trunk go to different boxes: two wires on one stored route between the same boxes overlap.
+  const oneTrunk = (a: InteractiveCanvasConnection, b: InteractiveCanvasConnection) =>
+    trunksOf(a).some((trunk) => trunksOf(b).includes(trunk) && farOf(a, trunk) !== farOf(b, trunk));
+
   const overlaps: LayoutNumbers["topOverlapPairs"] = [];
   for (let i = 0; i < shapes.length; i += 1) {
     for (let j = i + 1; j < shapes.length; j += 1) {
+      if (oneTrunk(shapes[i]!.edge, shapes[j]!.edge)) continue;
       const overlap = sharedRun(shapes[i]!.runs, shapes[j]!.runs);
       if (overlap > EPSILON) overlaps.push({ a: shapes[i]!.edge.id, b: shapes[j]!.edge.id, overlap });
     }
   }
 
   const ends = shapes.flatMap(({ edge, start, end }) => [
-    { wire: edge.id, objectId: edge.from.objectId, point: start },
-    { wire: edge.id, objectId: edge.to.objectId, point: end },
+    { wire: edge.id, objectId: edge.from.objectId, point: start, trunk: trunkOf(edge, "from"), far: edge.to.objectId },
+    { wire: edge.id, objectId: edge.to.objectId, point: end, trunk: trunkOf(edge, "to"), far: edge.from.objectId },
   ]);
   const sameSpot = (a: Point, b: Point) => rounded(Math.hypot(a.x - b.x, a.y - b.y)) <= SAME_SPOT;
-  const crowdedEnds = ends.filter((end) => ends.some((other) =>
-    other.wire !== end.wire && other.objectId === end.objectId && sameSpot(other.point, end.point))).length;
+  type End = (typeof ends)[number];
+  const crowds = (a: End, b: End) =>
+    a.wire !== b.wire && a.objectId === b.objectId && sameSpot(a.point, b.point)
+    && (a.trunk === undefined || a.trunk !== b.trunk || a.far === b.far);
+  const crowdedEnds = ends.filter((end) => ends.some((other) => crowds(end, other))).length;
 
   // Pins: the ends on each object, grouped into spots where each end is
   // within 1px of another in the group. A pin is crowded when 2 wires share it.
@@ -545,7 +569,7 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
     for (let j = i + 1; j < ends.length; j += 1) {
       const a = ends[i]!;
       const b = ends[j]!;
-      if (a.objectId === b.objectId && sameSpot(a.point, b.point)) {
+      if (crowds(a, b)) {
         pinOf[root(j)] = root(i);
       }
     }

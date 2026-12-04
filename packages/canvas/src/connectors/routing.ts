@@ -21,7 +21,7 @@ import { isEntity, layoutEntityCard } from "../objects/entity/layout";
 import { connectionLabelChipMetrics } from "./label-chip";
 import { PathGenerator, PathfindingError, type OrthogonalObstacle } from "./pathfinding/path-generator";
 import { rowEndResolution, rowPinRoom, withResolvedRowEnds, type RowEndContext, type RowPinRoom } from "./row-endpoints";
-import { placeSidePins, spareSideSpots, type SideEnd, type SideLine, type SidePin } from "./side-pins";
+import { placeSidePins, spareSideSpots, storedTrunk, type SideEnd, type SideLine, type SidePin } from "./side-pins";
 import { onBackendChange } from "../theme/text-measure";
 
 /** The document a row end spreads in, when the caller passed its connections (./row-endpoints.ts). */
@@ -270,8 +270,18 @@ export function routeSelfLoop(
     const depth = placement.depth;
     const fromEdge = fromExplicit === "right" ? right : left;
     const toEdge = toExplicit === "right" ? right : left;
-    const fromOut = fromExplicit === "right" ? right + depth : left - depth;
-    const toOut = toExplicit === "right" ? right + depth : left - depth;
+    // Each side's outer run moves out to its own grid lane, when no box sits
+    // in the space it grows into.
+    const outOn = (side: "left" | "right") => {
+      const raw = side === "right" ? right + depth : left - depth;
+      const lane = side === "right" ? Math.ceil(raw / AGENT_GRID) * AGENT_GRID : Math.floor(raw / AGENT_GRID) * AGENT_GRID;
+      const [near, far] = side === "right" ? [raw, lane + SELF_LOOP.laneGapPx] : [lane - SELF_LOOP.laneGapPx, raw];
+      const grows = (box: CanvasBounds) =>
+        Math.min(far, box.x + box.width) > Math.max(near, box.x) && Math.min(bottom + depth, box.y + box.height) > Math.max(top - depth, box.y);
+      return (faceInfo[side].boxes ?? []).some(grows) ? raw : lane;
+    };
+    const fromOut = outOn(fromExplicit);
+    const toOut = outOn(toExplicit);
     const pad = SELF_LOOP.laneGapPx;
     const topCorridor: CanvasBounds = {
       x: left - depth - pad,
@@ -415,6 +425,7 @@ function selfLoopFaces(
           Math.min(footprint.y + footprint.height, box.y + box.height) - Math.max(footprint.y, box.y) > ROUTE_EPSILON,
       ),
       wireEnds: wireEnds[face],
+      boxes,
     };
   };
   return { top: faceOf("top"), right: faceOf("right"), bottom: faceOf("bottom"), left: faceOf("left") };
@@ -1032,7 +1043,7 @@ function buildSidePinBoard(
         if (at) {
           const key = `${object.id}|${side}`;
           const group = groups.get(key) ?? [];
-          group.push({ key: `${connection.id}:${end}`, heading: at, fixedAt: ownLine.alongY ? at.y : at.x });
+          group.push({ key: `${connection.id}:${end}`, heading: at, fixedAt: ownLine.alongY ? at.y : at.x, saved: true });
           groups.set(key, group);
         }
         continue;
@@ -1066,7 +1077,7 @@ function buildSidePinBoard(
         key: `${connection.id}:${end}`,
         heading,
         ...(far ? { straightTo: alongY ? far.y : far.x } : {}),
-        ...(fromEnd[0] ? { fixedAt: stubLine } : {}),
+        ...(fromEnd[0] ? { fixedAt: stubLine, trunk: storedTrunk(waypoints, end), far: other.id } : {}),
       });
       groups.set(key, group);
     }
@@ -1095,14 +1106,16 @@ function buildSidePinBoard(
       const pins = pinsOn(`${object.id}|${side}`, line);
       const own = pins.get(`${wireId}:${end}`);
       if (own) return { point: pointOn(line, own.at), low: own.low, high: own.high, span };
-      const rank = endsOf.get(object.id)?.indexOf(`${wireId}:${end}`) ?? -1;
+      // The ends that could detour here: the object's ends not pinned on this side.
+      const others = (endsOf.get(object.id) ?? []).filter((key) => !pins.has(key));
+      const rank = others.indexOf(`${wireId}:${end}`);
       if (pins.size === 0 && rank < 0) {
         // A wire the document does not hold yet (a drag preview): a lone end.
         const lone = placeSidePins(line, [{ key: "lone", heading: pointOn(line, line.middle) }]).get("lone")!;
         return { point: pointOn(line, lone.at), low: lone.low, high: lone.high, span };
       }
       // A wire that detours onto this side: a spare spot, dealt by its place among the object's ends.
-      const spares = spareSideSpots(line, [...pins.values()].map((pin) => pin.at));
+      const spares = spareSideSpots(line, [...pins.values()].map((pin) => pin.at), others.length);
       if (spares.length === 0) return null;
       return { point: pointOn(line, spares[Math.max(0, rank) % spares.length]!), low: 0, high: 0, span };
     },
@@ -2025,11 +2038,18 @@ function routeElbow(
 ): RoutedConnection {
   const stubStart = addScaled(start, normalFor(startAnchor), MIN_STUB);
   const stubEnd = addScaled(end, normalFor(endAnchor), MIN_STUB);
-  const corners = elbowCorners(stubStart, stubEnd, startAnchor, endAnchor, gridMiddle);
+  const corners = elbowCorners(stubStart, stubEnd, startAnchor, endAnchor, gridMiddle, [start, end]);
+  // A grid lane inside a stub (close boxes) shortens that stub to the lane.
+  const along = (anchor: Anchor, point: CanvasPoint) => (isHorizontalAnchor(anchor) ? point.x : point.y);
+  const inside = (anchor: Anchor, from: CanvasPoint, stub: CanvasPoint, corner: CanvasPoint | undefined) =>
+    corner !== undefined && gridMiddle
+      && (along(anchor, corner) - along(anchor, from)) * (along(anchor, stub) - along(anchor, corner)) > 0;
+  const startStub = inside(startAnchor, start, stubStart, corners[0]) ? [] : [stubStart];
+  const endStub = inside(endAnchor, end, stubEnd, corners[corners.length - 1]) ? [] : [stubEnd];
   // Close objects (and the quick-connect ghost under a create drag) put the
   // two 24px stubs past each other, so the elbow doubles back a few px.
   const points = collapseShortReversingRuns(
-    dedupeConsecutivePoints([start, stubStart, ...corners, stubEnd, end]),
+    dedupeConsecutivePoints([start, ...startStub, ...corners, ...endStub, end]),
     cornerRadiusPx,
     true,
   );
@@ -2132,22 +2152,34 @@ function isStraightFromAnchorToPoint(
   return end.y >= start.y ? startAnchor === "bottom" : startAnchor === "top";
 }
 
+/** The shortest stub (px) a grid-lane elbow leaves at a close box's side. */
+const SHORT_STUB_PX = 8;
+
 function elbowCorners(
   stubStart: CanvasPoint,
   stubEnd: CanvasPoint,
   startAnchor: Anchor,
   endAnchor: Anchor,
   gridMiddle = false,
+  ends?: readonly [CanvasPoint, CanvasPoint],
 ): CanvasPoint[] {
   const startHorizontal = isHorizontalAnchor(startAnchor);
   const endHorizontal = isHorizontalAnchor(endAnchor);
   // The middle lane between two stubs: halfway, or with `gridMiddle` the grid
-  // lane nearest halfway that lies between them, when one does.
-  const middle = (a: number, b: number) => {
+  // lane nearest halfway that lies between them, when one does. Else, for
+  // close boxes, the grid lane nearest halfway that keeps a short stub
+  // (PIN_GAP_PX) at both ends; the caller shortens the stubs to it.
+  const middle = (a: number, b: number, a0?: number, b0?: number) => {
     const half = (a + b) / 2;
     if (!gridMiddle) return half;
     const lane = Math.round(half / AGENT_GRID) * AGENT_GRID;
-    return lane >= Math.min(a, b) && lane <= Math.max(a, b) ? lane : half;
+    if (lane >= Math.min(a, b) && lane <= Math.max(a, b)) return lane;
+    if (a0 === undefined || b0 === undefined) return half;
+    const [low, high] = [Math.min(a0, b0) + SHORT_STUB_PX, Math.max(a0, b0) - SHORT_STUB_PX];
+    const lanes = [Math.floor(half / AGENT_GRID) * AGENT_GRID, Math.ceil(half / AGENT_GRID) * AGENT_GRID]
+      .filter((candidate) => candidate >= low && candidate <= high)
+      .sort((p, q) => Math.abs(p - half) - Math.abs(q - half));
+    return lanes[0] ?? half;
   };
 
   if (startHorizontal && endHorizontal) {
@@ -2160,7 +2192,7 @@ function elbowCorners(
         : Math.ceil(Math.max(stubStart.x, stubEnd.x) / AGENT_GRID) * AGENT_GRID;
       return [{ x: lane, y: stubStart.y }, { x: lane, y: stubEnd.y }];
     }
-    const midX = middle(stubStart.x, stubEnd.x);
+    const midX = middle(stubStart.x, stubEnd.x, ends?.[0].x, ends?.[1].x);
     return [
       { x: midX, y: stubStart.y },
       { x: midX, y: stubEnd.y },
@@ -2169,7 +2201,7 @@ function elbowCorners(
 
   if (!startHorizontal && !endHorizontal) {
     if (stubStart.x === stubEnd.x) return [];
-    const midY = middle(stubStart.y, stubEnd.y);
+    const midY = middle(stubStart.y, stubEnd.y, ends?.[0].y, ends?.[1].y);
     return [
       { x: stubStart.x, y: midY },
       { x: stubEnd.x, y: midY },

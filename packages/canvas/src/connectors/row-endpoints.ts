@@ -42,6 +42,8 @@ import type {
   InteractiveCanvasObject,
 } from "../state/schema";
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../theme/canvas-style";
+import { onBackendChange } from "../theme/text-measure";
+import { storedTrunk } from "./side-pins";
 
 /** The px between two pins on one row and side, at most. */
 const ROW_PIN_PITCH_PX = 8;
@@ -182,7 +184,7 @@ function sidePins(
   const sideX = side === "left" ? bounds.x : bounds.x + bounds.width;
   const outward = side === "left" ? -1 : 1;
   const halfBand = rowHalfHeight(object, rowId);
-  const sharing: { readonly id: string; readonly heads: -1 | 0 | 1; readonly reach: number; readonly rise: number }[] = [];
+  const sharing: { readonly id: string; readonly heads: -1 | 0 | 1; readonly reach: number; readonly rise: number; readonly trunk: string | undefined; readonly far: string }[] = [];
   for (const wire of wires) {
     const key = (["from", "to"] as const).find((candidate) =>
       wire[candidate].objectId === object.id && wire[candidate].rowId === rowId);
@@ -204,6 +206,8 @@ function sidePins(
       // How far out from the card the wire turns.
       reach: (heading.x - sideX) * outward,
       rise,
+      trunk: storedTrunk(wire.waypoints, key),
+      far: far.id,
     });
   }
   if (sharing.length < 2 && !loopOnRow) {
@@ -215,8 +219,23 @@ function sidePins(
     || (a.heads === -1 ? a.reach - b.reach : a.heads === 1 ? b.reach - a.reach : a.rise - b.rise)
     || a.rise - b.rise
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // Wires to different boxes that store one first corner draw one shared trunk: one slot.
+  const slotOf = new Map<string, number>();
+  const trunkSlots = new Map<string, { slot: number; fars: Set<string> }>();
+  let used = 0;
+  for (const entry of sharing) {
+    const trunk = entry.trunk !== undefined ? trunkSlots.get(entry.trunk) : undefined;
+    if (trunk && !trunk.fars.has(entry.far)) {
+      trunk.fars.add(entry.far);
+      slotOf.set(entry.id, trunk.slot);
+      continue;
+    }
+    if (entry.trunk !== undefined && !trunk) trunkSlots.set(entry.trunk, { slot: used, fars: new Set([entry.far]) });
+    slotOf.set(entry.id, used);
+    used += 1;
+  }
   // A loop keeps the middle slot: lay out an odd number of slots and skip it.
-  let slots = sharing.length + (loopOnRow ? 1 : 0);
+  let slots = used + (loopOnRow ? 1 : 0);
   if (loopOnRow && slots % 2 === 0) slots += 1;
   const band = 2 * rowPinHalf(object, rowId);
   // A loop draws its own two ends near the middle (./self-loop.ts), so with
@@ -224,7 +243,7 @@ function sidePins(
   const pitch = slots < 2 ? 0 : loopOnRow ? band / (slots - 1) : Math.min(ROW_PIN_PITCH_PX, band / (slots - 1));
   const offsets = Array.from({ length: slots }, (_, slot) => (slot - (slots - 1) / 2) * pitch)
     .filter((offset, slot) => !(loopOnRow && slot === (slots - 1) / 2));
-  return { offsets: new Map(sharing.map((entry, index) => [entry.id, offsets[index] ?? 0])), loopOnRow };
+  return { offsets: new Map(sharing.map((entry) => [entry.id, offsets[slotOf.get(entry.id)!] ?? 0])), loopOnRow };
 }
 
 /** How far (px) a pin may sit from its row's middle: the row band less its inset. */
@@ -262,6 +281,41 @@ function spareSpots(
     .map((offset) => ({ side, offset }));
 }
 
+/**
+ * The pins of every row side of one document, built once: keyed by the
+ * objects and connections arrays, the style's value and the text-measure
+ * backend revision (row heights read measured text).
+ */
+interface RowPinBoard {
+  readonly byId: ReadonlyMap<string, InteractiveCanvasObject>;
+  readonly pins: Map<string, SidePins>;
+}
+const rowPinBoards = new WeakMap<
+  ReadonlyArray<InteractiveCanvasObject>,
+  WeakMap<ReadonlyArray<InteractiveCanvasConnection>, Map<string, RowPinBoard>>
+>();
+const rowPinStyleKeys = new WeakMap<CanvasStyle, string>();
+let rowPinBackendRevision = 0;
+onBackendChange(() => {
+  rowPinBackendRevision += 1;
+});
+
+function rowPinBoard(context: RowEndContext, canvasStyle: CanvasStyle): RowPinBoard {
+  let byConnections = rowPinBoards.get(context.objects);
+  if (!byConnections) rowPinBoards.set(context.objects, (byConnections = new WeakMap()));
+  let byStyle = byConnections.get(context.connections);
+  if (!byStyle) byConnections.set(context.connections, (byStyle = new Map()));
+  let styleKey = rowPinStyleKeys.get(canvasStyle);
+  if (styleKey === undefined) rowPinStyleKeys.set(canvasStyle, (styleKey = JSON.stringify(canvasStyle)));
+  const key = `${rowPinBackendRevision}|${styleKey}`;
+  let board = byStyle.get(key);
+  if (!board) {
+    byStyle.clear();
+    byStyle.set(key, (board = { byId: new Map(context.objects.map((candidate) => [candidate.id, candidate])), pins: new Map() }));
+  }
+  return board;
+}
+
 function rowPinOffset(
   connection: InteractiveCanvasConnection,
   object: InteractiveCanvasObject,
@@ -269,21 +323,32 @@ function rowPinOffset(
   context: RowEndContext,
   canvasStyle: CanvasStyle,
 ): RowPinPlace {
-  const byId = new Map(context.objects.map((candidate) => [candidate.id, candidate]));
-  // A copy of a stored wire (a preview, a patched draft) takes its place.
-  const wires = context.connections.map((candidate) => (candidate.id === connection.id ? connection : candidate));
-  if (!wires.includes(connection)) wires.push(connection);
   const half = rowPinHalf(object, resolution.rowId);
   if (connection.from.objectId === connection.to.objectId) return { offset: 0, up: 0, down: 0, spare: [] };
+  // The document's own wire and box read the document's pins, built once.
+  // A copy of a stored wire (a preview, a patched draft) takes its place in a fresh list.
+  const board = rowPinBoard(context, canvasStyle);
+  const stored = context.connections.includes(connection) && board.byId.get(object.id) === object;
+  const wires = stored
+    ? context.connections
+    : context.connections.map((candidate) => (candidate.id === connection.id ? connection : candidate));
+  if (!wires.includes(connection)) (wires as InteractiveCanvasConnection[]).push(connection);
+  const pinsOn = (side: "left" | "right"): SidePins => {
+    if (!stored) return sidePins(object, resolution.rowId, resolution.y, side, wires, board.byId, canvasStyle);
+    const key = `${object.id}|${resolution.rowId}|${side}`;
+    let pins = board.pins.get(key);
+    if (!pins) board.pins.set(key, (pins = sidePins(object, resolution.rowId, resolution.y, side, wires, board.byId, canvasStyle)));
+    return pins;
+  };
 
-  const own = sidePins(object, resolution.rowId, resolution.y, resolution.side, wires, byId, canvasStyle);
+  const own = pinsOn(resolution.side);
   const offset = own.offsets.get(connection.id) ?? 0;
   // This end's place among the ends on its row and side, top first: it deals the spare spots.
   const order = [...own.offsets].sort(([, a], [, b]) => a - b).map(([id]) => id);
   const share = Math.max(1, order.length);
   const turn = Math.max(0, order.indexOf(connection.id));
   const otherSide = resolution.side === "left" ? "right" : "left";
-  const other = sidePins(object, resolution.rowId, resolution.y, otherSide, wires, byId, canvasStyle);
+  const other = pinsOn(otherSide);
   const spare = [
     ...spareSpots(resolution.side, own, turn, share, offset, half),
     ...spareSpots(otherSide, other, turn, share, offset, half),
