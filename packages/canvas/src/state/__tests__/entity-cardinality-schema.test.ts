@@ -192,7 +192,7 @@ describe("board cardinality notation", () => {
     const { document, warnings } = valid(board([]));
     expect(warnings).toEqual([]);
     expect("cardinalityNotation" in document).toBe(false);
-    expect(cardinalityNotationOf(document)).toBe("text");
+    expect(cardinalityNotationOf(document)).toBe("crows-foot");
   });
 
   it.each(["text", "crows-foot"] as const)("keeps %s through a JSON round trip", (notation) => {
@@ -207,6 +207,6 @@ describe("board cardinality notation", () => {
     const { document, warnings } = valid(board([], [], { cardinalityNotation: notation }));
     expect(warnings.map((warning) => warning.path)).toEqual(["$.cardinalityNotation"]);
     expect("cardinalityNotation" in document).toBe(false);
-    expect(cardinalityNotationOf(document)).toBe("text");
+    expect(cardinalityNotationOf(document)).toBe("crows-foot");
   });
 });

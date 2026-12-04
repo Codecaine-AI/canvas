@@ -41,7 +41,7 @@ export const CANVAS_CARDINALITY_NOTATIONS = ["text", "crows-foot"] as const;
 export type CanvasCardinalityNotation = (typeof CANVAS_CARDINALITY_NOTATIONS)[number];
 
 /** The notation of a board that sets none. */
-export const DEFAULT_CARDINALITY_NOTATION: CanvasCardinalityNotation = "text";
+export const DEFAULT_CARDINALITY_NOTATION: CanvasCardinalityNotation = "crows-foot";
 
 const CANVAS_CARDINALITY_NOTATION_SET: ReadonlySet<string> = new Set(CANVAS_CARDINALITY_NOTATIONS);
 

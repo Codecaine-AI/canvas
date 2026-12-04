@@ -43,8 +43,8 @@ function endGroup(svg: Document, end: "from" | "to"): Element | null {
 const num = (element: Element, name: string) => Number(element.getAttribute(name));
 
 describe("static SVG · text cardinality ends", () => {
-  it("writes each end's value beside the wire, clear of its box, when the board sets no notation", () => {
-    const svg = svgOf(board({ cardinality: { from: "0..*", to: "1" } }));
+  it("writes each end's value beside the wire, clear of its box, in text notation", () => {
+    const svg = svgOf(board({ cardinality: { from: "0..*", to: "1" } }, "text"));
     const from = endGroup(svg, "from")!;
     const to = endGroup(svg, "to")!;
     expect(from.getAttribute("data-cardinality-notation")).toBe("text");
@@ -70,7 +70,7 @@ describe("static SVG · text cardinality ends", () => {
   });
 
   it("puts the value to the side of an upright wire", () => {
-    const document = board({ cardinality: { from: "1" } });
+    const document = board({ cardinality: { from: "1" } }, "text");
     document.objects[1]!.geometry = { x: 0, y: 300, width: 160, height: 80 };
     const text = endGroup(svgOf(document), "from")!.querySelector("text")!;
     // The wire runs down x=80 from the bottom of `a` (y=80).
@@ -80,6 +80,11 @@ describe("static SVG · text cardinality ends", () => {
 });
 
 describe("static SVG · crow's-foot cardinality marks", () => {
+  it("defaults to crows-foot when the board sets no cardinalityNotation", () => {
+    const svg = svgOf(board({ cardinality: { from: "0..*", to: "1" } }));
+    expect(endGroup(svg, "from")!.getAttribute("data-cardinality-notation")).toBe("crows-foot");
+    expect(endGroup(svg, "to")!.getAttribute("data-cardinality-notation")).toBe("crows-foot");
+  });
   // The mark of each value, card side first: bars and prongs are lines, a ring is a circle.
   // Every mark also has the stem that bridges the end gap to the box.
   it.each([
