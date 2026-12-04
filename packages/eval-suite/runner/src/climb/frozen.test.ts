@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import { listBoards, runFreeze } from "./frozen.ts";
+import { listBoards, runFreeze, runFrozenTighten } from "./frozen.ts";
+import { CANVAS_REPO_ROOT } from "./paths.ts";
 
 /** A round 0 with two draws of one brief, as `climb draw --draws 2` leaves it. */
 function roundWithTwoDraws(): string {
@@ -56,6 +57,115 @@ describe("climb frozen freeze", () => {
       expect(readFileSync(join(out, "kb-map--1", "kb-map.canvas.json"), "utf8")).toBe(`{"draw":1}`);
     } finally {
       rmSync(climbRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses to freeze another round into a set, and writes nothing", async () => {
+    const climbRoot = roundWithTwoDraws();
+    const out = join(climbRoot, "frozen");
+    try {
+      await Effect.runPromise(runFreeze(["--round", "0", "--climb-root", climbRoot, "--out", out]));
+      mkdirSync(join(climbRoot, "round-1", "kb-map"), { recursive: true });
+      writeFileSync(join(climbRoot, "round-1", "kb-map", "kb-map.canvas.json"), `{"round":1}`);
+      writeFileSync(join(climbRoot, "round-1", "kb-map", "draw.json"), JSON.stringify({ brief: "kb-map", round: 1, draw: 1, exitCode: 0, board: "kb-map.canvas.json" }));
+
+      const result = await Effect.runPromise(runFreeze(["--round", "1", "--climb-root", climbRoot, "--out", out]).pipe(Effect.result));
+      expect(result._tag).toBe("Failure");
+      expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+      expect(JSON.parse(readFileSync(join(out, "kb-map--1", "manifest.json"), "utf8")).sourceRound).toBe(0);
+      expect(readFileSync(join(out, "kb-map--1", "kb-map.canvas.json"), "utf8")).toBe(`{"draw":1}`);
+    } finally {
+      rmSync(climbRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("climb frozen --from", () => {
+  test.each([
+    ["a regular file", (dir: string) => { writeFileSync(join(dir, "board.canvas.json"), "{}"); return join(dir, "board.canvas.json"); }],
+    ["a manifest with no board field", (dir: string) => {
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify({ brief: "kb", draw: 1, sourceRound: 0, sourceDir: "/x", sourceCommit: "abc", frozenAt: "t" }));
+      return dir;
+    }],
+    ["a manifest that is not JSON", (dir: string) => { writeFileSync(join(dir, "manifest.json"), "{"); return dir; }],
+  ])("fails with InvalidInput for %s", async (_name, make) => {
+    const dir = mkdtempSync(join(tmpdir(), "climb-from-"));
+    try {
+      const result = await Effect.runPromise(listBoards(make(dir)).pipe(Effect.result));
+      expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** A board of three boxes in three sections, `wired` with a loop of three wires, else with none. */
+function threeBoxBoard(wired: boolean): unknown {
+  const band = (id: string, y: number) => ({ id, type: "section", text: id, label: id, title: id, tint: "gray", geometry: { x: 0, y, width: 512, height: 97 } });
+  const processAt = (id: string, [x, y]: [number, number]) => ({ id, type: "process", text: id, label: id, geometry: { x, y, width: 97, height: 51 } });
+  const wire = (from: string, to: string) => ({ id: `${from}-${to}`, from: { objectId: from }, to: { objectId: to }, style: "solid", arrow: "forward" });
+  return {
+    schemaVersion: 1,
+    id: "three",
+    title: "Three",
+    mode: "diagram",
+    size: { width: 512, height: 353 },
+    objects: [band("s1", 0), processAt("a", [207, 30]), band("s2", 128), processAt("b", [207, 158]), band("s3", 256), processAt("c", [216, 281])],
+    connections: wired ? [wire("a", "b"), wire("b", "c"), wire("c", "a")] : [],
+  };
+}
+
+/** A frozen set holding one folder per board name: `wired` boards tighten, the others make tighten_wires refuse. */
+function frozenSet(boards: Record<string, boolean>): string {
+  const set = mkdtempSync(join(tmpdir(), "climb-tighten-"));
+  for (const [name, wired] of Object.entries(boards)) {
+    mkdirSync(join(set, "set", name), { recursive: true });
+    writeFileSync(join(set, "set", name, "three.canvas.json"), JSON.stringify(threeBoxBoard(wired)));
+    writeFileSync(join(set, "set", name, "manifest.json"), JSON.stringify({ brief: name, draw: 1, board: "three.canvas.json", sourceRound: 0, sourceDir: "/round-0", sourceCommit: "abc", frozenAt: "t" }));
+  }
+  return set;
+}
+
+/** Run `climb frozen tighten` with this checkout as both engines; the printed lines and the command result. */
+async function tighten(set: string) {
+  const lines: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+  try {
+    const argv = ["--from", join(set, "set"), "--out", join(set, "out"), "--old-root", CANVAS_REPO_ROOT, "--new-root", CANVAS_REPO_ROOT];
+    const result = await Effect.runPromise(runFrozenTighten(argv).pipe(Effect.result));
+    return { result, output: lines.join("\n"), report: JSON.parse(readFileSync(join(set, "out", "tighten.json"), "utf8")) };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe("climb frozen tighten", () => {
+  test("marks a board the tool refused as REFUSED with its reason, and compares only the applied board", async () => {
+    const set = frozenSet({ looped: true, unwired: false });
+    try {
+      const { result, output, report } = await tighten(set);
+      expect(result._tag).toBe("Success");
+      expect(output).toContain("unwired: REFUSED\n  old · REFUSED: ERROR · tighten_wires — the board has no wires to tighten");
+      expect(output).toContain("1 of 2 boards REFUSED (1 on both sides)");
+      expect(report.boards.map((entry: { board: string; old: { status: string }; new: { status: string } }) => [entry.board, entry.old.status, entry.new.status]))
+        .toEqual([["looped", "applied", "applied"], ["unwired", "refused", "refused"]]);
+      expect(JSON.parse(readFileSync(join(set, "out", "unwired", "new", "tighten.json"), "utf8")).status).toBe("refused");
+      // A refused side gets no judge view, so climb pairs cannot compare it.
+      expect(existsSync(join(set, "out", "unwired", "new", "view"))).toBe(false);
+      expect(existsSync(join(set, "out", "looped", "new", "view", "overview.png"))).toBe(true);
+    } finally {
+      rmSync(set, { recursive: true, force: true });
+    }
+  });
+
+  test("fails when the tool refused every board on both sides", async () => {
+    const set = frozenSet({ unwired: false });
+    try {
+      const { result, report } = await tighten(set);
+      expect(result._tag === "Failure" && result.failure._tag).toBe("CommandFailed");
+      expect(report).toMatchObject({ refused: 1, refusedBoth: 1 });
+    } finally {
+      rmSync(set, { recursive: true, force: true });
     }
   });
 });

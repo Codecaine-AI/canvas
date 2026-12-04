@@ -22,7 +22,10 @@ describe("climb render layout metrics", () => {
       bends: 9,
       collinearOverlap: 119.5,
       crowdedEnds: 4,
+      crowdedPins: 2,
       offGridEnds: 3,
+      jogs: 2,
+      reversals: 1,
       topCrossingPairs: [{ a: "v", b: "h", crossings: 2 }],
       topTraversals: [{ wire: "h", section: "band", run: 412.4 }],
       longestWires: [{ wire: "h", length: 900.2 }],
@@ -30,6 +33,7 @@ describe("climb render layout metrics", () => {
       topBendWires: [{ wire: "loop", bends: 4 }],
       topOverlapPairs: [{ a: "hp", b: "hq", overlap: 119.5 }],
       topOffGridEnds: [{ wire: "hp", end: "from" as const, lane: 48 }],
+      topJogWires: [{ wire: "step", jogs: 2 }],
     };
 
     expect(layoutMetrics(numbers)).toEqual({
@@ -40,12 +44,16 @@ describe("climb render layout metrics", () => {
       bends: 9,
       collinearOverlap: 120,
       crowdedEnds: 4,
+      crowdedPins: 2,
       offGridEnds: 3,
+      jogs: 2,
+      reversals: 1,
       topCrossingPairs: [{ a: "v", b: "h", crossings: 2 }],
       topTraversals: [{ wire: "h", section: "band", run: 412 }],
       topBendWires: [{ wire: "loop", bends: 4 }],
       topOverlapPairs: [{ a: "hp", b: "hq", overlap: 120 }],
       topOffGridEnds: [{ wire: "hp", end: "from", lane: 48 }],
+      topJogWires: [{ wire: "step", jogs: 2 }],
     });
   });
 });

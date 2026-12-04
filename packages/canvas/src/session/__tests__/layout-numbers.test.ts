@@ -205,4 +205,111 @@ describe("layout numbers", () => {
     expect(numbers.topOffGridEnds).toEqual([{ wire: "ra", end: "from", lane: 290 }]);
     expect(numbers.offGridEnds).toBe(1);
   });
+
+  test("collinear overlap is the same whichever order the wires come in", () => {
+    // s runs level along y=48 from x=160 to 400. f folds either side of it:
+    // out along y=47.25 to x=390, back along y=48.75 to x=170. Both folds are
+    // within 1px of s, over x=160..390: one 230px stretch for the pair.
+    const objects = [box("hub", 0, 0), box("p", 400, 0), box("lo", 0, -0.75), box("q", 0, 300)];
+    const s = { id: "s", from: { objectId: "hub", anchor: "right" as const }, to: { objectId: "p", anchor: "left" as const } };
+    const f = {
+      id: "f",
+      from: { objectId: "lo", anchor: "right" as const },
+      to: { objectId: "q", anchor: "top" as const },
+      waypoints: [[390, 47.25], [390, 48.75], [170, 48.75], [170, 200], [80, 200]] as [number, number][],
+    };
+
+    expect(layoutNumbers(makeDocument(objects, [s, f])).collinearOverlap).toBe(230);
+    expect(layoutNumbers(makeDocument(objects, [f, s])).collinearOverlap).toBe(230);
+  });
+
+  test("two wires on one router-valid route a fraction of a px off level share it and sit off the grid", () => {
+    // Both wires run (160, 48) → (280, 48.125) → (400, 48.25): each step is
+    // within the router's 0.5px orthogonal tolerance, so the route is level.
+    const wire = (id: string) => ({
+      id,
+      from: { objectId: "hub", anchor: "right" as const, position: [1, 0.5] as [number, number] },
+      to: { objectId: "p", anchor: "left" as const, position: [0, 48.25 / 96] as [number, number] },
+      waypoints: [[280, 48.125]] as [number, number][],
+    });
+    const numbers = layoutNumbers(makeDocument([box("hub", 0, 0), box("p", 400, 0)], [wire("a"), wire("b")]));
+
+    expect(numbers.bends).toBe(0);
+    expect(numbers.collinearOverlap).toBe(240);
+    expect(numbers.offGridEnds).toBe(2);
+  });
+
+  test("a row end that doubles back before its first turn reads the lane after the turn, and the reversal counts", () => {
+    // ra leaves row r2 at (160, 82), runs out to x=290, doubles back to
+    // x=220 and turns down x=220 (on the grid) to a's left side at y=240.
+    const document = makeDocument(
+      [card("runs", 0, 0), box("a", 400, 200, 160, 80)],
+      [{ id: "ra", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "a", anchor: "left" }, waypoints: [[290, 82], [220, 82], [220, 240]] }],
+    );
+
+    const numbers = layoutNumbers(document);
+
+    expect(numbers.offGridEnds).toBe(0);
+    expect(numbers.bends).toBe(2);
+    expect(numbers.reversals).toBe(1);
+  });
+
+  test("a jog is a step shorter than the 20px grid between two segments running the same way", () => {
+    // step: right along y=48, down 12px at x=280, right along y=60: a jog.
+    // z: the same shape with a 40px step: no jog. c: right, down 200px, then
+    // back left: its middle is long and its ends run opposite ways.
+    const document = makeDocument(
+      [box("hub", 0, 0), box("p", 400, 12), box("q", 0, 300), box("r", 400, 340), box("s", 0, 600), box("t", 0, 800)],
+      [
+        { id: "step", from: { objectId: "hub", anchor: "right" }, to: { objectId: "p", anchor: "left" }, waypoints: [[280, 48], [280, 60]] },
+        { id: "z", from: { objectId: "q", anchor: "right" }, to: { objectId: "r", anchor: "left" }, waypoints: [[280, 348], [280, 388]] },
+        { id: "c", from: { objectId: "s", anchor: "right" }, to: { objectId: "t", anchor: "right" }, waypoints: [[220, 648], [220, 848]] },
+      ],
+    );
+
+    const numbers = layoutNumbers(document);
+
+    expect(numbers.jogs).toBe(1);
+    expect(numbers.topJogWires).toEqual([{ wire: "step", jogs: 1 }]);
+  });
+
+  test("crowded pins count each shared spot once, however many wire ends stack on it", () => {
+    // hp, hq and hr all leave hub's right midpoint (160, 48); sh and th both
+    // arrive at its left midpoint (0, 48): 5 crowded ends on 2 pins.
+    const document = makeDocument(
+      [box("hub", 0, 0), box("p", 400, 300), box("q", 400, -300), box("r", 400, 0), box("s", -400, 0), box("t", -400, 300)],
+      [
+        { id: "hp", from: { objectId: "hub", anchor: "right" }, to: { objectId: "p", anchor: "left" } },
+        { id: "hq", from: { objectId: "hub", anchor: "right" }, to: { objectId: "q", anchor: "left" } },
+        { id: "hr", from: { objectId: "hub", anchor: "right" }, to: { objectId: "r", anchor: "left" } },
+        { id: "sh", from: { objectId: "s", anchor: "right" }, to: { objectId: "hub", anchor: "left" } },
+        { id: "th", from: { objectId: "t", anchor: "right" }, to: { objectId: "hub", anchor: "left" } },
+      ],
+    );
+
+    const numbers = layoutNumbers(document);
+
+    expect(numbers.crowdedEnds).toBe(5);
+    expect(numbers.crowdedPins).toBe(2);
+  });
+
+  test("a lane both ends of one wire read counts as one off-grid end", () => {
+    // rr runs row to row and both its ends read its middle lane x=290. st is
+    // straight along y=50 (box centres on the half grid): both ends read it.
+    const document = makeDocument(
+      [card("runs", 0, 0), card("jobs", 400, 200), box("s", 0, 500, 160, 100), box("t", 400, 500, 160, 100)],
+      [
+        { id: "rr", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "jobs", rowId: "r2" }, waypoints: [[290, 82], [290, 282]] },
+        { id: "st", from: { objectId: "s", anchor: "right" }, to: { objectId: "t", anchor: "left" } },
+      ],
+    );
+
+    const numbers = layoutNumbers(document);
+
+    expect(numbers.topOffGridEnds).toEqual([
+      { wire: "rr", end: "from", lane: 290 },
+      { wire: "st", end: "from", lane: 550 },
+    ]);
+    expect(numbers.offGridEnds).toBe(2);
+  });
 });

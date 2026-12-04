@@ -59,12 +59,16 @@ export interface LayoutNumbersSlice {
   bends: number;
   collinearOverlap: number;
   crowdedEnds: number;
+  crowdedPins: number;
   offGridEnds: number;
+  jogs: number;
+  reversals: number;
   topCrossingPairs: { a: string; b: string; crossings: number }[];
   topTraversals: { wire: string; section: string; run: number }[];
   topBendWires: { wire: string; bends: number }[];
   topOverlapPairs: { a: string; b: string; overlap: number }[];
   topOffGridEnds: { wire: string; end: "from" | "to"; lane: number }[];
+  topJogWires: { wire: string; jogs: number }[];
 }
 
 /**
@@ -80,12 +84,16 @@ export function layoutMetrics(numbers: LayoutNumbersSlice): LayoutNumbersSlice {
     bends: numbers.bends,
     collinearOverlap: Math.round(numbers.collinearOverlap),
     crowdedEnds: numbers.crowdedEnds,
+    crowdedPins: numbers.crowdedPins,
     offGridEnds: numbers.offGridEnds,
+    jogs: numbers.jogs,
+    reversals: numbers.reversals,
     topCrossingPairs: numbers.topCrossingPairs.map(({ a, b, crossings }) => ({ a, b, crossings })),
     topTraversals: numbers.topTraversals.map(({ wire, section, run }) => ({ wire, section, run: Math.round(run) })),
     topBendWires: numbers.topBendWires.map(({ wire, bends }) => ({ wire, bends })),
     topOverlapPairs: numbers.topOverlapPairs.map(({ a, b, overlap }) => ({ a, b, overlap: Math.round(overlap) })),
     topOffGridEnds: numbers.topOffGridEnds.map(({ wire, end, lane }) => ({ wire, end, lane })),
+    topJogWires: numbers.topJogWires.map(({ wire, jogs }) => ({ wire, jogs })),
   };
 }
 

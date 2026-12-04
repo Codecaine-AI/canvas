@@ -33,16 +33,23 @@ describe("climb tally 2-of-3 rule", () => {
 
 describe("climb tally verdict file", () => {
   test("reads a verdict on the brief's schema", () => {
-    expect(parseVerdict({ judge: "sol", pair: "b", prefer: "tie", reasons: ["same"], worstFault: "a crossing" }, "b"))
+    expect(parseVerdict({ judge: "sol", pair: "b", prefer: "tie", reasons: ["same"], worstFault: "a crossing" }, "b", "sol"))
       .toEqual({ judge: "sol", pair: "b", prefer: "tie", reasons: ["same"], worstFault: "a crossing" });
   });
 
+  const valid = { judge: "sol", pair: "b", prefer: "a", reasons: ["A: one bend less."], worstFault: "A: a crossing." };
   test.each([
-    [{ pair: "b", prefer: "after" }, `"prefer" must be "a", "b" or "tie", not "after"`],
-    [{ pair: "other", prefer: "a" }, `"pair" is "other", not "b"`],
+    [{ ...valid, prefer: "after" }, `"prefer" must be "a", "b" or "tie", not "after"`],
+    [{ ...valid, pair: "other" }, `"pair" is "other", not "b"`],
+    [{ ...valid, judge: "neon" }, `"judge" is "neon", not "sol"`],
+    [{ ...valid, judge: undefined }, `"judge" is undefined, not "sol"`],
+    [{ ...valid, reasons: [] }, `"reasons" must be 1 to 5 sentences`],
+    [{ ...valid, reasons: undefined }, `"reasons" must be 1 to 5 sentences`],
+    [{ ...valid, reasons: ["a", "b", "c", "d", "e", "f"] }, `"reasons" must be 1 to 5 sentences`],
+    [{ ...valid, worstFault: "" }, `"worstFault" must be one sentence`],
     [["a"], "not a JSON object"],
-  ])("refuses %p", (value, problem) => {
-    expect(parseVerdict(value, "b")).toBe(problem);
+  ])("refuses %p in sol.json", (value, problem) => {
+    expect(parseVerdict(value, "b", "sol")).toBe(problem);
   });
 });
 
@@ -62,13 +69,18 @@ describe("climb tally key", () => {
   });
 });
 
-/** A render folder with one board whose overview.png holds `marker`. */
-function renderFolder(root: string, name: string, boards: string[]): string {
+/**
+ * A render folder whose board views hold `<name>:<board>` in overview.png,
+ * a section crop, and a metadata.json that names the version (a file no
+ * judge may see).
+ */
+function renderFolder(root: string, name: string, boards: string[], mark = ""): string {
   const dir = join(root, name);
   for (const board of boards) {
     mkdirSync(join(dir, board, "view"), { recursive: true });
-    writeFileSync(join(dir, board, "view", "overview.png"), `${name}:${board}`);
+    writeFileSync(join(dir, board, "view", "overview.png"), `${name}:${board}${mark}`);
     writeFileSync(join(dir, board, "view", "section-s1.png"), `${name}:${board}:s1`);
+    writeFileSync(join(dir, board, "view", "metadata.json"), JSON.stringify({ version: name }));
   }
   return dir;
 }
@@ -87,7 +99,9 @@ afterEach(() => {
 
 const BOARDS = ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"];
 
-async function buildPairs(): Promise<{ out: string; key: Record<string, PairKey> }> {
+interface Built { root: string; before: string; after: string; out: string; key: Record<string, PairKey> }
+
+async function buildPairs(): Promise<Built> {
   // The source folders are named "before" and "after" so a leaked path shows.
   const root = mkdtempSync(join(tmpdir(), "climb-pairs-"));
   roots.push(root);
@@ -96,7 +110,26 @@ async function buildPairs(): Promise<{ out: string; key: Record<string, PairKey>
   const out = join(root, "pairs");
   // Alternate the side order, so both orders occur on every run.
   await Effect.runPromise(runPairs(["--before", before, "--after", after, "--out", out], (board) => BOARDS.indexOf(board) % 2 === 0));
-  return { out, key: JSON.parse(readFileSync(join(out, "key.json"), "utf8")) };
+  return { root, before, after, out, key: readKey(out) };
+}
+
+const readKey = (out: string): Record<string, PairKey> => JSON.parse(readFileSync(join(out, "key.json"), "utf8"));
+
+/** Write `judge`'s verdict for `board` into `file` (default: the judge's own file). */
+function writeVerdict(out: string, board: string, judge: string, prefer: "a" | "b" | "tie", file = judge): void {
+  writeFileSync(join(out, board, "verdicts", `${file}.json`), JSON.stringify({ judge, pair: board, prefer, reasons: ["r"], worstFault: "f" }));
+}
+
+/** The tally's line for `board`. The other boards have no verdicts, so the command itself fails. */
+async function tallyLine(out: string, board: string): Promise<string | undefined> {
+  const lines: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+  try {
+    await Effect.runPromise(runTally(["--dir", out]).pipe(Effect.result));
+  } finally {
+    spy.mockRestore();
+  }
+  return lines.find((line) => line.startsWith(`${board}:`));
 }
 
 describe("climb pairs blind layout", () => {
@@ -132,17 +165,43 @@ describe("climb tally end to end", () => {
     const board = BOARDS[0]!;
     // Every judge prefers the side that is really AFTER, so the board must say 3/3.
     const afterSide = key[board]!.a === "after" ? "a" : "b";
-    for (const judge of ["neon", "sol", "fable"]) {
-      writeFileSync(join(out, board, "verdicts", `${judge}.json`), JSON.stringify({ judge, pair: board, prefer: afterSide, reasons: ["r"], worstFault: "f" }));
-    }
-    const lines: string[] = [];
-    const spy = spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
-    try {
-      // The other boards have no verdicts yet, so tally exits with a failure.
-      await Effect.runPromise(runTally(["--dir", out]).pipe(Effect.result));
-    } finally {
-      spy.mockRestore();
-    }
-    expect(lines.find((line) => line.startsWith(`${board}:`))).toContain("3/3 prefer after");
+    for (const judge of ["neon", "sol", "fable"]) writeVerdict(out, board, judge, afterSide);
+    expect(await tallyLine(out, board)).toContain("3/3 prefer after");
+  });
+
+  test("one judge's verdict copied into another judge's file counts once", async () => {
+    const { out, key } = await buildPairs();
+    const board = BOARDS[0]!;
+    const afterSide = key[board]!.a === "after" ? "a" : "b";
+    writeVerdict(out, board, "sol", afterSide);
+    writeVerdict(out, board, "sol", afterSide, "neon");
+    // A file for a judge outside the three never votes.
+    writeVerdict(out, board, "gpt", afterSide);
+    const line = await tallyLine(out, board);
+    expect(line).toContain("1/3 prefer after (neon -, sol after, fable -) → INCOMPLETE");
+  });
+});
+
+describe("climb pairs rebuild", () => {
+  test("keeps each board's side order, so a verdict keeps naming the version its judge saw", async () => {
+    const built = await buildPairs();
+    const board = BOARDS[0]!;
+    const afterSide = built.key[board]!.a === "after" ? "a" : "b";
+    writeVerdict(built.out, board, "neon", afterSide);
+    writeVerdict(built.out, board, "sol", afterSide);
+    // The rebuild's coin gives every board the opposite order of the first build.
+    await Effect.runPromise(runPairs(["--before", built.before, "--after", built.after, "--out", built.out], (name) => BOARDS.indexOf(name) % 2 !== 0));
+    expect(readKey(built.out)).toEqual(built.key);
+    expect(await tallyLine(built.out, board)).toContain("2/3 prefer after (neon after, sol after, fable -) → AFTER");
+  });
+
+  test("deletes a board's verdicts when its images change", async () => {
+    const built = await buildPairs();
+    const [changed, same] = [BOARDS[0]!, BOARDS[1]!];
+    for (const board of [changed, same]) writeVerdict(built.out, board, "neon", "a");
+    renderFolder(built.root, "after", [changed], ":rerendered");
+    await Effect.runPromise(runPairs(["--before", built.before, "--after", built.after, "--out", built.out]));
+    expect(existsSync(join(built.out, changed, "verdicts", "neon.json"))).toBe(false);
+    expect(existsSync(join(built.out, same, "verdicts", "neon.json"))).toBe(true);
   });
 });

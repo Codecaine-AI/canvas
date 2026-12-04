@@ -32,12 +32,18 @@ const TOP_LONGEST = 3;
 const TOP_BENDS = 5;
 const TOP_OVERLAPS = 5;
 const TOP_OFF_GRID = 5;
+const TOP_JOGS = 5;
 /** Two runs this close (px) sit on one line; two ends this close sit on one spot. */
 const SAME_SPOT = 1;
 /** A lane further than this (px) from the agent grid is off it. */
 const OFF_GRID_TOLERANCE = 0.5;
-/** A segment shorter than this (px) is no segment; a run this flat is level. */
+/** A segment shorter than this (px) is no segment. */
 const EPSILON = 0.01;
+/**
+ * A segment whose ends differ by at most this (px) across its axis runs
+ * level or upright: the router's own tolerance for an orthogonal waypoint.
+ */
+const AXIS_TOLERANCE = 0.5;
 /**
  * A crossing of two wires that share a node counts only outside that node's
  * box grown by this margin: the router's 24px stub, where both wires leave it.
@@ -92,15 +98,39 @@ export interface LayoutNumbers {
    */
   crowdedEnds: number;
   /**
+   * Pins that two or more wires share: a spot on an object (ends within 1px
+   * of each other) where ends of at least 2 different wires sit. Each pin
+   * counts once however many ends stack on it; `crowdedEnds` counts the ends.
+   */
+  crowdedPins: number;
+  /**
    * Wire ends whose lane is off the 20px agent grid (more than 0.5px from a
-   * multiple). The lane is the fixed coordinate of the end's first segment:
-   * y when it runs level, x when it runs upright. A row end keeps its row's
-   * exact y by design, so its lane is the segment after its first bend (the
-   * jog); a row end with no bend is never off the grid.
+   * multiple). This measures a lane off the grid, not a visible jog: a
+   * straight wire between two boxes whose centres sit on the half grid is
+   * off it. The lane is the fixed coordinate of the end's first segment: y
+   * when it runs level, x when it runs upright. A row end keeps its row's
+   * exact y by design, so its lane is the segment after its first real turn
+   * (a 180° reversal is not a turn); a row end with no turn is never off the
+   * grid. A segment counts once per wire: when both ends read the same
+   * segment (a straight wire, or a row-to-row wire's middle lane), only the
+   * from end counts.
    */
   offGridEnds: number;
   /** The first off-grid ends in document order: wire, which end, and the lane. */
   topOffGridEnds: { wire: string; end: "from" | "to"; lane: number }[];
+  /**
+   * Visible jogs over all wires: a middle segment shorter than the 20px agent
+   * grid between two parallel segments running the same direction, so the
+   * wire steps a little sideways and carries on.
+   */
+  jogs: number;
+  /** The wires with the most jogs, most first (wires with none left out). */
+  topJogWires: { wire: string; jogs: number }[];
+  /**
+   * 180° reversals over all wires: a segment that doubles back along the
+   * line of the segment before it.
+   */
+  reversals: number;
 }
 
 /** The nodes two wires both end on. */
@@ -126,8 +156,29 @@ function simplified(points: readonly Point[]): Point[] {
   return out;
 }
 
+type Heading = "+x" | "-x" | "+y" | "-y";
+
+/** The way a → b runs when it runs level or upright (within the router's tolerance). */
+function heading(a: Point, b: Point): Heading | undefined {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.abs(dy) <= AXIS_TOLERANCE && Math.abs(dx) > AXIS_TOLERANCE) return dx > 0 ? "+x" : "-x";
+  if (Math.abs(dx) <= AXIS_TOLERANCE && Math.abs(dy) > AXIS_TOLERANCE) return dy > 0 ? "+y" : "-y";
+  return undefined;
+}
+
+const OPPOSITE: Record<Heading, Heading> = { "+x": "-x", "-x": "+x", "+y": "-y", "-y": "+y" };
+
 /** How the path a → b → c goes on at b: straight on, back on itself, or round a corner. */
 function turn(a: Point, b: Point, c: Point): "straight" | "back" | "corner" {
+  // Two level or upright segments: compare their headings, so a waypoint a
+  // fraction of a px off the line is no corner.
+  const first = heading(a, b);
+  const second = heading(b, c);
+  if (first && second) {
+    if (first === second) return "straight";
+    return OPPOSITE[first] === second ? "back" : "corner";
+  }
   const ux = b.x - a.x;
   const uy = b.y - a.y;
   const vx = c.x - b.x;
@@ -137,10 +188,25 @@ function turn(a: Point, b: Point, c: Point): "straight" | "back" | "corner" {
   return ux * vx + uy * vy > 0 ? "straight" : "back";
 }
 
-function bendCount(points: readonly Point[]): number {
+function turnCount(points: readonly Point[], kind: "corner" | "back"): number {
   let count = 0;
   for (let i = 2; i < points.length; i += 1) {
-    if (turn(points[i - 2]!, points[i - 1]!, points[i]!) === "corner") count += 1;
+    if (turn(points[i - 2]!, points[i - 1]!, points[i]!) === kind) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Jogs on a simplified path: a segment shorter than the agent grid whose
+ * neighbours run the same way, level or upright.
+ */
+function jogCount(points: readonly Point[]): number {
+  let count = 0;
+  for (let i = 1; i + 2 < points.length; i += 1) {
+    const before = heading(points[i - 1]!, points[i]!);
+    const after = heading(points[i + 1]!, points[i + 2]!);
+    const middle = Math.hypot(points[i + 1]!.x - points[i]!.x, points[i + 1]!.y - points[i]!.y);
+    if (before !== undefined && before === after && middle < AGENT_GRID) count += 1;
   }
   return count;
 }
@@ -149,10 +215,11 @@ function bendCount(points: readonly Point[]): number {
 interface Run { along: "x" | "y"; line: number; lo: number; hi: number }
 
 function runOf(a: Point, b: Point): Run | undefined {
-  if (Math.abs(a.y - b.y) <= EPSILON) {
+  const way = heading(a, b);
+  if (way === "+x" || way === "-x") {
     return { along: "x", line: (a.y + b.y) / 2, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x) };
   }
-  if (Math.abs(a.x - b.x) <= EPSILON) {
+  if (way === "+y" || way === "-y") {
     return { along: "y", line: (a.x + b.x) / 2, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y) };
   }
   return undefined;
@@ -167,7 +234,30 @@ function runsOf(points: readonly Point[]): Run[] {
   return runs;
 }
 
-/** Px two wires' runs share on one line, each stretch counted once. */
+/** Total length of a set of spans, each stretch covered once. */
+function unionLength(spans: readonly Run[]): number {
+  const sorted = [...spans].sort((x, y) => x.lo - y.lo || x.hi - y.hi);
+  let total = 0;
+  let lo = Number.NaN;
+  let hi = Number.NaN;
+  for (const span of sorted) {
+    if (span.lo <= hi) {
+      hi = Math.max(hi, span.hi);
+      continue;
+    }
+    if (hi > lo) total += hi - lo;
+    lo = span.lo;
+    hi = span.hi;
+  }
+  if (hi > lo) total += hi - lo;
+  return total;
+}
+
+/**
+ * Px two wires' runs share on one line, each stretch counted once. Symmetric
+ * in the two wires: a stretch sits at the mid-line of the two runs that make
+ * it, so swapping the wires gives the same stretches and the same total.
+ */
 function sharedRun(a: readonly Run[], b: readonly Run[]): number {
   const shared: Run[] = [];
   for (const p of a) {
@@ -175,37 +265,38 @@ function sharedRun(a: readonly Run[], b: readonly Run[]): number {
       if (p.along !== q.along || Math.abs(p.line - q.line) > SAME_SPOT) continue;
       const lo = Math.max(p.lo, q.lo);
       const hi = Math.min(p.hi, q.hi);
-      if (hi - lo > EPSILON) shared.push({ along: p.along, line: p.line, lo, hi });
+      if (hi - lo > EPSILON) shared.push({ along: p.along, line: (p.line + q.line) / 2, lo, hi });
     }
   }
   // One stretch can show up under several segment pairs (a wire that doubles
-  // back on itself): merge the stretches on one line before summing.
-  shared.sort((x, y) => x.along.localeCompare(y.along) || x.line - y.line || x.lo - y.lo);
+  // back on itself, or folds a fraction of a px either side of the other):
+  // group the stretches into lines, each line a chain of mid-lines no more
+  // than 1px apart, and count the union of each line's spans.
+  shared.sort((x, y) => x.along.localeCompare(y.along) || x.line - y.line || x.lo - y.lo || x.hi - y.hi);
   let total = 0;
-  let open: Run | undefined;
+  let line: Run[] = [];
   for (const run of shared) {
-    if (open && open.along === run.along && Math.abs(open.line - run.line) <= SAME_SPOT && run.lo <= open.hi) {
-      open.hi = Math.max(open.hi, run.hi);
-      continue;
+    const last = line[line.length - 1];
+    if (last && (last.along !== run.along || run.line - last.line > SAME_SPOT)) {
+      total += unionLength(line);
+      line = [];
     }
-    if (open) total += open.hi - open.lo;
-    open = { ...run };
+    line.push(run);
   }
-  if (open) total += open.hi - open.lo;
-  return total;
+  return total + unionLength(line);
 }
 
 /**
- * The lane of the end at points[0]: the fixed coordinate of its first
- * segment, or of the segment after the first bend for a row end. Undefined
- * when that segment is missing or runs on a slant.
+ * The segment that holds the lane of the end at points[0], as the index of
+ * its first point: the first segment, or for a row end the segment after the
+ * first real turn (a reversal is not one). Undefined for a row end with no turn.
  */
-function laneOf(points: readonly Point[], rowEnd: boolean): number | undefined {
-  const index = rowEnd ? 1 : 0;
-  const a = points[index];
-  const b = points[index + 1];
-  if (!a || !b) return undefined;
-  return runOf(a, b)?.line;
+function laneSegment(points: readonly Point[], rowEnd: boolean): number | undefined {
+  if (!rowEnd) return points.length >= 2 ? 0 : undefined;
+  for (let i = 1; i + 1 < points.length; i += 1) {
+    if (turn(points[i - 1]!, points[i]!, points[i + 1]!) === "corner") return i;
+  }
+  return undefined;
 }
 
 function offGrid(lane: number): boolean {
@@ -256,7 +347,14 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
 
   const shapes = routed.map(({ edge, points }) => {
     const path = simplified(points);
-    return { edge, path, runs: runsOf(path), bends: bendCount(path) };
+    return {
+      edge,
+      path,
+      runs: runsOf(path),
+      bends: turnCount(path, "corner"),
+      reversals: turnCount(path, "back"),
+      jogs: jogCount(path),
+    };
   });
 
   const overlaps: LayoutNumbers["topOverlapPairs"] = [];
@@ -276,15 +374,44 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
     && other.objectId === end.objectId
     && Math.hypot(other.point.x - end.point.x, other.point.y - end.point.y) <= SAME_SPOT)).length;
 
+  // Pins: the ends on each object, grouped into spots where each end is
+  // within 1px of another in the group. A pin is crowded when 2 wires share it.
+  let crowdedPins = 0;
+  const pinOf = ends.map((_, index) => index);
+  const root = (index: number): number => (pinOf[index] === index ? index : (pinOf[index] = root(pinOf[index]!)));
+  for (let i = 0; i < ends.length; i += 1) {
+    for (let j = i + 1; j < ends.length; j += 1) {
+      const a = ends[i]!;
+      const b = ends[j]!;
+      if (a.objectId === b.objectId && Math.hypot(a.point.x - b.point.x, a.point.y - b.point.y) <= SAME_SPOT) {
+        pinOf[root(j)] = root(i);
+      }
+    }
+  }
+  const wiresByPin = new Map<number, Set<string>>();
+  ends.forEach((end, index) => {
+    const pin = root(index);
+    wiresByPin.set(pin, (wiresByPin.get(pin) ?? new Set()).add(end.wire));
+  });
+  for (const wires of wiresByPin.values()) if (wires.size >= 2) crowdedPins += 1;
+
   const offGridEnds: LayoutNumbers["topOffGridEnds"] = [];
   for (const { edge, path } of shapes) {
+    // Segment i of the path is segment (last - 1 - i) read from the to end.
+    const last = path.length - 1;
+    let fromSegment: number | undefined;
     for (const end of ["from", "to"] as const) {
       const endpoint = edge[end];
       const object = objectsById.get(endpoint.objectId);
       const other = objectsById.get(edge[end === "from" ? "to" : "from"].objectId);
       const rowEnd = object !== undefined && other !== undefined
         && rowEndResolution(endpoint, object, other, canvasStyle)?.kind === "row";
-      const lane = laneOf(end === "from" ? path : [...path].reverse(), rowEnd);
+      const read = laneSegment(end === "from" ? path : [...path].reverse(), rowEnd);
+      if (read === undefined) continue;
+      const segment = end === "from" ? read : last - 1 - read;
+      if (end === "from") fromSegment = segment;
+      else if (segment === fromSegment) continue;
+      const lane = runOf(path[segment]!, path[segment + 1]!)?.line;
       if (lane !== undefined && offGrid(lane)) offGridEnds.push({ wire: edge.id, end, lane });
     }
   }
@@ -317,8 +444,16 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
       .sort((x, y) => y.overlap - x.overlap || x.a.localeCompare(y.a) || x.b.localeCompare(y.b))
       .slice(0, TOP_OVERLAPS),
     crowdedEnds,
+    crowdedPins,
     offGridEnds: offGridEnds.length,
     topOffGridEnds: offGridEnds.slice(0, TOP_OFF_GRID),
+    jogs: shapes.reduce((total, shape) => total + shape.jogs, 0),
+    topJogWires: shapes
+      .filter((shape) => shape.jogs > 0)
+      .map((shape) => ({ wire: shape.edge.id, jogs: shape.jogs }))
+      .sort((x, y) => y.jogs - x.jogs || x.wire.localeCompare(y.wire))
+      .slice(0, TOP_JOGS),
+    reversals: shapes.reduce((total, shape) => total + shape.reversals, 0),
   };
 }
 
