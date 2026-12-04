@@ -9,7 +9,8 @@ The order is random. A is not older or newer than B. Do not guess which view is 
 The lead gives you a pair folder, `<pairs dir>/<pair>/`, and your judge name (`neon`, `sol` or `fable`).
 
 - `a/overview.png` and `b/overview.png`: the whole board.
-- `a/section-<id>.png` and `b/section-<id>.png`: one crop per top-level section at real size (1:1 world scale). Wires that leave a section stop at the crop edge.
+- `a/section-<nn>-<id>.png` and `b/section-<nn>-<id>.png`: crops of the sections at real size (1:1 world scale). Each top-level section gets one. A page frame or a section that holds only one section also gets a crop for each section inside it. The same file name in A and B shows the same section. Wires that leave a section stop at the crop edge.
+- `a/tile-<r>-<c>.png` and `b/tile-<r>-<c>.png`: only on a large board with no inner sections. The 4 tiles split the board 2 by 2 at real size.
 - `pair.json`: the file lists and where you write your verdict.
 
 Open only the files in your pair folder, and this brief. Never open `key.json`, which is in the parent folder. Do not read any other file outside your pair folder: no board JSON, metrics, other verdicts or other pairs.

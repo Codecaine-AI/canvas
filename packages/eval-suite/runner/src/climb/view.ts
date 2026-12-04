@@ -4,20 +4,28 @@
  * overview for the flow and the crops for the wires, chips and gaps the
  * overview scales down.
  *
- * - `view/section-<id>.png`, one per section `viewSections` picks. A crop is
- *   the engine's section view (`renderSectionView`): the section, all it
- *   holds, and its own padding (24 world px plus the title chip). Wires that
- *   leave the section draw up to the crop edge.
+ * - `view/section-<nn>-<slug>.png`, one per section `viewSections` picks. `nn`
+ *   is the crop's position (1-based, zero-padded), so two ids that differ only
+ *   in case never share a file on a case-insensitive disk. `slug` is the
+ *   lowercased id with unsafe characters replaced. A crop is the engine's
+ *   section view (`renderSectionView`): the section, all it holds, and its own
+ *   padding (24 world px plus the title chip). Wires that leave the section
+ *   draw up to the crop edge.
  * - `view/tile-<row>-<col>.png`, a 2-by-2 grid of the whole board, when the
  *   board has no inner section to crop (no section, or one page frame with no
  *   section inside) and its long edge is over JUDGE_PNG_MAX_EDGE. There the
  *   overview scales down and a page frame crop is the same scaled board.
+ *
+ * VIEW_PNG names these files. Nothing else in a view folder reaches a judge.
  */
-import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { lstatSync, readdirSync } from "node:fs";
+import { rename } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 import { Console, Effect } from "effect";
 
 import { JUDGE_PNG_MAX_EDGE } from "../../../../canvas/src/render/judge-size.ts";
-import { makeDir, messageOf, removeTree, writeBytes } from "../lib/files.ts";
+import { InvalidInput, IoFailed, makeDir, messageOf, removeTree, writeBytes } from "../lib/files.ts";
 
 interface WorldRect { x: number; y: number; width: number; height: number }
 
@@ -55,33 +63,33 @@ function descendantIds(objects: readonly SectionLike[], id: string): Set<string>
 }
 
 /**
- * The sections a judge view crops: the top-level sections. A lone section
- * gives way to its child sections only when it is a wrapper:
+ * The sections a judge view crops, parents before their children:
  *
- * - a page frame (it holds every object on the board but its own ancestors)
- *   with 2 or more child sections, or
- * - a section whose only direct content is one child section.
+ * - every top-level section, and
+ * - the child sections of every expanded section, at any depth.
  *
- * A lone section that holds one child section beside other content, or that
- * sits beside loose objects, is a real section and keeps its own crop.
+ * A section expands when it is a page frame (it holds every object on the
+ * board but its own ancestors) or when its only direct content is one child
+ * section. An expanded section keeps its own crop: a child crop never stands
+ * in for its parent, because the parent crop alone shows the parent's edges
+ * and the wires that cross them.
  */
 export function viewSections<T extends SectionLike>(objects: readonly T[]): T[] {
   const sections = objects.filter((object) => object.type === "section");
   const childSections = (id: string | null) => sections.filter((section) => (section.parentId ?? null) === id);
-  let picked = childSections(null);
-  const ancestors = new Set<string>();
-  while (picked.length === 1) {
-    const lone = picked[0]!;
-    const children = childSections(lone.id);
-    if (children.length === 0) break;
-    const held = descendantIds(objects, lone.id);
-    const pageFrame = objects.every((object) => object.id === lone.id || ancestors.has(object.id) || held.has(object.id));
-    const directContent = objects.filter((object) => object.parentId === lone.id).length;
-    const wrapper = (pageFrame && children.length >= 2) || directContent === 1;
-    if (!wrapper) break;
-    ancestors.add(lone.id);
-    picked = children;
-  }
+  const picked: T[] = [];
+  const visit = (section: T, ancestors: ReadonlySet<string>) => {
+    picked.push(section);
+    const children = childSections(section.id);
+    if (children.length === 0) return;
+    const held = descendantIds(objects, section.id);
+    const pageFrame = objects.every((object) => object.id === section.id || ancestors.has(object.id) || held.has(object.id));
+    const wrapper = objects.filter((object) => object.parentId === section.id).length === 1;
+    if (!pageFrame && !wrapper) return;
+    const inner = new Set([...ancestors, section.id]);
+    for (const child of children) visit(child, inner);
+  };
+  for (const top of childSections(null)) visit(top, new Set());
   return picked;
 }
 
@@ -125,8 +133,19 @@ function objectsOf(document: unknown): SectionLike[] {
     && typeof (object as { type?: unknown }).type === "string");
 }
 
-/** A file-name-safe form of an object id. */
-const safeId = (id: string): string => id.replace(/[^A-Za-z0-9._-]+/g, "_");
+/** The judge view images: the overview, section crops and board tiles. */
+export const VIEW_PNG = /^(overview|section-.+|tile-\d+-\d+)\.png$/;
+
+/**
+ * The file name (no extension) of the section crop at `index` (0-based) of
+ * `count`: `section-<nn>-<slug>`. The position keeps names apart on a
+ * case-insensitive disk. The slug is only for the reader.
+ */
+function sectionCropName(id: string, index: number, count: number): string {
+  const nn = String(index + 1).padStart(Math.max(2, String(count).length), "0");
+  const slug = id.toLowerCase().replace(/[^a-z0-9._-]+/g, "_").replace(/^[._]+/, "").slice(0, 60) || "section";
+  return `section-${nn}-${slug}`;
+}
 
 /** The output width that draws `rect` at 1:1, or scaled down only past the rasterizer's edge bound. */
 const cropWidth = (rect: WorldRect): number =>
@@ -167,7 +186,8 @@ function cropsOf(canvas: ViewModules, document: unknown, canvasStyle: unknown): 
     const camera = boardCamera(canvas, document, canvasStyle);
     if (tilesBoard(objects, Math.max(camera.width, camera.height))) return boardTiles(camera);
   }
-  return viewSections(objects).map((section) => ({ name: `section-${safeId(section.id)}`, section: section.id }));
+  const sections = viewSections(objects);
+  return sections.map((section, index) => ({ name: sectionCropName(section.id, index, sections.length), section: section.id }));
 }
 
 function renderCrop(canvas: ViewModules, document: unknown, crop: Crop, canvasStyle: unknown) {
@@ -213,3 +233,55 @@ export const writeJudgeView = Effect.fn("writeJudgeView")(function* (options: {
   }
   return files;
 });
+
+/**
+ * Run `write` into a fresh temp folder beside `out`, then rename the temp
+ * folder to `out`. The judge view commands (`climb pairs`, `climb frozen
+ * render`, `climb frozen tighten`) write only through this, so an output
+ * folder is always one whole run:
+ *
+ * - An `out` that exists and is not an empty folder is refused before any
+ *   write, with an InvalidInput that names it. Nothing is merged or rebuilt.
+ * - `write` returns whether every board succeeded. Only then is the temp
+ *   folder renamed to `out`. A failed or interrupted run leaves no `out`.
+ *
+ * Returns `write`'s result.
+ */
+export const writeFreshOut = <A, E, R>(
+  out: string,
+  write: (temp: string) => Effect.Effect<{ readonly published: boolean; readonly result: A }, E, R>,
+) =>
+  Effect.gen(function* () {
+    yield* refuseUsedOut(out);
+    const temp = resolve(dirname(out), `.${basename(out)}.tmp-${randomUUID()}`);
+    return yield* Effect.gen(function* () {
+      yield* makeDir(temp);
+      const run = yield* write(temp);
+      if (run.published) {
+        yield* Effect.tryPromise({ try: () => rename(temp, out), catch: (cause) => new IoFailed({ path: out, cause }) });
+      }
+      return run.result;
+    }).pipe(Effect.ensuring(removeTree(temp).pipe(Effect.ignore)));
+  });
+
+/** Fail with an InvalidInput when `out` exists and is not an empty folder. */
+const refuseUsedOut = (out: string) =>
+  Effect.gen(function* () {
+    const used = yield* Effect.try({
+      try: () => {
+        let stat;
+        try {
+          stat = lstatSync(out);
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+          throw cause;
+        }
+        if (!stat.isDirectory()) return "is not a folder";
+        return readdirSync(out).length > 0 ? "is not empty" : undefined;
+      },
+      catch: (cause) => new IoFailed({ path: out, cause }),
+    });
+    if (used !== undefined) {
+      return yield* new InvalidInput({ message: `--out ${out} ${used}. Each run writes a fresh output folder: pass a new --out, or remove this one.` });
+    }
+  });

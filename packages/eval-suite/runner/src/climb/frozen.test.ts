@@ -1,10 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import { listBoards, runFreeze, runFrozenTighten } from "./frozen.ts";
+import { listBoards, runFreeze, runFrozenRender, runFrozenTighten } from "./frozen.ts";
 import { CANVAS_REPO_ROOT } from "./paths.ts";
 
 /** A round 0 with two draws of one brief, as `climb draw --draws 2` leaves it. */
@@ -88,11 +88,12 @@ describe("climb frozen --from", () => {
       return dir;
     }],
     ["a manifest that is not JSON", (dir: string) => { writeFileSync(join(dir, "manifest.json"), "{"); return dir; }],
-  ])("fails with InvalidInput for %s", async (_name, make) => {
+  ])("fails with InvalidInput naming the path for %s", async (_name, make) => {
     const dir = mkdtempSync(join(tmpdir(), "climb-from-"));
     try {
       const result = await Effect.runPromise(listBoards(make(dir)).pipe(Effect.result));
       expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+      expect(result._tag === "Failure" && result.failure.message).toContain(dir);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -125,6 +126,45 @@ function frozenSet(boards: Record<string, boolean>): string {
   }
   return set;
 }
+
+/** Run `climb frozen render` of the set into `<set>/out` with this checkout's engine; the command result. */
+async function render(set: string) {
+  const spy = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    return await Effect.runPromise(runFrozenRender(["--from", join(set, "set"), "--out", join(set, "out"), "--canvas-root", CANVAS_REPO_ROOT]).pipe(Effect.result));
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe("climb frozen render fresh output", () => {
+  test("refuses an --out that holds files, names it, and leaves it as it was", async () => {
+    const set = frozenSet({ looped: true });
+    try {
+      mkdirSync(join(set, "out", "gone"), { recursive: true });
+      writeFileSync(join(set, "out", "gone", "metrics.json"), "old");
+      const result = await render(set);
+      expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+      expect(result._tag === "Failure" && result.failure.message).toContain(join(set, "out"));
+      expect(readdirSync(join(set, "out"))).toEqual(["gone"]);
+      expect(readFileSync(join(set, "out", "gone", "metrics.json"), "utf8")).toBe("old");
+    } finally {
+      rmSync(set, { recursive: true, force: true });
+    }
+  });
+
+  test("a run where one board does not render leaves no --out and no temp folder", async () => {
+    const set = frozenSet({ looped: true, broken: true });
+    try {
+      writeFileSync(join(set, "set", "broken", "three.canvas.json"), "{");
+      const result = await render(set);
+      expect(result._tag === "Failure" && result.failure._tag).toBe("CommandFailed");
+      expect(readdirSync(set)).toEqual(["set"]);
+    } finally {
+      rmSync(set, { recursive: true, force: true });
+    }
+  });
+});
 
 /** Run `climb frozen tighten` with this checkout as both engines; the printed lines and the command result. */
 async function tighten(set: string) {

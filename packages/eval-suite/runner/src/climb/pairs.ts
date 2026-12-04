@@ -6,7 +6,7 @@
  * folder per board. The judging is blind: the two views are named `a` and `b`,
  * and a random side order per board (crypto random) decides which is BEFORE.
  *
- *   <out>/<board>/a/        view A (overview.png, section-<id>.png or tile-<r>-<c>.png)
+ *   <out>/<board>/a/        view A (overview.png, section-<nn>-<slug>.png or tile-<r>-<c>.png)
  *   <out>/<board>/b/        view B
  *   <out>/<board>/pair.json the manifest: file lists and verdict paths only
  *   <out>/<board>/verdicts/ one `<judge>.json` per judge, written by the judge
@@ -18,22 +18,27 @@
  * AFTER wins a board when at least 2 of the 3 judges prefer it.
  *
  * A verdict counts only from a JUDGES file whose `judge` field names that
- * same judge, with the brief's required fields.
+ * same judge, with the brief's required fields. Tally counts only the boards
+ * key.json lists, and each must have its a/ and b/ folders.
  *
- * A rebuild into an existing pairs folder keeps each board's side order from
- * key.json, so a verdict keeps meaning the side the judge saw. When a board's
- * images change, the rebuild deletes that board's verdicts.
+ * `pairs` never rebuilds: it refuses an --out that exists and is not empty,
+ * and publishes the whole pairs folder at once, only when every board was
+ * copied (`writeFreshOut`). So the images of a pairs folder never change
+ * after a judge has seen them. Only regular files that VIEW_PNG names are
+ * copied: a symlink or folder in a view is skipped.
  *
  * `--before-sub` and `--after-sub` name a folder inside each board folder,
  * for `climb frozen tighten` output: `--before-sub old --after-sub new`.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { randomInt } from "node:crypto";
-import { join, resolve } from "node:path";
+import { constants, existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { copyFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { Console, Effect } from "effect";
 
-import { CommandFailed, InvalidInput, IoFailed, MissingPath, copyTree, makeDir, parseJsonRaw, readText, removeTree, writeText } from "../lib/files.ts";
+import { CommandFailed, InvalidInput, IoFailed, MissingPath, makeDir, parseJson, parseJsonRaw, readText, writeText } from "../lib/files.ts";
 import { parseFlags } from "./paths.ts";
+import { VIEW_PNG, writeFreshOut } from "./view.ts";
 
 /** The pair judges, one agent each. */
 export const JUDGES = ["neon", "sol", "fable"] as const;
@@ -110,6 +115,7 @@ export function parseKeyFile(value: unknown): KeyFile | string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "not a JSON object";
   const key: KeyFile = {};
   for (const [board, entry] of Object.entries(value)) {
+    if (board === "" || board === "." || board === ".." || /[/\\]/.test(board)) return `board "${board}" is not a folder name`;
     const sides = entry as Partial<Record<Side, unknown>> | null;
     const a = sides?.a;
     const b = sides?.b;
@@ -143,52 +149,49 @@ export function tallyPair(verdicts: Partial<Record<JudgeName, ResolvedVerdict>>)
   return { after, before: count("before"), tie: count("tie"), missing, outcome };
 }
 
-/** The names of the sub-folders of `dir` that hold the relative path `marker`, sorted. A failed read is an IoFailed. */
-const foldersWith = (dir: string, marker: string) =>
+/** True when `path` is a regular file, not a symlink or folder. */
+const isRegularFile = (path: string): boolean => {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The board folders of a render folder whose judge view has a regular
+ * `overview.png` (in `<board>/<sub>/view/` when `sub` is set), by name, sorted.
+ */
+const viewBoards = (dir: string, sub: string) =>
   Effect.try({
     try: () => readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(resolve(dir, entry.name, marker)))
+      .filter((entry) => entry.isDirectory() && isRegularFile(resolve(dir, entry.name, sub, "view", "overview.png")))
       .map((entry) => entry.name)
       .sort(),
     catch: (cause) => new IoFailed({ path: dir, cause }),
   });
 
-/** The board folders of a render folder that hold a judge view (in `<board>/<sub>/view/` when `sub` is set), by name. */
-const viewBoards = (dir: string, sub: string) => foldersWith(dir, join(sub, "view", "overview.png"));
-
-/** The judge view images: the overview, section crops and board tiles. Nothing else in a view folder reaches a judge. */
-const VIEW_PNG = /^(overview|section-.+|tile-\d+-\d+)\.png$/;
-
-/** The judge view images in `dir`, sorted. */
+/** The judge view images in `dir`: regular files that VIEW_PNG names, sorted. */
 const viewPngs = (dir: string) =>
   Effect.try({
-    try: () => existsSync(dir) ? readdirSync(dir).filter((name) => VIEW_PNG.test(name)).sort() : [],
+    try: () => readdirSync(dir).filter((name) => VIEW_PNG.test(name) && isRegularFile(resolve(dir, name))).sort(),
     catch: (cause) => new IoFailed({ path: dir, cause }),
   });
 
-/** Each judge view image in `dir`, by name, with its bytes. */
-const viewImages = (dir: string) =>
-  viewPngs(dir).pipe(Effect.flatMap((names) =>
-    Effect.try({
-      try: () => new Map(names.map((name) => [name, readFileSync(resolve(dir, name))])),
-      catch: (cause) => new IoFailed({ path: dir, cause }),
-    })));
+/** Copy one regular file. Fails when `to` exists. */
+const copyRegularFile = (from: string, to: string) =>
+  Effect.tryPromise({ try: () => copyFile(from, to, constants.COPYFILE_EXCL), catch: (cause) => new IoFailed({ path: from, cause }) });
 
-const sameImages = (a: Map<string, Buffer>, b: Map<string, Buffer>): boolean =>
-  a.size === b.size && [...a].every(([name, bytes]) => b.get(name)?.equals(bytes) === true);
-
-/** key.json of a pairs folder, or an empty key when the folder has none yet. */
-const readKey = Effect.fn("readKey")(function* (path: string) {
-  if (!existsSync(path)) return {} as KeyFile;
-  const parsed = parseKeyFile(yield* readText(path).pipe(Effect.flatMap(parseJsonRaw)));
-  if (typeof parsed === "string") return yield* new InvalidInput({ message: `${path}: ${parsed}` });
-  return parsed;
-});
+/** A JSON file's value. Bad JSON fails with an InvalidInput that names the file. */
+const readJson = (path: string) => readText(path).pipe(Effect.flatMap((text) => parseJson(text, path)));
 
 /** A fair coin: true puts the BEFORE view in `a/`. */
 const fairCoin = (): boolean => randomInt(2) === 0;
 
-/** `climb pairs --before <dir> --after <dir> --out <dir>`. `beforeIsA` decides each board's side order. */
+/**
+ * `climb pairs --before <dir> --after <dir> --out <dir>`. `beforeIsAFor`
+ * decides each board's side order. `--out` must not exist or be empty.
+ */
 export const runPairs = Effect.fn("runPairs")(function* (argv: string[], beforeIsAFor: (board: string) => boolean = fairCoin) {
   const flags = yield* parseFlags(argv, ["--before", "--after", "--out", "--before-sub", "--after-sub"]);
   const sub = { before: flags.get("--before-sub") ?? "", after: flags.get("--after-sub") ?? "" };
@@ -209,76 +212,75 @@ export const runPairs = Effect.fn("runPairs")(function* (argv: string[], beforeI
   }
   if (both.length === 0) return yield* new MissingPath({ message: "No board has a view on both sides (run climb render or climb frozen render first)" });
 
-  // A rebuild keeps every board's side order and adds the new boards.
-  const key: KeyFile = yield* readKey(resolve(paths.out, KEY_FILE));
-  for (const board of both) {
-    const dir = resolve(paths.out, board);
-    // Which version is view A is a coin flip per new board. Only key.json records it.
-    const kept = key[board];
-    const pairKey: PairKey = kept ?? (beforeIsAFor(board) ? { a: "before", b: "after" } : { a: "after", b: "before" });
-    key[board] = pairKey;
-    let changed = kept === undefined;
-    const files: Record<Side, string[]> = { a: [], b: [] };
-    for (const side of ["a", "b"] as const) {
-      const version = pairKey[side];
-      const sideDir = resolve(dir, side);
-      const old = yield* viewImages(sideDir);
-      yield* removeTree(sideDir);
-      yield* makeDir(sideDir);
-      const viewDir = resolve(paths[version], board, sub[version], "view");
-      files[side] = yield* viewPngs(viewDir);
-      for (const name of files[side]) yield* copyTree(resolve(viewDir, name), resolve(sideDir, name));
-      if (!sameImages(old, yield* viewImages(sideDir))) changed = true;
+  yield* writeFreshOut(paths.out, (temp) => Effect.gen(function* () {
+    const key: KeyFile = {};
+    for (const board of both) {
+      // Which version is view A is a coin flip per board. Only key.json records it.
+      const pairKey: PairKey = beforeIsAFor(board) ? { a: "before", b: "after" } : { a: "after", b: "before" };
+      key[board] = pairKey;
+      const dir = resolve(temp, board);
+      const files: Record<Side, string[]> = { a: [], b: [] };
+      for (const side of ["a", "b"] as const) {
+        const version = pairKey[side];
+        const viewDir = resolve(paths[version], board, sub[version], "view");
+        yield* makeDir(resolve(dir, side));
+        files[side] = yield* viewPngs(viewDir);
+        for (const name of files[side]) yield* copyRegularFile(resolve(viewDir, name), resolve(dir, side, name));
+      }
+      yield* makeDir(resolve(dir, "verdicts"));
+      const manifest: PairManifest = {
+        pair: board,
+        a: { files: files.a },
+        b: { files: files.b },
+        verdicts: Object.fromEntries(JUDGES.map((judge) => [judge, verdictPath(judge)])) as Record<JudgeName, string>,
+      };
+      yield* writeText(resolve(dir, "pair.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+      yield* Console.log(`${board}: pair ready · A ${manifest.a.files.length} PNGs · B ${manifest.b.files.length} PNGs`);
     }
-    // A verdict is about the images its judge saw. New images void it.
-    if (changed && existsSync(resolve(dir, "verdicts"))) {
-      yield* removeTree(resolve(dir, "verdicts"));
-      if (kept !== undefined) yield* Console.log(`${board}: images changed, verdicts deleted`);
-    }
-    yield* removeTree(resolve(dir, "before"));
-    yield* removeTree(resolve(dir, "after"));
-    yield* makeDir(resolve(dir, "verdicts"));
-    const manifest: PairManifest = {
-      pair: board,
-      a: { files: files.a },
-      b: { files: files.b },
-      verdicts: Object.fromEntries(JUDGES.map((judge) => [judge, verdictPath(judge)])) as Record<JudgeName, string>,
-    };
-    yield* writeText(resolve(dir, "pair.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-    yield* Console.log(`${board}: pair ready · A ${manifest.a.files.length} PNGs · B ${manifest.b.files.length} PNGs`);
-  }
-  yield* writeText(resolve(paths.out, KEY_FILE), `${JSON.stringify(key, null, 2)}\n`);
+    yield* writeText(resolve(temp, KEY_FILE), `${JSON.stringify(key, null, 2)}\n`);
+    return { published: true, result: undefined };
+  }));
   yield* Console.log(`${both.length} pairs in ${paths.out}. Each judge writes <pair>/verdicts/<${JUDGES.join("|")}>.json. The a/b key is in ${resolve(paths.out, KEY_FILE)}: judges must not open it.`);
 });
 
-/** `climb tally --dir <pairs dir>`. Exits 1 while a verdict is missing or invalid. */
+/**
+ * `climb tally --dir <pairs dir>`. Counts the boards key.json lists, and only
+ * those: each must have its a/ and b/ folders. Exits 1 while a verdict is
+ * missing or invalid.
+ */
 export const runTally = Effect.fn("runTally")(function* (argv: string[]) {
   const flags = yield* parseFlags(argv, ["--dir"]);
   const dirFlag = flags.get("--dir");
   if (dirFlag === undefined) return yield* new InvalidInput({ message: "--dir is required" });
   const dir = resolve(dirFlag);
   if (!existsSync(dir)) return yield* new MissingPath({ message: `No folder: ${dir}` });
-  const pairs = yield* foldersWith(dir, "pair.json");
-  if (pairs.length === 0) return yield* new MissingPath({ message: `No pair folders in ${dir}` });
+  if (!statSync(dir).isDirectory()) return yield* new InvalidInput({ message: `Not a folder: ${dir}` });
 
   const keyPath = resolve(dir, KEY_FILE);
   if (!existsSync(keyPath)) return yield* new MissingPath({ message: `No ${KEY_FILE} in ${dir} (run climb pairs first)` });
-  const parsedKey = parseKeyFile(yield* readText(keyPath).pipe(Effect.flatMap(parseJsonRaw)));
-  if (typeof parsedKey === "string") return yield* new InvalidInput({ message: `${keyPath}: ${parsedKey}` });
+  const key = parseKeyFile(yield* readJson(keyPath));
+  if (typeof key === "string") return yield* new InvalidInput({ message: `${keyPath}: ${key}` });
+  const pairs = Object.keys(key).sort();
+  if (pairs.length === 0) return yield* new InvalidInput({ message: `${keyPath}: lists no boards` });
+  const incomplete = pairs.flatMap((pair) =>
+    (["a", "b"] as const).filter((side) => !existsSync(resolve(dir, pair, side)) || !statSync(resolve(dir, pair, side)).isDirectory())
+      .map((side) => resolve(dir, pair, side)));
+  if (incomplete.length > 0) {
+    return yield* new MissingPath({ message: `${keyPath} lists boards without their view folders: ${incomplete.join(", ")}` });
+  }
 
   const outcomes = { after: 0, "not-after": 0, incomplete: 0 };
   for (const pair of pairs) {
+    const pairKey = key[pair]!;
     const verdicts: Partial<Record<JudgeName, ResolvedVerdict>> = {};
     const notes: string[] = [];
-    const pairKey = parsedKey[pair];
-    if (pairKey === undefined) notes.push(`no entry for "${pair}" in ${KEY_FILE}`);
     for (const judge of JUDGES) {
       const path = resolve(dir, pair, verdictPath(judge));
       if (!existsSync(path)) continue;
       const parsed = yield* readText(path).pipe(Effect.flatMap(parseJsonRaw), Effect.map((value) => parseVerdict(value, pair, judge)), Effect.result);
       const verdict = parsed._tag === "Failure" ? parsed.failure.message : parsed.success;
-      if (typeof verdict === "string") notes.push(`${judge}: invalid verdict (${verdict})`);
-      else if (pairKey !== undefined) verdicts[judge] = resolveVerdict(verdict, pairKey);
+      if (typeof verdict === "string") notes.push(`${judge}: invalid verdict in ${path} (${verdict})`);
+      else verdicts[judge] = resolveVerdict(verdict, pairKey);
     }
     const tally = tallyPair(verdicts);
     outcomes[tally.outcome] += 1;

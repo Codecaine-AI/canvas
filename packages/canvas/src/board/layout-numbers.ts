@@ -116,12 +116,15 @@ export interface LayoutNumbers {
    * from end counts.
    */
   offGridEnds: number;
-  /** The first off-grid ends in document order: wire, which end, and the lane. */
+  /**
+   * The first off-grid ends in wire order, a wire's two ends lowest lane
+   * first: wire, which end, and the lane.
+   */
   topOffGridEnds: { wire: string; end: "from" | "to"; lane: number }[];
   /**
    * Visible jogs over all wires: a middle segment shorter than the 20px agent
-   * grid between two parallel segments running the same direction, so the
-   * wire steps a little sideways and carries on.
+   * grid, perpendicular to both neighbours, where both neighbours run the
+   * same direction, so the wire steps a little sideways and carries on.
    */
   jogs: number;
   /** The wires with the most jogs, most first (wires with none left out). */
@@ -132,6 +135,10 @@ export interface LayoutNumbers {
    */
   reversals: number;
 }
+// Every shape number (bends, overlap, crowded ends and pins, off-grid ends,
+// jogs and reversals) reads a wire's normalized path, never its raw points:
+// the path is symmetric under reversal, so these numbers do not depend on
+// which end a wire is drawn from.
 
 /** The nodes two wires both end on. */
 function sharedEnds(a: InteractiveCanvasConnection, b: InteractiveCanvasConnection): string[] {
@@ -143,70 +150,150 @@ function insideRect(point: Point, rect: Rect): boolean {
   return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height;
 }
 
-/** The polyline with zero-length segments dropped and straight-through points merged. */
-function simplified(points: readonly Point[]): Point[] {
-  const out: Point[] = [];
-  for (const point of points) {
-    const last = out[out.length - 1];
-    if (last && Math.hypot(point.x - last.x, point.y - last.y) < EPSILON) continue;
-    const before = out[out.length - 2];
-    if (before && last && turn(before, last, point) === "straight") out.pop();
-    out.push(point);
-  }
-  return out;
-}
-
 type Heading = "+x" | "-x" | "+y" | "-y";
-
-/** The way a → b runs when it runs level or upright (within the router's tolerance). */
-function heading(a: Point, b: Point): Heading | undefined {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  if (Math.abs(dy) <= AXIS_TOLERANCE && Math.abs(dx) > AXIS_TOLERANCE) return dx > 0 ? "+x" : "-x";
-  if (Math.abs(dx) <= AXIS_TOLERANCE && Math.abs(dy) > AXIS_TOLERANCE) return dy > 0 ? "+y" : "-y";
-  return undefined;
-}
 
 const OPPOSITE: Record<Heading, Heading> = { "+x": "-x", "-x": "+x", "+y": "-y", "-y": "+y" };
 
-/** How the path a → b → c goes on at b: straight on, back on itself, or round a corner. */
-function turn(a: Point, b: Point, c: Point): "straight" | "back" | "corner" {
-  // Two level or upright segments: compare their headings, so a waypoint a
-  // fraction of a px off the line is no corner.
-  const first = heading(a, b);
-  const second = heading(b, c);
-  if (first && second) {
-    if (first === second) return "straight";
-    return OPPOSITE[first] === second ? "back" : "corner";
+/**
+ * One segment of a normalized path. A level or upright segment has a
+ * heading and sits on its lane: both ends share the lane coordinate (y when
+ * it runs level, x when it runs upright). A diagonal segment has no heading.
+ */
+interface Segment { from: Point; to: Point; heading: Heading | undefined }
+
+/**
+ * A routed wire as every shape number reads it: its segments, and its two
+ * ends. Normalizing it is symmetric under reversal: the wire read from its
+ * other end gives the same segments, reversed.
+ */
+interface NormalPath { segments: Segment[]; start: Point; end: Point }
+
+/**
+ * The way a → b runs: level when it drifts at most the router's 0.5px
+ * orthogonal tolerance across y and runs further along x than across it,
+ * upright by the mirror rule, else diagonal (undefined).
+ */
+function heading(a: Point, b: Point): Heading | undefined {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.abs(dy) <= AXIS_TOLERANCE && Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "+x" : "-x";
+  if (Math.abs(dx) <= AXIS_TOLERANCE && Math.abs(dy) > Math.abs(dx)) return dy > 0 ? "+y" : "-y";
+  return undefined;
+}
+
+const alongX = (way: Heading) => way === "+x" || way === "-x";
+
+/** Two diagonal steps that run on one line, the same way. */
+function sameLine(a: Segment, b: Segment): boolean {
+  const ux = a.to.x - a.from.x;
+  const uy = a.to.y - a.from.y;
+  const vx = b.to.x - b.from.x;
+  const vy = b.to.y - b.from.y;
+  const sine = (ux * vy - uy * vx) / (Math.hypot(ux, uy) * Math.hypot(vx, vy));
+  return Math.abs(sine) <= 1e-6 && ux * vx + uy * vy > 0;
+}
+
+/**
+ * Normalize a routed polyline: drop zero-length segments, then merge each
+ * maximal run of consecutive segments of one heading (or one diagonal line)
+ * into one segment. A merged level or upright segment sits on the
+ * length-weighted mean of its parts' lanes and spans from the run's start to
+ * its end along its axis. Each merge reads only two neighbours and the mean
+ * ignores order, so the reversed polyline gives the same segments, reversed.
+ */
+function normalized(points: readonly Point[]): NormalPath {
+  const steps: Segment[] = [];
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    if (Math.hypot(b.x - a.x, b.y - a.y) >= EPSILON) steps.push({ from: a, to: b, heading: heading(a, b) });
   }
-  const ux = b.x - a.x;
-  const uy = b.y - a.y;
-  const vx = c.x - b.x;
-  const vy = c.y - b.y;
+  const runs: Segment[][] = [];
+  for (const step of steps) {
+    const run = runs[runs.length - 1];
+    const last = run?.[run.length - 1];
+    const joins = last !== undefined && (last.heading === undefined
+      ? step.heading === undefined && sameLine(last, step)
+      : last.heading === step.heading);
+    if (run && joins) run.push(step);
+    else runs.push([step]);
+  }
+  const segments = runs.map((run): Segment => {
+    const first = run[0]!;
+    const last = run[run.length - 1]!;
+    const way = first.heading;
+    if (way === undefined) return { from: first.from, to: last.to, heading: undefined };
+    let weight = 0;
+    let sum = 0;
+    for (const step of run) {
+      const length = Math.hypot(step.to.x - step.from.x, step.to.y - step.from.y);
+      weight += length;
+      sum += length * (alongX(way) ? step.from.y + step.to.y : step.from.x + step.to.x) / 2;
+    }
+    const lane = sum / weight;
+    return alongX(way)
+      ? { from: { x: first.from.x, y: lane }, to: { x: last.to.x, y: lane }, heading: way }
+      : { from: { x: lane, y: first.from.y }, to: { x: lane, y: last.to.y }, heading: way };
+  });
+  return {
+    segments,
+    start: segments[0]?.from ?? points[0]!,
+    end: segments[segments.length - 1]?.to ?? points[points.length - 1]!,
+  };
+}
+
+/** The path read from its other end. */
+function reversedPath(path: NormalPath): NormalPath {
+  return {
+    segments: path.segments.map((segment) => ({
+      from: segment.to,
+      to: segment.from,
+      heading: segment.heading && OPPOSITE[segment.heading],
+    })).reverse(),
+    start: path.end,
+    end: path.start,
+  };
+}
+
+/** How the path goes on from segment a into segment b: straight on, back on itself, or round a corner. */
+function turn(a: Segment, b: Segment): "straight" | "back" | "corner" {
+  if (a.heading && b.heading) {
+    if (a.heading === b.heading) return "straight";
+    return OPPOSITE[a.heading] === b.heading ? "back" : "corner";
+  }
+  const ux = a.to.x - a.from.x;
+  const uy = a.to.y - a.from.y;
+  const vx = b.to.x - b.from.x;
+  const vy = b.to.y - b.from.y;
   const sine = (ux * vy - uy * vx) / (Math.hypot(ux, uy) * Math.hypot(vx, vy));
   if (Math.abs(sine) > 1e-6) return "corner";
   return ux * vx + uy * vy > 0 ? "straight" : "back";
 }
 
-function turnCount(points: readonly Point[], kind: "corner" | "back"): number {
+function turnCount(segments: readonly Segment[], kind: "corner" | "back"): number {
   let count = 0;
-  for (let i = 2; i < points.length; i += 1) {
-    if (turn(points[i - 2]!, points[i - 1]!, points[i]!) === kind) count += 1;
+  for (let i = 1; i < segments.length; i += 1) {
+    if (turn(segments[i - 1]!, segments[i]!) === kind) count += 1;
   }
   return count;
 }
 
 /**
- * Jogs on a simplified path: a segment shorter than the agent grid whose
- * neighbours run the same way, level or upright.
+ * Jogs: a middle segment shorter than the agent grid, perpendicular to both
+ * neighbours, where both neighbours head the same way, so the wire steps
+ * sideways and carries on. A short segment back along the same line is a
+ * reversal, never a jog.
  */
-function jogCount(points: readonly Point[]): number {
+function jogCount(segments: readonly Segment[]): number {
   let count = 0;
-  for (let i = 1; i + 2 < points.length; i += 1) {
-    const before = heading(points[i - 1]!, points[i]!);
-    const after = heading(points[i + 1]!, points[i + 2]!);
-    const middle = Math.hypot(points[i + 1]!.x - points[i]!.x, points[i + 1]!.y - points[i]!.y);
-    if (before !== undefined && before === after && middle < AGENT_GRID) count += 1;
+  for (let i = 1; i + 1 < segments.length; i += 1) {
+    const before = segments[i - 1]!.heading;
+    const after = segments[i + 1]!.heading;
+    const middle = segments[i]!;
+    if (before === undefined || before !== after || middle.heading === undefined) continue;
+    if (alongX(middle.heading) === alongX(before)) continue;
+    const length = Math.hypot(middle.to.x - middle.from.x, middle.to.y - middle.from.y);
+    if (length < AGENT_GRID) count += 1;
   }
   return count;
 }
@@ -214,24 +301,16 @@ function jogCount(points: readonly Point[]): number {
 /** An axis-aligned segment: the axis it runs along, the line it sits on, and its span. */
 interface Run { along: "x" | "y"; line: number; lo: number; hi: number }
 
-function runOf(a: Point, b: Point): Run | undefined {
-  const way = heading(a, b);
-  if (way === "+x" || way === "-x") {
-    return { along: "x", line: (a.y + b.y) / 2, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x) };
-  }
-  if (way === "+y" || way === "-y") {
-    return { along: "y", line: (a.x + b.x) / 2, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y) };
-  }
-  return undefined;
+function runOf(segment: Segment): Run | undefined {
+  const { from: a, to: b, heading: way } = segment;
+  if (way === undefined) return undefined;
+  return alongX(way)
+    ? { along: "x", line: a.y, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x) }
+    : { along: "y", line: a.x, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y) };
 }
 
-function runsOf(points: readonly Point[]): Run[] {
-  const runs: Run[] = [];
-  for (let i = 1; i < points.length; i += 1) {
-    const run = runOf(points[i - 1]!, points[i]!);
-    if (run) runs.push(run);
-  }
-  return runs;
+function runsOf(segments: readonly Segment[]): Run[] {
+  return segments.flatMap((segment) => runOf(segment) ?? []);
 }
 
 /** Total length of a set of spans, each stretch covered once. */
@@ -287,14 +366,14 @@ function sharedRun(a: readonly Run[], b: readonly Run[]): number {
 }
 
 /**
- * The segment that holds the lane of the end at points[0], as the index of
- * its first point: the first segment, or for a row end the segment after the
- * first real turn (a reversal is not one). Undefined for a row end with no turn.
+ * The segment that holds the lane of the end the path starts at, by index:
+ * the first segment, or for a row end the segment after the first real turn
+ * (a reversal is not one). Undefined for a row end with no turn.
  */
-function laneSegment(points: readonly Point[], rowEnd: boolean): number | undefined {
-  if (!rowEnd) return points.length >= 2 ? 0 : undefined;
-  for (let i = 1; i + 1 < points.length; i += 1) {
-    if (turn(points[i - 1]!, points[i]!, points[i + 1]!) === "corner") return i;
+function laneSegment(segments: readonly Segment[], rowEnd: boolean): number | undefined {
+  if (!rowEnd) return segments.length >= 1 ? 0 : undefined;
+  for (let i = 1; i < segments.length; i += 1) {
+    if (turn(segments[i - 1]!, segments[i]!) === "corner") return i;
   }
   return undefined;
 }
@@ -346,14 +425,14 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
   }
 
   const shapes = routed.map(({ edge, points }) => {
-    const path = simplified(points);
+    const path = normalized(points);
     return {
       edge,
       path,
-      runs: runsOf(path),
-      bends: turnCount(path, "corner"),
-      reversals: turnCount(path, "back"),
-      jogs: jogCount(path),
+      runs: runsOf(path.segments),
+      bends: turnCount(path.segments, "corner"),
+      reversals: turnCount(path.segments, "back"),
+      jogs: jogCount(path.segments),
     };
   });
 
@@ -365,9 +444,9 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
     }
   }
 
-  const ends = routed.flatMap(({ edge, points }) => [
-    { wire: edge.id, objectId: edge.from.objectId, point: points[0]! },
-    { wire: edge.id, objectId: edge.to.objectId, point: points[points.length - 1]! },
+  const ends = shapes.flatMap(({ edge, path }) => [
+    { wire: edge.id, objectId: edge.from.objectId, point: path.start },
+    { wire: edge.id, objectId: edge.to.objectId, point: path.end },
   ]);
   const crowdedEnds = ends.filter((end) => ends.some((other) =>
     other.wire !== end.wire
@@ -397,23 +476,27 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
 
   const offGridEnds: LayoutNumbers["topOffGridEnds"] = [];
   for (const { edge, path } of shapes) {
-    // Segment i of the path is segment (last - 1 - i) read from the to end.
-    const last = path.length - 1;
+    // Segment i of the path is segment (last - i) read from the to end.
+    const last = path.segments.length - 1;
     let fromSegment: number | undefined;
+    const wireEnds: LayoutNumbers["topOffGridEnds"] = [];
     for (const end of ["from", "to"] as const) {
       const endpoint = edge[end];
       const object = objectsById.get(endpoint.objectId);
       const other = objectsById.get(edge[end === "from" ? "to" : "from"].objectId);
       const rowEnd = object !== undefined && other !== undefined
         && rowEndResolution(endpoint, object, other, canvasStyle)?.kind === "row";
-      const read = laneSegment(end === "from" ? path : [...path].reverse(), rowEnd);
+      const read = laneSegment((end === "from" ? path : reversedPath(path)).segments, rowEnd);
       if (read === undefined) continue;
-      const segment = end === "from" ? read : last - 1 - read;
+      const segment = end === "from" ? read : last - read;
       if (end === "from") fromSegment = segment;
       else if (segment === fromSegment) continue;
-      const lane = runOf(path[segment]!, path[segment + 1]!)?.line;
-      if (lane !== undefined && offGrid(lane)) offGridEnds.push({ wire: edge.id, end, lane });
+      const lane = runOf(path.segments[segment]!)?.line;
+      if (lane !== undefined && offGrid(lane)) wireEnds.push({ wire: edge.id, end, lane });
     }
+    // Lowest lane first, not from end first, so the order and the ranked
+    // cut do not depend on which end the wire is drawn from.
+    offGridEnds.push(...wireEnds.sort((x, y) => x.lane - y.lane));
   }
 
   return {

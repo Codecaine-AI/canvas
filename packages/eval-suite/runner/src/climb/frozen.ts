@@ -21,6 +21,10 @@
  *   board where either side refused prints REFUSED, not deltas, and gets no
  *   comparison. The command fails when every board refused on both sides.
  *
+ * `render` and `tighten` never rebuild: each refuses an `--out` that exists
+ * and is not empty, and publishes the whole `--out` at once, only when every
+ * board succeeded (`writeFreshOut`). A failed run leaves no `--out`.
+ *
  * `--from` takes a round folder, a frozen set, or one board folder. The canvas
  * modules load by path at run time, so `--canvas-root`, `--old-root` and
  * `--new-root` can be any canvas checkout with its dependencies installed
@@ -32,10 +36,10 @@ import { basename, resolve } from "node:path";
 import { Console, Data, Effect } from "effect";
 
 import { JUDGE_PNG_MAX_EDGE } from "../../../../canvas/src/render/judge-size.ts";
-import { CommandFailed, InvalidInput, IoFailed, MissingPath, copyTree, makeDir, messageOf, parseJsonRaw, readText, removeTree, writeBytes, writeText } from "../lib/files.ts";
+import { CommandFailed, InvalidInput, IoFailed, MissingPath, copyTree, makeDir, messageOf, parseJsonRaw, readText, writeBytes, writeText } from "../lib/files.ts";
 import { CANVAS_REPO_ROOT, DEFAULT_CLIMB_ROOT, parseDrawDir, parseFlags, roundDir, roundNumber } from "./paths.ts";
 import { CanvasLoadFailed, countBy, loadCanvas, renderBoardPng, type CanvasFile, type CanvasModules } from "./render.ts";
-import { writeJudgeView } from "./view.ts";
+import { writeFreshOut, writeJudgeView } from "./view.ts";
 
 /** The canvas style file a board folder can hold beside the board (toolkit `loadCanvasStyle`). */
 const CANVAS_STYLE_FILE = "canvas-style.json";
@@ -335,29 +339,33 @@ export const runFreeze = Effect.fn("runFreeze")(function* (argv: string[]) {
   }
 });
 
-/** `climb frozen render --from <dir> --out <dir> [--canvas-root <checkout>]`. */
+/** `climb frozen render --from <dir> --out <dir> [--canvas-root <checkout>]`. `--out` must not exist or be empty. */
 export const runFrozenRender = Effect.fn("runFrozenRender")(function* (argv: string[]) {
   const flags = yield* parseFlags(argv, ["--from", "--out", "--canvas-root"]);
   const boards = yield* listBoards(yield* requiredPath(flags, "--from"));
   const out = yield* requiredPath(flags, "--out");
-  const engine = yield* loadEngine(resolve(flags.get("--canvas-root") ?? CANVAS_REPO_ROOT));
-  let failures = 0;
-  for (const board of boards) {
-    const result = yield* renderBoard(engine, board.boardPath, resolve(out, board.id), board.id).pipe(Effect.result);
-    if (result._tag === "Failure") {
-      yield* Console.log(`${board.id}: render failed\n${result.failure.message}`);
-      failures += 1;
-      continue;
+  const canvasRoot = resolve(flags.get("--canvas-root") ?? CANVAS_REPO_ROOT);
+  const failures = yield* writeFreshOut(out, (temp) => Effect.gen(function* () {
+    const engine = yield* loadEngine(canvasRoot);
+    let failed = 0;
+    for (const board of boards) {
+      const result = yield* renderBoard(engine, board.boardPath, resolve(temp, board.id), board.id).pipe(Effect.result);
+      if (result._tag === "Failure") {
+        yield* Console.log(`${board.id}: render failed\n${result.failure.message}`);
+        failed += 1;
+        continue;
+      }
+      const metrics = result.success;
+      yield* Console.log(
+        `${board.id}: board.png ${metrics.png.width}×${metrics.png.height}`
+        + ` · long edge ${metrics.extent.longEdge}px${metrics.extent.overJudgeCap ? ` (over ${JUDGE_PNG_MAX_EDGE})` : ""}`
+        + ` · ${metrics.lints.errors} errors · ${metrics.lints.warnings} warnings`
+        + ` · wire ${String(metrics.layout.wireLength ?? "-")}px · ${String(metrics.layout.crossings ?? "-")} crossings`,
+      );
     }
-    const metrics = result.success;
-    yield* Console.log(
-      `${board.id}: board.png ${metrics.png.width}×${metrics.png.height}`
-      + ` · long edge ${metrics.extent.longEdge}px${metrics.extent.overJudgeCap ? ` (over ${JUDGE_PNG_MAX_EDGE})` : ""}`
-      + ` · ${metrics.lints.errors} errors · ${metrics.lints.warnings} warnings`
-      + ` · wire ${String(metrics.layout.wireLength ?? "-")}px · ${String(metrics.layout.crossings ?? "-")} crossings`,
-    );
-  }
-  if (failures > 0) return yield* new CommandFailed({ reason: `${failures} boards did not render` });
+    return { published: failed === 0, result: failed };
+  }));
+  if (failures > 0) return yield* new CommandFailed({ reason: `${failures} boards did not render, so ${out} was not written` });
 });
 
 /** One side of a tighten replay: the tool applied (APPLIED or NO-OP, with its summary line), or refused (with its reason). */
@@ -376,24 +384,24 @@ export interface TightenReport {
   failed: number;
 }
 
-/** `climb frozen tighten --from <dir> --out <dir> --old-root <checkout> [--new-root <checkout>]`. */
+/**
+ * `climb frozen tighten --from <dir> --out <dir> --old-root <checkout> [--new-root <checkout>]`.
+ * `--out` must not exist or be empty. A refused side is a result, not a
+ * failure: `--out` is written when no board failed, also when every board refused.
+ */
 export const runFrozenTighten = Effect.fn("runFrozenTighten")(function* (argv: string[]) {
   const flags = yield* parseFlags(argv, ["--from", "--out", "--old-root", "--new-root"]);
   const boards = yield* listBoards(yield* requiredPath(flags, "--from"));
   const out = yield* requiredPath(flags, "--out");
   const oldRoot = yield* requiredPath(flags, "--old-root");
   const newRoot = resolve(flags.get("--new-root") ?? CANVAS_REPO_ROOT);
-  const oldEngine = yield* loadEngine(oldRoot);
-  const newEngine = newRoot === oldRoot ? oldEngine : yield* loadEngine(newRoot);
 
   /**
    * Tighten a copy of the board with one engine. An applied result (APPLIED
    * or NO-OP) is rendered. A refused one keeps only its tighten.json, so no
    * judge view of an untouched board stands in for a tightened one.
    */
-  const side = Effect.fn("tightenSide")(function* (engine: Engine, board: BoardEntry, name: "old" | "new") {
-    const dir = resolve(out, board.id, name);
-    yield* removeTree(dir);
+  const side = Effect.fn("tightenSide")(function* (engine: Engine, board: BoardEntry, dir: string, name: "old" | "new") {
     const copy = yield* copyBoard(board, dir);
     const tightened = yield* Effect.tryPromise({
       try: () => engine.callToolkitTool(engine.canvas.toolkit.openCanvasFile(copy), "tighten_wires", {}),
@@ -410,38 +418,45 @@ export const runFrozenTighten = Effect.fn("runFrozenTighten")(function* (argv: s
   const statusLine = (name: string, outcome: TightenSide) =>
     `  ${name} · ${outcome.status === "applied" ? outcome.summary : `REFUSED: ${outcome.reason}`}`;
 
-  let failures = 0;
-  const report: TightenReport["boards"] = [];
-  for (const board of boards) {
-    const result = yield* Effect.all([side(oldEngine, board, "old"), side(newEngine, board, "new")]).pipe(Effect.result);
-    if (result._tag === "Failure") {
-      yield* Console.log(`${board.id}: failed\n${result.failure.message}`);
-      failures += 1;
-      continue;
+  const summary = yield* writeFreshOut(out, (temp) => Effect.gen(function* () {
+    const oldEngine = yield* loadEngine(oldRoot);
+    const newEngine = newRoot === oldRoot ? oldEngine : yield* loadEngine(newRoot);
+    let failures = 0;
+    const report: TightenReport["boards"] = [];
+    for (const board of boards) {
+      const result = yield* Effect.all([
+        side(oldEngine, board, resolve(temp, board.id, "old"), "old"),
+        side(newEngine, board, resolve(temp, board.id, "new"), "new"),
+      ]).pipe(Effect.result);
+      if (result._tag === "Failure") {
+        yield* Console.log(`${board.id}: failed\n${result.failure.message}`);
+        failures += 1;
+        continue;
+      }
+      const [old, next] = result.success;
+      report.push({ board: board.id, old: old.outcome, new: next.outcome });
+      if (old.metrics === undefined || next.metrics === undefined) {
+        yield* Console.log([`${board.id}: REFUSED`, statusLine("old", old.outcome), statusLine("new", next.outcome), ""].join("\n"));
+        continue;
+      }
+      const rows = deltaRows(comparableNumbers(old.metrics), comparableNumbers(next.metrics));
+      yield* Console.log([
+        `${board.id}`,
+        statusLine("old", old.outcome),
+        statusLine("new", next.outcome),
+        formatTable([["number", "old", "new", "delta"], ...rows]).replace(/^/gm, "  "),
+        "",
+      ].join("\n"));
     }
-    const [old, next] = result.success;
-    report.push({ board: board.id, old: old.outcome, new: next.outcome });
-    if (old.metrics === undefined || next.metrics === undefined) {
-      yield* Console.log([`${board.id}: REFUSED`, statusLine("old", old.outcome), statusLine("new", next.outcome), ""].join("\n"));
-      continue;
-    }
-    const rows = deltaRows(comparableNumbers(old.metrics), comparableNumbers(next.metrics));
-    yield* Console.log([
-      `${board.id}`,
-      statusLine("old", old.outcome),
-      statusLine("new", next.outcome),
-      formatTable([["number", "old", "new", "delta"], ...rows]).replace(/^/gm, "  "),
-      "",
-    ].join("\n"));
-  }
-  const refused = report.filter((entry) => entry.old.status === "refused" || entry.new.status === "refused");
-  const refusedBoth = report.filter((entry) => entry.old.status === "refused" && entry.new.status === "refused");
-  const summary: TightenReport = { oldRoot, newRoot, boards: report, refused: refused.length, refusedBoth: refusedBoth.length, failed: failures };
-  yield* makeDir(out);
-  yield* writeText(resolve(out, "tighten.json"), `${JSON.stringify(summary, null, 2)}\n`);
-  yield* Console.log(`${refused.length} of ${boards.length} boards REFUSED (${refusedBoth.length} on both sides) · ${failures} failed · compared ${report.length - refused.length}`);
-  if (failures > 0) return yield* new CommandFailed({ reason: `${failures} boards failed` });
-  if (report.length > 0 && refusedBoth.length === report.length) {
+    const refused = report.filter((entry) => entry.old.status === "refused" || entry.new.status === "refused");
+    const refusedBoth = report.filter((entry) => entry.old.status === "refused" && entry.new.status === "refused");
+    const result: TightenReport = { oldRoot, newRoot, boards: report, refused: refused.length, refusedBoth: refusedBoth.length, failed: failures };
+    yield* writeText(resolve(temp, "tighten.json"), `${JSON.stringify(result, null, 2)}\n`);
+    yield* Console.log(`${refused.length} of ${boards.length} boards REFUSED (${refusedBoth.length} on both sides) · ${failures} failed · compared ${report.length - refused.length}`);
+    return { published: failures === 0, result };
+  }));
+  if (summary.failed > 0) return yield* new CommandFailed({ reason: `${summary.failed} boards failed, so ${out} was not written` });
+  if (summary.boards.length > 0 && summary.refusedBoth === summary.boards.length) {
     return yield* new CommandFailed({ reason: `tighten_wires refused every board on both sides` });
   }
 });

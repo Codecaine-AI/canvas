@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -120,8 +120,8 @@ function writeVerdict(out: string, board: string, judge: string, prefer: "a" | "
   writeFileSync(join(out, board, "verdicts", `${file}.json`), JSON.stringify({ judge, pair: board, prefer, reasons: ["r"], worstFault: "f" }));
 }
 
-/** The tally's line for `board`. The other boards have no verdicts, so the command itself fails. */
-async function tallyLine(out: string, board: string): Promise<string | undefined> {
+/** The lines tally prints. Boards without verdicts make the command itself fail. */
+async function tallyLines(out: string): Promise<string[]> {
   const lines: string[] = [];
   const spy = spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
   try {
@@ -129,7 +129,12 @@ async function tallyLine(out: string, board: string): Promise<string | undefined
   } finally {
     spy.mockRestore();
   }
-  return lines.find((line) => line.startsWith(`${board}:`));
+  return lines.flatMap((line) => line.split("\n")).filter((line) => line !== "");
+}
+
+/** The tally's line for `board`. */
+async function tallyLine(out: string, board: string): Promise<string | undefined> {
+  return (await tallyLines(out)).find((line) => line.startsWith(`${board}:`));
 }
 
 describe("climb pairs blind layout", () => {
@@ -182,26 +187,88 @@ describe("climb tally end to end", () => {
   });
 });
 
-describe("climb pairs rebuild", () => {
-  test("keeps each board's side order, so a verdict keeps naming the version its judge saw", async () => {
+async function pairsResult(built: Built, out = built.out) {
+  return Effect.runPromise(runPairs(["--before", built.before, "--after", built.after, "--out", out]).pipe(Effect.result));
+}
+
+describe("climb pairs fresh output", () => {
+  test("refuses an --out that holds a run, names it, and leaves its key and verdicts as they were", async () => {
     const built = await buildPairs();
-    const board = BOARDS[0]!;
-    const afterSide = built.key[board]!.a === "after" ? "a" : "b";
-    writeVerdict(built.out, board, "neon", afterSide);
-    writeVerdict(built.out, board, "sol", afterSide);
-    // The rebuild's coin gives every board the opposite order of the first build.
-    await Effect.runPromise(runPairs(["--before", built.before, "--after", built.after, "--out", built.out], (name) => BOARDS.indexOf(name) % 2 !== 0));
+    writeVerdict(built.out, BOARDS[0]!, "neon", "a");
+    const result = await pairsResult(built);
+    expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+    expect(result._tag === "Failure" && result.failure.message).toContain(built.out);
     expect(readKey(built.out)).toEqual(built.key);
-    expect(await tallyLine(built.out, board)).toContain("2/3 prefer after (neon after, sol after, fable -) → AFTER");
+    expect(existsSync(join(built.out, BOARDS[0]!, "verdicts", "neon.json"))).toBe(true);
   });
 
-  test("deletes a board's verdicts when its images change", async () => {
+  test("a run that fails on one board leaves no --out and no temp folder", async () => {
     const built = await buildPairs();
-    const [changed, same] = [BOARDS[0]!, BOARDS[1]!];
-    for (const board of [changed, same]) writeVerdict(built.out, board, "neon", "a");
-    renderFolder(built.root, "after", [changed], ":rerendered");
-    await Effect.runPromise(runPairs(["--before", built.before, "--after", built.after, "--out", built.out]));
-    expect(existsSync(join(built.out, changed, "verdicts", "neon.json"))).toBe(false);
-    expect(existsSync(join(built.out, same, "verdicts", "neon.json"))).toBe(true);
+    // A view image no one can read makes the copy of the last board fail.
+    const unreadable = join(built.after, BOARDS[7]!, "view", "section-s1.png");
+    chmodSync(unreadable, 0o000);
+    const out = join(built.root, "pairs-2");
+    try {
+      const result = await pairsResult(built, out);
+      expect(result._tag === "Failure" && result.failure._tag).toBe("IoFailed");
+    } finally {
+      chmodSync(unreadable, 0o644);
+    }
+    expect(existsSync(out)).toBe(false);
+    expect(readdirSync(built.root).sort()).toEqual(["after", "before", "pairs"]);
+  });
+
+  test.each([
+    ["a symlink to a file that names the version", (view: string) => symlinkSync(join(view, "metadata.json"), join(view, "section-x.png"))],
+    ["a folder", (view: string) => mkdirSync(join(view, "section-x.png"))],
+  ])("skips %s named section-x.png in a view", async (_name, plant) => {
+    const root = mkdtempSync(join(tmpdir(), "climb-pairs-"));
+    roots.push(root);
+    const before = renderFolder(root, "before", ["b1"]);
+    const after = renderFolder(root, "after", ["b1"]);
+    plant(join(after, "b1", "view"));
+    const out = join(root, "pairs");
+    await Effect.runPromise(runPairs(["--before", before, "--after", after, "--out", out]));
+    for (const side of ["a", "b"]) expect(readdirSync(join(out, "b1", side)).sort()).toEqual(["overview.png", "section-s1.png"]);
+    const manifest = JSON.parse(readFileSync(join(out, "b1", "pair.json"), "utf8"));
+    expect([manifest.a.files, manifest.b.files]).toEqual([["overview.png", "section-s1.png"], ["overview.png", "section-s1.png"]]);
+  });
+});
+
+describe("climb tally boards", () => {
+  test("counts only the boards key.json lists", async () => {
+    const built = await buildPairs();
+    // A pair folder key.json does not list, with three AFTER-looking votes.
+    mkdirSync(join(built.out, "stale", "verdicts"), { recursive: true });
+    writeFileSync(join(built.out, "stale", "pair.json"), "{}");
+    for (const judge of ["neon", "sol", "fable"]) writeVerdict(built.out, "stale", judge, "a");
+    const lines = await tallyLines(built.out);
+    expect(lines.some((line) => line.startsWith("stale"))).toBe(false);
+    expect(lines.at(-1)).toContain(`AFTER wins 0 of ${BOARDS.length} boards`);
+  });
+
+  test("fails with MissingPath naming a listed board's missing b/ folder", async () => {
+    const built = await buildPairs();
+    rmSync(join(built.out, BOARDS[2]!, "b"), { recursive: true });
+    const result = await Effect.runPromise(runTally(["--dir", built.out]).pipe(Effect.result));
+    expect(result._tag === "Failure" && result.failure._tag).toBe("MissingPath");
+    expect(result._tag === "Failure" && result.failure.message).toContain(join(built.out, BOARDS[2]!, "b"));
+  });
+
+  test("a key.json that is not JSON fails with InvalidInput naming the file", async () => {
+    const built = await buildPairs();
+    writeFileSync(join(built.out, "key.json"), "{");
+    const result = await Effect.runPromise(runTally(["--dir", built.out]).pipe(Effect.result));
+    expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+    expect(result._tag === "Failure" && result.failure.message).toContain(join(built.out, "key.json"));
+  });
+
+  test("a verdict that is not JSON is reported with its path and does not vote", async () => {
+    const built = await buildPairs();
+    const path = join(built.out, BOARDS[0]!, "verdicts", "sol.json");
+    writeFileSync(path, "{");
+    const lines = await tallyLines(built.out);
+    expect(lines.find((line) => line.startsWith(`${BOARDS[0]}:`))).toContain("sol -");
+    expect(lines.some((line) => line.includes("sol: invalid verdict") && line.includes(path))).toBe(true);
   });
 });
