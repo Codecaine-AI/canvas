@@ -267,6 +267,19 @@ describe("climb pairs input fingerprints", () => {
   });
 });
 
+describe("climb pairs --redraw", () => {
+  test("pairs two independent draws whose boards differ, and marks each pair a redraw for the judges", async () => {
+    const root = mkdtempSync(join(tmpdir(), "climb-pairs-"));
+    roots.push(root);
+    const before = renderFolder(root, "before", ["b1", "b2"]);
+    const after = renderFolder(root, "after", ["b1", "b2"], (board) => shaOf(`${board} redrawn`));
+    const out = join(root, "pairs");
+    await Effect.runPromise(runPairs(["--before", before, "--after", after, "--out", out, "--redraw"]));
+    expect(Object.keys(readKey(out))).toEqual(["b1", "b2"]);
+    expect(JSON.parse(readFileSync(join(out, "b1", "pair.json"), "utf8")).redraw).toBe(true);
+  });
+});
+
 describe("climb tally boards", () => {
   test("counts only the boards key.json lists", async () => {
     const built = await buildPairs();

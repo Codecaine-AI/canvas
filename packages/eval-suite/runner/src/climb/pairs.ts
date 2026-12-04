@@ -35,6 +35,12 @@
  *
  * `--before-sub` and `--after-sub` name a folder inside each board folder,
  * for `climb frozen tighten` output: `--before-sub old --after-sub new`.
+ *
+ * `--redraw` pairs two independent draws of each brief instead (a round's
+ * draws against round 0's, board folders matched by name). Their boards
+ * differ by design, so no fingerprint is checked, and each pair.json says
+ * `"redraw": true`: the judges then score the whole layout of each draw
+ * (pair-judge-brief.md, "Redraw pairs").
  */
 import { randomInt } from "node:crypto";
 import { constants, existsSync, readdirSync, statSync } from "node:fs";
@@ -78,6 +84,8 @@ export type KeyFile = Record<string, PairKey>;
 
 export interface PairManifest {
   pair: string;
+  /** The two views are independent draws of one brief, not two renders of one board. */
+  redraw?: true;
   a: { files: string[] };
   b: { files: string[] };
   /** Where each judge writes its verdict, relative to the pair folder. */
@@ -191,7 +199,8 @@ const fairCoin = (): boolean => randomInt(2) === 0;
  * decides each board's side order. `--out` must not exist or be empty.
  */
 export const runPairs = Effect.fn("runPairs")(function* (argv: string[], beforeIsAFor: (board: string) => boolean = fairCoin) {
-  const flags = yield* parseFlags(argv, ["--before", "--after", "--out", "--before-sub", "--after-sub"]);
+  const flags = yield* parseFlags(argv, ["--before", "--after", "--out", "--before-sub", "--after-sub"], ["--redraw"]);
+  const redraw = flags.has("--redraw");
   const sub = { before: flags.get("--before-sub") ?? "", after: flags.get("--after-sub") ?? "" };
   const paths: Record<"before" | "after" | "out", string> = { before: "", after: "", out: "" };
   for (const key of ["before", "after", "out"] as const) {
@@ -211,7 +220,7 @@ export const runPairs = Effect.fn("runPairs")(function* (argv: string[], beforeI
   if (both.length === 0) return yield* new MissingPath({ message: "No board has a view on both sides (run climb render or climb frozen render first)" });
 
   const mismatched: string[] = [];
-  for (const board of both) {
+  for (const board of redraw ? [] : both) {
     const fingerprint = {
       before: yield* readInputFingerprint(resolve(paths.before, board, sub.before)),
       after: yield* readInputFingerprint(resolve(paths.after, board, sub.after)),
@@ -245,6 +254,7 @@ export const runPairs = Effect.fn("runPairs")(function* (argv: string[], beforeI
       yield* makeDir(resolve(dir, "verdicts"));
       const manifest: PairManifest = {
         pair: board,
+        ...(redraw ? { redraw: true as const } : {}),
         a: { files: files.a },
         b: { files: files.b },
         verdicts: Object.fromEntries(JUDGES.map((judge) => [judge, verdictPath(judge)])) as Record<JudgeName, string>,

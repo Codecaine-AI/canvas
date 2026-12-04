@@ -31,6 +31,14 @@ Open only the files in your pair folder, and this brief. Never open `key.json`, 
 6. Call `tie` when the differences are too small to matter, or when each view wins on faults of the same weight.
 7. Name the worst fault that remains in the view you prefer (in view B for a tie). Give the place: the section id, or the boxes the wire joins.
 
+## Redraw pairs
+
+When `pair.json` has `"redraw": true`, A and B are two independent draws of the same brief, not two renders of one board. The boxes, text, sections and positions can differ. Then:
+
+- Score the whole layout of each view, with the same faults as above.
+- Do not prefer a view for having more or fewer boxes, other names or other content. Score only how clean and easy to follow its layout is.
+- Compare crops by what they show, not by file name. The two views can have different sections.
+
 ## What you write
 
 Write one JSON file to `<pairs dir>/<pair>/verdicts/<judge>.json`. Write nothing else.

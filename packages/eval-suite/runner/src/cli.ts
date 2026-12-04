@@ -42,7 +42,7 @@ function usage(): string {
     "  bun run src/cli.ts climb frozen freeze --round <n> --out <set dir> [--climb-root <dir>]",
     "  bun run src/cli.ts climb frozen render --from <round, set or board dir> --out <dir> [--canvas-root <canvas checkout>]",
     "  bun run src/cli.ts climb frozen tighten --from <round, set or board dir> --out <dir> --old-root <canvas checkout> [--new-root <canvas checkout>]",
-    "  bun run src/cli.ts climb pairs --before <render dir> --after <render dir> --out <pairs dir> [--before-sub <name>] [--after-sub <name>]",
+    "  bun run src/cli.ts climb pairs --before <render dir> --after <render dir> --out <pairs dir> [--before-sub <name>] [--after-sub <name>] [--redraw]",
     "  bun run src/cli.ts climb tally --dir <pairs dir>",
   ].join("\n");
 }
