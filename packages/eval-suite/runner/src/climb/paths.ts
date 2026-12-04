@@ -59,6 +59,17 @@ export function briefPath(brief: string): Effect.Effect<string, MissingPath> {
   return Effect.succeed(path);
 }
 
+/** The diagram family a brief's config.json declares, or undefined when it declares none. */
+export const briefFamily = Effect.fn("briefFamily")(function* (brief: string) {
+  const path = resolve(SCENARIOS_ROOT, brief, "config.json");
+  if (!existsSync(path)) return undefined;
+  const text = yield* Effect.try({ try: () => readFileSync(path, "utf8"), catch: (cause) => new IoFailed({ path, cause }) });
+  const family = ((yield* parseJsonRaw(text)) as Record<string, unknown>).family;
+  if (family === undefined) return undefined;
+  if (typeof family !== "string" || !family) return yield* new InvalidInput({ message: `${path}: "family" must be a family name` });
+  return family;
+});
+
 export function roundNumber(value: string | undefined, flag = "--round"): Effect.Effect<number, InvalidInput> {
   const round = Number(value);
   if (value === undefined || !Number.isInteger(round) || round < 0) {
@@ -90,4 +101,18 @@ export function parseFlags(
     }
   }
   return Effect.succeed(flags);
+}
+
+/**
+ * The folder of one draw of a brief in a round. Draw 1 keeps the plain brief
+ * id, so a one-draw round looks as before; draw n > 1 is `<brief>--<n>`.
+ */
+export function drawDirName(brief: string, draw: number): string {
+  return draw === 1 ? brief : `${brief}--${draw}`;
+}
+
+/** The brief and draw a round or frozen-set folder name holds: `<brief>--<n>`, or a plain brief id for draw 1. */
+export function parseDrawDir(name: string): { brief: string; draw: number } {
+  const match = /^(.+)--(\d+)$/.exec(name);
+  return match ? { brief: match[1]!, draw: Number(match[2]) } : { brief: name, draw: 1 };
 }

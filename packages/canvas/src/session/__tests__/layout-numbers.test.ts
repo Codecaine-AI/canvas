@@ -1,7 +1,26 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutBlock, layoutNumbers } from "../../board/layout-numbers";
+import { entityCardBounds } from "../../objects/entity/layout";
+import type { InteractiveCanvasObject } from "../../state/schema";
 import { box, connect, makeDocument } from "./synthetic";
+
+/** An entity card at (x, y) sized as the writers store it. Rows r1, r2, r3 have their wire ends at y + 54, 82, 110. */
+function card(id: string, x: number, y: number): InteractiveCanvasObject {
+  const object: InteractiveCanvasObject = {
+    id,
+    type: "entity",
+    text: id,
+    parentId: null,
+    geometry: { x, y, width: 1, height: 1 },
+    rows: [
+      { id: "r1", name: "id", type: "text", key: "PK" },
+      { id: "r2", name: "run_id", type: "text", key: "FK" },
+      { id: "r3", name: "status", type: "text" },
+    ],
+  };
+  return { ...object, geometry: entityCardBounds(object) };
+}
 
 describe("layout numbers", () => {
   test("name the crossing pairs, the sections a wire crosses holding neither end, and the longest wires", () => {
@@ -27,6 +46,7 @@ describe("layout numbers", () => {
       ["h", "band"],
       ["v", "band"],
     ]);
+    expect(numbers.sectionTraversals).toBe(2);
     expect(numbers.longestWires.map((wire) => wire.wire)).toEqual(["h", "v"]);
     expect(Math.round(numbers.wireLength)).toBe(
       Math.round(numbers.longestWires.reduce((total, wire) => total + wire.length, 0)),
@@ -94,5 +114,95 @@ describe("layout numbers", () => {
     const block = layoutBlock(numbers);
     expect(block.split("\n")[0]).toEndWith("· 1 label without a clear spot");
     expect(block).toContain("labels without a clear spot: e");
+  });
+
+  test("two wires that share a node and cross inside its 24px margin count apart from crossings", () => {
+    // hp drops down x=180, 20px right of hub; hq leaves hub's bottom and runs
+    // along y=110, 14px under it. They cross at (180, 110), inside hub's box
+    // grown by 24px.
+    const document = makeDocument(
+      [box("hub", 0, 0), box("p", 100, 200), box("q", 400, 62)],
+      [
+        {
+          id: "hp",
+          from: { objectId: "hub", anchor: "right" },
+          to: { objectId: "p", anchor: "top" },
+          waypoints: [[180, 48]],
+        },
+        {
+          id: "hq",
+          from: { objectId: "hub", anchor: "bottom" },
+          to: { objectId: "q", anchor: "left" },
+          waypoints: [[80, 110]],
+        },
+      ],
+    );
+
+    const numbers = layoutNumbers(document);
+
+    expect(numbers.crossings).toBe(0);
+    expect(numbers.crossingsNearSharedNodes).toBe(1);
+  });
+
+  test("count bends, the run two wires share from one pin, crowded ends and lanes off the 20px grid", () => {
+    // Both wires leave hub's right midpoint (160, 48), run level to x=280 and
+    // turn twice: 4 bends, and they share the 120px stub from x=160 to 280.
+    // Their hub ends crowd each other. hub's lane y=48 is off the grid for
+    // both; p's lane y=440 is on it; q's lane y=-352 is off it.
+    const document = makeDocument(
+      [box("hub", 0, 0), box("p", 400, 392), box("q", 400, -400)],
+      [
+        {
+          id: "hp",
+          from: { objectId: "hub", anchor: "right" },
+          to: { objectId: "p", anchor: "left" },
+          waypoints: [[280, 48], [280, 440]],
+        },
+        {
+          id: "hq",
+          from: { objectId: "hub", anchor: "right" },
+          to: { objectId: "q", anchor: "left" },
+          waypoints: [[280, 48], [280, -352]],
+        },
+      ],
+    );
+
+    const numbers = layoutNumbers(document);
+
+    expect(numbers.bends).toBe(4);
+    expect(numbers.topBendWires).toEqual([{ wire: "hp", bends: 2 }, { wire: "hq", bends: 2 }]);
+    expect(numbers.collinearOverlap).toBe(120);
+    expect(numbers.topOverlapPairs).toEqual([{ a: "hp", b: "hq", overlap: 120 }]);
+    expect(numbers.crowdedEnds).toBe(2);
+    expect(numbers.offGridEnds).toBe(3);
+    expect(numbers.topOffGridEnds).toEqual([
+      { wire: "hp", end: "from", lane: 48 },
+      { wire: "hq", end: "from", lane: 48 },
+      { wire: "hq", end: "to", lane: -352 },
+    ]);
+  });
+
+  test("an entity row end is judged by its jog, two wires on one row crowd its end, and a row self-loop counts its bends", () => {
+    // ra and rb both leave row r2's right end (160, 82); its y is off the
+    // grid by design. ra jogs down x=290 (off the grid), rb up x=280 (on it).
+    // The loop from r1 to r3 is a C left of the card: out to x=-40, two bends.
+    const runs = card("runs", 0, 0);
+    const document = makeDocument(
+      [runs, box("a", 400, 200, 160, 80), box("b", 400, -200, 160, 80)],
+      [
+        { id: "ra", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "a" }, waypoints: [[290, 82], [290, 240]] },
+        { id: "rb", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "b" }, waypoints: [[280, 82], [280, -160]] },
+        { id: "loop", from: { objectId: "runs", rowId: "r1", anchor: "left" }, to: { objectId: "runs", rowId: "r3", anchor: "left" } },
+      ],
+    );
+
+    const numbers = layoutNumbers(document);
+
+    expect(numbers.bends).toBe(6);
+    expect(numbers.topBendWires.map((entry) => entry.wire)).toEqual(["loop", "ra", "rb"]);
+    expect(numbers.collinearOverlap).toBe(120);
+    expect(numbers.crowdedEnds).toBe(2);
+    expect(numbers.topOffGridEnds).toEqual([{ wire: "ra", end: "from", lane: 290 }]);
+    expect(numbers.offGridEnds).toBe(1);
   });
 });

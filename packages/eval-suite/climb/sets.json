@@ -1,16 +1,17 @@
 {
   "climb": [
-    "ivr-agent-handoff",
-    "eval-harness-orchestration",
+    "llm-inference-gateway",
+    "agent-session-orchestration",
     "chat-assistant-rollout",
     "code-review-agents",
-    "llm-inference-gateway",
-    "agent-session-orchestration"
+    "ivr-agent-handoff",
+    "kb-state-chart",
+    "kb-ownership-map",
+    "trace-store-today"
   ],
   "heldOut": [
+    "eval-harness-orchestration",
     "sandboxed-tool-fleet",
-    "rag-ingestion-retrieval",
-    "kb-state-chart",
-    "kb-ownership-map"
+    "rag-ingestion-retrieval"
   ]
 }
