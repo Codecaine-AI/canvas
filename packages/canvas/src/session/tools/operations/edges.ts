@@ -316,7 +316,7 @@ function blockedRouteMessage(
   const from = objectOf(document, connection.from.objectId);
   const to = objectOf(document, connection.to.objectId);
   if (!from || !to) return null;
-  const blockers = waypointRouteBlockers(from, to, connection, waypoints, document.objects, canvasStyle);
+  const blockers = waypointRouteBlockers(from, to, connection, waypoints, document.objects, canvasStyle, document.connections);
   if (!blockers || blockers.length === 0) return null;
   const boxes = blockers.filter((blocker) => blocker.kind === "box").map((blocker) => blocker.objectId);
   const captions = blockers.filter((blocker) => blocker.kind === "caption").map((blocker) => blocker.objectId);

@@ -18,7 +18,15 @@ import {
 import { layoutEntityCard } from "../objects/entity/layout";
 import { connectionLabelChipMetrics } from "./label-chip";
 import { PathGenerator, PathfindingError, type OrthogonalObstacle } from "./pathfinding/path-generator";
-import { rowEndResolution, withResolvedRowEnds } from "./row-endpoints";
+import { rowEndResolution, withResolvedRowEnds, type RowEndContext } from "./row-endpoints";
+
+/** The document a row end spreads in, when the caller passed its connections (./row-endpoints.ts). */
+function rowEndContext(
+  obstacles: ReadonlyArray<InteractiveCanvasObject> | undefined,
+  connections: ReadonlyArray<InteractiveCanvasConnection> | undefined,
+): RowEndContext | undefined {
+  return obstacles && connections ? { objects: obstacles, connections } : undefined;
+}
 import {
   SELF_LOOP,
   SELF_LOOP_FACES,
@@ -197,7 +205,7 @@ export function routeConnection(
   if (fromObject.id === toObject.id) return routeSelfLoop(fromObject, connection, obstacles, canvasStyle, connections);
   return withCornerRadius(
     // A row end routes as a side and a pin on its row (./row-endpoints.ts).
-    routeConnectionPolyline(fromObject, toObject, withResolvedRowEnds(connection, fromObject, toObject, canvasStyle), obstacles, canvasStyle),
+    routeConnectionPolyline(fromObject, toObject, withResolvedRowEnds(connection, fromObject, toObject, canvasStyle, rowEndContext(obstacles, connections)), obstacles, canvasStyle),
     canvasStyle.connectorCornerRadiusPx,
   );
 }
@@ -375,7 +383,7 @@ function selfLoopFaces(
     const fromObject = atStart ? object : byId.get(other.from.objectId);
     const toObject = atEnd ? object : byId.get(other.to.objectId);
     if (!fromObject || !toObject) continue;
-    const ends = routeEnds(fromObject, toObject, withResolvedRowEnds(other, fromObject, toObject, canvasStyle), canvasStyle);
+    const ends = routeEnds(fromObject, toObject, withResolvedRowEnds(other, fromObject, toObject, canvasStyle, { objects: obstacles, connections }), canvasStyle);
     const face = atStart ? ends.startAnchor : ends.endAnchor;
     const point = atStart ? ends.start : ends.end;
     wireEnds[face].push(face === "top" || face === "bottom" ? point.x : point.y);
@@ -501,7 +509,7 @@ function routeConnectionPolyline(
   if (isClear(elbow, keepOut)) return elbow;
   const aStar = (level: KeepOut) =>
     exitsClear(start, startAnchor, end, endAnchor, level)
-      ? routeOrthogonalAStar(fromObject, toObject, start, end, startAnchor, endAnchor, aStarObstacles(level), canvasStyle)
+      ? routeOrthogonalAStar(fromObject, toObject, start, end, startAnchor, endAnchor, aStarObstacles(level), canvasStyle, hasRowEnd)
       : null;
   const strict = aStar(keepOut);
   if (strict && isClear(strict, keepOut)) return strict;
@@ -799,7 +807,7 @@ export function routeThroughBoxIds(
     const others = { ...withoutSections(routeKeepOut(fromObject, toObject, loop.start, loop.end, obstacles, canvasStyle)), selves: [] };
     return routeBlockers(loop.points ?? [], others).filter((blocker) => blocker.kind === "box").map((blocker) => blocker.objectId);
   }
-  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle);
+  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle, rowEndContext(obstacles, connections));
   const { start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
   const keepOut = { ...withoutSections(routeKeepOut(fromObject, toObject, start, end, obstacles, canvasStyle)), selves: [] };
   const route = routeConnectionPolyline(fromObject, toObject, connection, obstacles, canvasStyle);
@@ -819,8 +827,9 @@ export function waypointRouteBlockers(
   waypoints: ReadonlyArray<[number, number]>,
   obstacles: ReadonlyArray<InteractiveCanvasObject>,
   canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
+  connections?: ReadonlyArray<InteractiveCanvasConnection>,
 ): RouteBlocker[] | null {
-  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle);
+  const connection = withResolvedRowEnds(storedConnection, fromObject, toObject, canvasStyle, rowEndContext(obstacles, connections));
   const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle);
   const keepOut = { ...withoutSections(routeKeepOut(fromObject, toObject, start, end, obstacles, canvasStyle)), selves: [] };
   let fewest: RouteBlocker[] | null = null;
@@ -1054,6 +1063,7 @@ function routeOrthogonalAStar(
   endAnchor: Anchor,
   extraObstacleBounds: ReadonlyArray<CanvasBounds>,
   canvasStyle: CanvasStyle,
+  endLanes = false,
 ): RoutedConnection | null {
   const extraObstacles = extraObstacleBounds.map(toObstacle);
 
@@ -1067,6 +1077,7 @@ function routeOrthogonalAStar(
         startPoint: [start.x, start.y],
         endPoint: [end.x, end.y],
         obstacles: extraObstacles,
+        endLanes,
       },
       normalForVec(startAnchor),
       normalForVec(endAnchor),

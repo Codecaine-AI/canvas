@@ -68,6 +68,17 @@ describe("row ends · expanded card", () => {
     expect(routed.start.y).toBeLessThan(runs.geometry.y + row.y + row.height);
   });
 
+  it("keeps a detour on the row's own y up to its first bend, though that y is off the boxes' lanes", () => {
+    // A wall between the card and the target blocks the plain elbow. Row r2's
+    // y (82) clears the wall's top (120), so the wire runs on it to the gap
+    // past the wall and turns down once, not up to a lane over the wall.
+    const target: InteractiveCanvasObject = { id: "target", type: "process", text: "target", geometry: { x: 800, y: 300, width: 160, height: 80 } };
+    const wall: InteractiveCanvasObject = { id: "wall", type: "process", text: "wall", geometry: { x: 600, y: 120, width: 160, height: 400 } };
+    const connection: InteractiveCanvasConnection = { id: "c", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "target", anchor: "left" } };
+    const routed = routeConnection(runs, target, connection, [runs, target, wall], undefined, [connection]);
+    expect(routed.points!.map(({ x, y }) => [x, y])).toEqual([[160, 82], [780, 82], [780, 340], [800, 340]]);
+  });
+
   it("honors an explicit side that faces away from the other card", () => {
     const routed = route({ from: { objectId: "runs", rowId: "r2", anchor: "left" }, to: { objectId: "sessions", rowId: "r1", anchor: "left" } });
     expect(routed.start).toEqual({ x: runs.geometry.x, y: rowY(runs, "r2") });
@@ -130,5 +141,63 @@ describe("row ends · card-edge fallback", () => {
     const pill = layoutEntityCard(collapsed).size;
     expect(routed.start).toEqual({ x: pill.width, y: pill.height / 2 });
     expect(routed.start.y).toBeLessThan(rowY(runs, "r1"));
+  });
+});
+
+describe("row ends · one row, many wires", () => {
+  // Three boxes right of runs: high, level with it, and low. Row r2's wire
+  // end is (runs right edge, 82); its row band runs 68..96.
+  const high = { id: "high", type: "process", text: "high", geometry: { x: 600, y: -300, width: 160, height: 80 } } satisfies InteractiveCanvasObject;
+  const level = { id: "level", type: "process", text: "level", geometry: { x: 600, y: 42, width: 160, height: 80 } } satisfies InteractiveCanvasObject;
+  const low = { id: "low", type: "process", text: "low", geometry: { x: 600, y: 400, width: 160, height: 80 } } satisfies InteractiveCanvasObject;
+  const objects = [runs, high, level, low];
+
+  function startYs(connections: InteractiveCanvasConnection[]): Record<string, number> {
+    const byId = new Map(objects.map((object) => [object.id, object]));
+    return Object.fromEntries(connections.map((connection) => [
+      connection.id,
+      routeConnection(byId.get(connection.from.objectId)!, byId.get(connection.to.objectId)!, connection, objects, undefined, connections).start.y,
+    ]));
+  }
+
+  it("gives each wire on one row and side its own pin, 8px apart, the highest far end on top", () => {
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "to-low", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "low" } },
+      { id: "to-high", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "high" } },
+      { id: "to-level", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "level" } },
+    ];
+    expect(rowY(runs, "r2")).toBe(82);
+    expect(startYs(connections)).toEqual({ "to-high": 74, "to-level": 82, "to-low": 90 });
+  });
+
+  it("puts the wire that turns down nearer the card on the lower pin, so two wires that both head down do not cross", () => {
+    // Both go to low. near turns down at x=440, far at x=500: far's level
+    // run to the card passes x=440, so it must sit above near's turn.
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "a-near", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "low" }, waypoints: [[440, 82], [440, 440]] },
+      { id: "b-far", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "low" }, waypoints: [[500, 82], [500, 440]] },
+    ];
+    expect(startYs(connections)).toEqual({ "a-near": 86, "b-far": 78 });
+  });
+
+  it("keeps the row's middle for a self-loop on that row, and the other wire takes a pin beside it", () => {
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "loop", from: { objectId: "runs", rowId: "r2", anchor: "right" }, to: { objectId: "runs", rowId: "r3", anchor: "right" } },
+      { id: "to-low", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "low" } },
+    ];
+    const loopStart = routeConnection(runs, runs, connections[0]!, objects, undefined, connections).start;
+    expect(loopStart.y).toBe(82);
+    expect(startYs(connections.slice(1).concat(connections[0]!))["to-low"]).toBe(74);
+  });
+
+  it("moves stored bends drawn on the row's middle to the wire's pin, so the wire keeps its corners", () => {
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "to-high", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "high" }, waypoints: [[400, 82], [400, -260]] },
+      { id: "to-low", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "low" }, waypoints: [[420, 82], [420, 440]] },
+    ];
+    const routed = routeConnection(runs, high, connections[0]!, objects, undefined, connections);
+    expect(routed.start.y).toBe(78);
+    expect(routed.points!.map(({ x, y }) => [x, y])).toContainEqual([400, 78]);
+    expect(routed.points!.map(({ x, y }) => [x, y])).toContainEqual([400, -260]);
   });
 });

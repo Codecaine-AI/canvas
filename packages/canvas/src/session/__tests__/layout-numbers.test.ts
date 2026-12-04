@@ -147,8 +147,10 @@ const fixtures = {
       { id: "hq", from: { objectId: "hub", anchor: "right" }, to: { objectId: "q", anchor: "left" }, waypoints: [[280, 48], [280, -352]] },
     ],
   ),
-  // ra and rb both leave row r2's right end (160, 82); its y is off the
-  // grid by design. ra jogs down x=290 (off the grid), rb up x=280 (on it).
+  // ra and rb both leave row r2's right side, whose middle (160, 82) is off
+  // the grid by design. Each gets its own pin: rb (far end higher) at y=78,
+  // ra at y=86, and their stored bends follow. ra turns down x=290 (off the
+  // grid), rb up x=280 (on it).
   // The loop from r1 to r3 is a C left of the card: out to x=-40, two bends.
   rowEnds: makeDocument(
     [card("runs", 0, 0), box("a", 400, 200, 160, 80), box("b", 400, -200, 160, 80)],
@@ -354,13 +356,14 @@ describe("layout numbers", () => {
     ]);
   });
 
-  test("an entity row end is judged by its jog, two wires on one row crowd its end, and a row self-loop counts its bends", () => {
+  test("an entity row end is judged by the lane after its turn, two wires on one row share no pin or run, and a row self-loop counts its bends", () => {
     const numbers = layoutNumbers(fixtures.rowEnds);
 
     expect(numbers.bends).toBe(6);
     expect(numbers.topBendWires.map((entry) => entry.wire)).toEqual(["loop", "ra", "rb"]);
-    expect(numbers.collinearOverlap).toBe(120);
-    expect(numbers.crowdedEnds).toBe(2);
+    expect(numbers.collinearOverlap).toBe(0);
+    expect(numbers.crowdedEnds).toBe(0);
+    expect(numbers.crowdedPins).toBe(0);
     expect(numbers.topOffGridEnds).toEqual([{ wire: "ra", end: "from", lane: 290 }]);
     expect(numbers.offGridEnds).toBe(1);
   });

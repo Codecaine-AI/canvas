@@ -4,7 +4,9 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import type { InteractiveCanvasDocument } from "../../state/schema";
+import { rowEndResolution } from "../../connectors/row-endpoints";
+import { entityCardBounds } from "../../objects/entity/layout";
+import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 import { makeTestSession, runOp } from "./helpers";
 import { box, connect, makeDocument } from "./synthetic";
 
@@ -26,7 +28,54 @@ function strayBoard(): InteractiveCanvasDocument {
   );
 }
 
+/** An entity card on the page, sized as the writers store it, with an id row and two key rows. */
+function card(id: string, x: number, y: number): InteractiveCanvasObject {
+  const object: InteractiveCanvasObject = {
+    id,
+    type: "entity",
+    text: id,
+    parentId: "page",
+    geometry: { x, y, width: 1, height: 1 },
+    rows: [
+      { id: "r1", name: "id", type: "text", key: "PK" },
+      { id: "r2", name: "b_id", type: "text", key: "FK" },
+      { id: "r3", name: "c_id", type: "text", key: "FK" },
+    ],
+  };
+  return { ...object, geometry: { ...entityCardBounds(object), x, y } };
+}
+
+/** The side every row end attaches on, by `wire:end`. */
+function rowSides(document: InteractiveCanvasDocument): Record<string, string> {
+  const sides: Record<string, string> = {};
+  for (const edge of document.connections) {
+    for (const [end, other] of [["from", "to"], ["to", "from"]] as const) {
+      const resolution = rowEndResolution(edge[end], objectOf(document, edge[end].objectId), objectOf(document, edge[other].objectId));
+      if (resolution?.kind === "row") sides[`${edge.id}:${end}`] = resolution.side;
+    }
+  }
+  return sides;
+}
+
 describe("arrange · tighten_wires", () => {
+  test("never moves an entity card so a row end turns to the card's other side", () => {
+    // runs is wired by rows to b and to c, both on its right. The shortest
+    // wires put runs between b and c, which would turn its b wire to its left.
+    const document = makeDocument(
+      [{ ...box("page", 0, 0, 2400, 1000, "section"), text: "Page" }, card("runs", 100, 300), card("b", 700, 300), card("c", 1700, 300)],
+      [
+        { id: "to-b", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "b", rowId: "r1" } },
+        { id: "to-c", from: { objectId: "runs", rowId: "r3" }, to: { objectId: "c", rowId: "r1" } },
+      ],
+    );
+    const session = makeTestSession(document, ["page"]);
+
+    const result = runOp(session, "tighten_wires", {});
+
+    expect(result.text).toStartWith("APPLIED");
+    expect(rowSides(session.draft)).toEqual({ "to-b:from": "right", "to-b:to": "left", "to-c:from": "right", "to-c:to": "left" });
+  });
+
   test("pulls a stray node toward the node that feeds it and reports the saving", () => {
     const session = makeTestSession(strayBoard(), ["page"]);
     const before = objectOf(session.draft, "c").geometry;

@@ -16,7 +16,8 @@
  *   of its neighbours' centres, each neighbour's x or y (a straight wire), and
  *   small nudges from where it stands. A candidate is legal when the box stays
  *   inside its frame, clears every sibling box by SIBLING_GAP, lands on no
- *   other wire's path, and adds no wire or label fault (below).
+ *   other wire's path, adds no wire or label fault (below), and turns no
+ *   wire end on an entity row to the card's other side.
  * - A top-level section's candidates are nudges and the offset that brings
  *   the inside ends of its outside wires toward their outside ends; two
  *   sections also try trading corners. A section moves as one body.
@@ -50,6 +51,7 @@ import {
 } from "../../board/lints/geometry";
 import { sectionDescendantIds, translateWithDescendants } from "../../state/geometry";
 import { reconcileConnectionWaypoints } from "../../state/actions/waypoints";
+import { rowEndResolution } from "../../connectors/row-endpoints";
 import { CRAFT_TARGETS } from "../../authoring/craft-targets";
 import { AGENT_GRID, snapCoordinate } from "./grid";
 
@@ -285,6 +287,36 @@ function brokenEdges(
   return broken;
 }
 
+/**
+ * The side each row end of `edges` attaches on (`edge id:from|to` to left or
+ * right). A row end with no side of its own faces its other end, so a move
+ * can turn it to the card's other side; tighten never keeps such a move.
+ */
+function rowSides(
+  edges: readonly InteractiveCanvasConnection[],
+  document: InteractiveCanvasDocument,
+  canvasStyle: CanvasStyle,
+): Map<string, "left" | "right"> {
+  const byId = new Map(document.objects.map((object) => [object.id, object]));
+  const sides = new Map<string, "left" | "right">();
+  for (const edge of edges) {
+    for (const [end, other] of [["from", "to"], ["to", "from"]] as const) {
+      const object = byId.get(edge[end].objectId);
+      const far = byId.get(edge[other].objectId);
+      if (!object || !far) continue;
+      const resolution = rowEndResolution(edge[end], object, far, canvasStyle);
+      if (resolution?.kind === "row") sides.set(`${edge.id}:${end}`, resolution.side);
+    }
+  }
+  return sides;
+}
+
+/** Whether every row end of `before` still attaches on the same side in `after`. */
+function sameRowSides(before: ReadonlyMap<string, "left" | "right">, after: ReadonlyMap<string, "left" | "right">): boolean {
+  for (const [key, side] of before) if (after.get(key) !== side) return false;
+  return true;
+}
+
 /** Whether a wire runs forward: its end sits below or to the right of its start, net. */
 function runsForward(edge: InteractiveCanvasConnection, byId: ReadonlyMap<string, InteractiveCanvasObject>): boolean {
   const from = byId.get(edge.from.objectId);
@@ -355,6 +387,7 @@ function tightenNode(board: Board, node: InteractiveCanvasObject): Board | null 
     object.id !== node.id && (object.parentId ?? null) === (node.parentId ?? null));
   const incidentIds = new Set(incident.map((edge) => edge.id));
   const forwardBefore = new Map(incident.map((edge) => [edge.id, runsForward(edge, byId)]));
+  const sidesBefore = rowSides(incident, document, canvasStyle);
 
   const centres = neighbours.map((other) => centre(rectOf(other)));
   const ideal = { x: median(centres.map((p) => p.x)) - box.width / 2, y: median(centres.map((p) => p.y)) - box.height / 2 };
@@ -390,6 +423,7 @@ function tightenNode(board: Board, node: InteractiveCanvasObject): Board | null 
     }
     if (onWire) continue;
     const moved = withGeometry(document, node.id, rect);
+    if (!sameRowSides(sidesBefore, rowSides(incident, moved, canvasStyle))) continue;
     const movedById = new Map(moved.objects.map((object) => [object.id, object]));
     const scored = scoreEdges(incident, moved, routes, canvasStyle, otherChips);
     if (scored.faults > current.faults) continue;
@@ -473,9 +507,11 @@ function tightenSections(board: Board, frame: InteractiveCanvasObject | null): B
   );
   if (sections.length === 0) return null;
   const current = boardScore(document, canvasStyle);
+  const sidesBefore = rowSides(document.connections, document, canvasStyle);
   let best: { score: number; document: InteractiveCanvasDocument; routes: Routes } | null = null;
   const consider = (candidate: InteractiveCanvasDocument, moved: readonly string[]) => {
     if (candidate === document || !sectionLegal(candidate, moved, frame)) return;
+    if (!sameRowSides(sidesBefore, rowSides(candidate.connections, candidate, canvasStyle))) return;
     const scored = boardScore(candidate, canvasStyle);
     if (scored.faults > current.faults) return;
     if (scored.score < current.score - MIN_GAIN && (best === null || scored.score < best.score)) {

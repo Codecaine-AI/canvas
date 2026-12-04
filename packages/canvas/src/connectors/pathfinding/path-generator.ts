@@ -55,6 +55,13 @@ export type OrthogonalConnectorInput = {
   endPoint: IVec;
   /** Additional obstacle rectangles to route around (besides start/end bounds). */
   obstacles?: OrthogonalObstacle[];
+  /**
+   * Offer A* each end's own lane at every candidate x (a level stub) or y
+   * (an upright one), so the route can run on the end's line from far away
+   * and meet it with no step. The router sets it for a wire with a row end,
+   * whose pin sits off the lanes the boxes give.
+   */
+  endLanes?: boolean;
 };
 
 function downscalePrecision(point: IVec | IVec3): IVec3 {
@@ -254,6 +261,7 @@ function getConnectablePoints(
   expandStartBound: Bound | null,
   expandEndBound: Bound | null,
   extraObstacleBounds: Bound[] = [],
+  endLanes = false,
 ) {
   const lineBound = Bound.fromPoints([
     [startPoint[0], startPoint[1]],
@@ -306,6 +314,15 @@ function getConnectablePoints(
     }
   }
 
+  if (endLanes) {
+    const xs = [...new Set(points.map((point) => point[0]!))];
+    const ys = [...new Set(points.map((point) => point[1]!))];
+    for (const [stub, end] of [[nextStartPoint, startPoint], [lastEndPoint, endPoint]] as const) {
+      if (almostEqual(stub[1], end[1], 0.02)) pushWithPriority(points, xs.map((x) => [x, stub[1]]));
+      else if (almostEqual(stub[0], end[0], 0.02)) pushWithPriority(points, ys.map((y) => [stub[0], y]));
+    }
+  }
+
   const deduped = removeDulicatePoints(points);
 
   const startEnds = [nextStartPoint, lastEndPoint].map(point => {
@@ -329,6 +346,7 @@ function computePoints(
   expandEndBound: Bound | null,
   expandObstacleBounds: Bound[] = [],
   rawObstacleBounds: Bound[] = [],
+  endLanes = false,
 ): [IVec3[], IVec3, IVec3, IVec3, IVec3] {
   const startPointVec3 = downscalePrecision(startPoint);
   const endPointVec3 = downscalePrecision(endPoint);
@@ -345,6 +363,7 @@ function computePoints(
     expandStartBound,
     expandEndBound,
     expandObstacleBounds,
+    endLanes,
   );
   const points = result.points;
   nextStartPointVec3 = result.nextStartPoint;
@@ -733,6 +752,7 @@ export class PathGenerator {
       expandEndBound,
       expandObstacleBounds,
       obstacleBounds,
+      input.endLanes ?? false,
     );
     const finalPoints = computed[0];
     const [, startPointV3, endPointV3, nextStartPointV3, lastEndPointV3] = computed;
