@@ -105,6 +105,35 @@ describe("side pins", () => {
     for (let index = 1; index < starts.length; index += 1) expect(starts[index]! - starts[index - 1]!).toBeGreaterThanOrEqual(8);
   });
 
+  it("gives two free ends two different spots when stored lines leave only a few clear ones", () => {
+    // A 60px-tall side holds stored lines at y=110, 124 and 140.
+    const shortHub = box("hub", 0, 100, 160, 60);
+    const held = [110, 124, 140];
+    const targets = Array.from({ length: 5 }, (_, index) => box(`target-${index}`, 500, -460 + index * 160));
+    const connections: InteractiveCanvasConnection[] = targets.map((target, index) => ({
+      id: index < held.length ? `held-${index}` : `free-${index - held.length}`,
+      from: { objectId: "hub", anchor: "right" },
+      to: { objectId: target.id, anchor: "left" },
+      ...(index < held.length ? { waypoints: [[245 + index * 40, held[index]!], [245 + index * 40, target.geometry.y + 50]] as Array<[number, number]> } : {}),
+    }));
+    const routed = routeAll([shortHub, ...targets], connections);
+    const starts = Object.values(routed).map((route) => route.start.y);
+    expect(new Set(starts).size).toBe(starts.length);
+  });
+
+  it("keeps a free wire on its side of a stored line, so a free wire turning down does not cross a stored one turning up", () => {
+    // stored keeps its line y=160 and turns up at x=300; free heads down to lower.
+    const upper = box("upper", 500, -300);
+    const lower = box("lower", 500, 400);
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "stored", from: { objectId: "hub", anchor: "right" }, to: { objectId: "upper", anchor: "left" }, waypoints: [[300, 160], [300, -250]] },
+      { id: "free", from: { objectId: "hub", anchor: "right" }, to: { objectId: "lower", anchor: "left" } },
+    ];
+    const routed = routeAll([hub, upper, lower], connections);
+    expect(routed.stored!.start.y).toBe(160);
+    expect(crossingPoints(routed.stored!.points!, routed.free!.points!)).toEqual([]);
+  });
+
   it("sends two wires a wall turns onto one other side to two different spots there", () => {
     const near = box("near", 540, 190);
     const far = box("far", 700, 410);

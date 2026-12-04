@@ -110,40 +110,53 @@ export function placeSidePins(line: SideLine, ends: ReadonlyArray<SideEnd>): Map
   }
   const free = ends.filter((end) => !fixed.includes(end));
   const held = fixed.map((end) => end.fixedAt!);
-  const pins = placeFreePins(line, free, held);
+  const pins = placeFreePins(line, free, held, fixed);
   for (const end of fixed) pins.set(end.key, { at: end.fixedAt!, low: 0, high: 0 });
   return pins;
 }
 
 /** The pins for the ends with no stored line, clear of the lines `held` by stored bends (see the module doc). */
-function placeFreePins(line: SideLine, ends: ReadonlyArray<SideEnd>, held: ReadonlyArray<number>): Map<string, SidePin> {
+function placeFreePins(
+  line: SideLine,
+  ends: ReadonlyArray<SideEnd>,
+  held: ReadonlyArray<number>,
+  fixedEnds: ReadonlyArray<SideEnd>,
+): Map<string, SidePin> {
   const clearOfHeld = (at: number) => held.every((other) => Math.abs(at - other) >= PIN_GAP_PX);
   const along = (point: { readonly x: number; readonly y: number }) => (line.alongY ? point.y : point.x);
   const across = (point: { readonly x: number; readonly y: number }) => (line.alongY ? point.x : point.y);
-  const ordered = ends
-    .map((end) => {
-      const rise = along(end.heading) - line.middle;
-      return {
-        key: end.key,
-        straightTo: end.straightTo,
-        heads: Math.abs(rise) < LEVEL_BAND_PX ? 0 : rise < 0 ? -1 : 1,
-        // How far out from the side the wire turns.
-        reach: (across(end.heading) - line.fixed) * line.outward,
-        rise,
-      };
-    })
-    .sort((a, b) =>
-      a.heads - b.heads
-      // Heading low, the nearest turn goes lowest; heading high, highest.
-      || (a.heads === -1 ? a.reach - b.reach : a.heads === 1 ? b.reach - a.reach : a.rise - b.rise)
-      || a.rise - b.rise
-      || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const describe = (end: SideEnd) => {
+    const rise = along(end.heading) - line.middle;
+    return {
+      key: end.key,
+      straightTo: end.straightTo,
+      fixedAt: end.fixedAt,
+      heads: Math.abs(rise) < LEVEL_BAND_PX ? 0 : rise < 0 ? -1 : 1,
+      // How far out from the side the wire turns.
+      reach: (across(end.heading) - line.fixed) * line.outward,
+      rise,
+    };
+  };
+  type Described = ReturnType<typeof describe>;
+  const compare = (a: Described, b: Described) =>
+    a.heads - b.heads
+    // Heading low, the nearest turn goes lowest; heading high, highest.
+    || (a.heads === -1 ? a.reach - b.reach : a.heads === 1 ? b.reach - a.reach : a.rise - b.rise)
+    || a.rise - b.rise
+    || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const ordered = ends.map(describe).sort(compare);
+  // A free pin keeps to its side of each stored line, by the same order, so
+  // it does not cross the stored wire's stub.
+  const stored = fixedEnds.map(describe);
+  const inOrder = (spots: ReadonlyArray<number>, from = 0) =>
+    spots.every((at, offset) => stored.every((other) =>
+      compare(ordered[from + offset]!, other) < 0 ? at < other.fixedAt! : at > other.fixedAt!));
 
   const count = ordered.length;
   const grid = gridPoints(line).filter(clearOfHeld);
   let spots: number[];
   if (count === 0) return new Map();
-  if (count === 1 && clearOfHeld(line.middle)) {
+  if (count === 1 && clearOfHeld(line.middle) && inOrder([line.middle])) {
     spots = [line.middle];
   } else if (grid.length >= count) {
     // The run of `count` grid points that puts each pin nearest its far
@@ -157,8 +170,12 @@ function placeFreePins(line: SideLine, ends: ReadonlyArray<SideEnd>, held: Reado
     // A tie goes to the run nearer where the wires head, along the side.
     const meanRise = ordered.reduce((sum, end) => sum + end.rise, 0) / count;
     const offHeading = (start: number) => Math.abs((grid[start]! + grid[start + count - 1]!) / 2 - (line.middle + meanRise));
-    let best = 0;
-    for (let start = 1; start + count <= grid.length; start += 1) {
+    // Only runs that keep every pin to its side of each stored line, when any does.
+    const keepOrder = Array.from({ length: grid.length - count + 1 }, (_, start) => start)
+      .filter((start) => inOrder(grid.slice(start, start + count)));
+    let best = keepOrder[0] ?? 0;
+    for (let start = 0; start + count <= grid.length; start += 1) {
+      if (keepOrder.length > 0 && !keepOrder.includes(start)) continue;
       const missDiff = miss(start) - miss(best);
       const middleDiff = offMiddle(start) - offMiddle(best);
       const better = missDiff < -1e-9
@@ -169,8 +186,10 @@ function placeFreePins(line: SideLine, ends: ReadonlyArray<SideEnd>, held: Reado
     spots = grid.slice(best, best + count);
   } else if (count === 1) {
     // No grid point is free: the clear spot nearest the middle, every 2px along the side.
-    const clear: number[] = [];
+    let clear: number[] = [];
     for (let at = line.min; at <= line.max + 1e-9; at += 2) if (clearOfHeld(at)) clear.push(at);
+    const ordered1 = clear.filter((at) => inOrder([at]));
+    if (ordered1.length > 0) clear = ordered1;
     spots = [clear.length > 0
       ? clear.reduce((best, at) => (Math.abs(at - line.middle) < Math.abs(best - line.middle) ? at : best))
       : Math.min(line.max, Math.max(line.min, line.middle))];
@@ -179,9 +198,21 @@ function placeFreePins(line: SideLine, ends: ReadonlyArray<SideEnd>, held: Reado
     // that keep clear of the stored lines (all of the span when none is held).
     const clear: number[] = [];
     for (let at = line.min; at <= line.max + 1e-9; at += 2) if (clearOfHeld(at)) clear.push(at);
-    spots = held.length === 0 || clear.length < count
-      ? Array.from({ length: count }, (_, index) => line.min + ((line.max - line.min) * (index + 1)) / (count + 1))
-      : Array.from({ length: count }, (_, index) => clear[Math.round(((clear.length - 1) * (index + 1)) / (count + 1))]!);
+    const even = Array.from({ length: count }, (_, index) => line.min + ((line.max - line.min) * (index + 1)) / (count + 1));
+    if (held.length === 0 || clear.length < count) {
+      spots = even;
+    } else {
+      // Each end takes the clear spot nearest its even target that no other
+      // end took, 8px or more from the ones taken when the side has room.
+      const taken: number[] = [];
+      for (const target of even) {
+        const unused = clear.filter((at) => !taken.includes(at));
+        const roomy = unused.filter((at) => taken.every((other) => Math.abs(at - other) >= PIN_GAP_PX));
+        const pool = roomy.length > 0 ? roomy : unused;
+        taken.push(pool.reduce((best, at) => (Math.abs(at - target) < Math.abs(best - target) ? at : best)));
+      }
+      spots = taken.sort((a, b) => a - b);
+    }
   }
 
   // A pin whose far end lines up with it, 10px away or less, moves onto that
