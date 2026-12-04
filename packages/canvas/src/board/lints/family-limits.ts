@@ -11,7 +11,10 @@
  * - maxSections: sections other than the page frame.
  * - maxDecisionExits: wires leaving one decision box.
  * - maxDepth: levels in the longest root-to-leaf wire path (a root is level 1).
- * - maxEntityRows: field rows in one entity box (its text lines after the name).
+ * - maxSelfLoops: self-loops on one box. A self-loop also counts as a wire.
+ * - maxEntityRows: field rows in one box drawn as text (its text lines after
+ *   the name). An entity card's rows are not counted here: entity-row-budget
+ *   owns that cap, on every board, and reads this number.
  */
 import type { CanvasDiagramFamily } from "../../state/schema";
 
@@ -21,6 +24,7 @@ export interface FamilyLimits {
   readonly maxSections?: number;
   readonly maxDecisionExits?: number;
   readonly maxDepth?: number;
+  readonly maxSelfLoops?: number;
   readonly maxEntityRows?: number;
 }
 
@@ -28,6 +32,6 @@ export const FAMILY_LIMITS: Readonly<Record<CanvasDiagramFamily, FamilyLimits>> 
   "system-map": { maxNodes: 9, maxArrows: 12, maxSections: 3 },
   flow: { maxNodes: 9, maxArrows: 12, maxDecisionExits: 3 },
   hierarchy: { maxDepth: 4, maxNodes: 12 },
-  "state-machine": { maxNodes: 9, maxArrows: 12 },
+  "state-machine": { maxNodes: 9, maxArrows: 12, maxSelfLoops: 2 },
   "data-model": { maxNodes: 9, maxArrows: 12, maxEntityRows: 8 },
 };

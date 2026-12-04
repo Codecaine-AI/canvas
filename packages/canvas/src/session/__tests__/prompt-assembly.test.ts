@@ -91,9 +91,17 @@ describe("layout-editor prompt contract", () => {
     }
   });
 
-  test("overlap, integrity and the family budget are the diagnostics, in both stages; categorical hue is not one", () => {
+  test("overlap, integrity, the family budget and the entity and self-loop rules are the diagnostics, in both stages; categorical hue is not one", () => {
     for (const rules of [LAYOUT_RULES, FINISHING_RULES]) {
-      expect(rules.map(rule => rule.id)).toEqual(["covered-content", "integrity", "family-limit"]);
+      expect(rules.map(rule => rule.id)).toEqual([
+        "covered-content",
+        "integrity",
+        "dangling-row",
+        "family-limit",
+        "entity-row-budget",
+        "self-loop-clearance",
+        "cardinality-end",
+      ]);
     }
     expect(content("node-section-success-criteria")).toContain("edited scope");
   });

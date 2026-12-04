@@ -41,7 +41,7 @@ describe("family-limit", () => {
       "system-map": { maxNodes: 9, maxArrows: 12, maxSections: 3 },
       flow: { maxNodes: 9, maxArrows: 12, maxDecisionExits: 3 },
       hierarchy: { maxDepth: 4, maxNodes: 12 },
-      "state-machine": { maxNodes: 9, maxArrows: 12 },
+      "state-machine": { maxNodes: 9, maxArrows: 12, maxSelfLoops: 2 },
       "data-model": { maxNodes: 9, maxArrows: 12, maxEntityRows: 8 },
     });
   });
@@ -77,6 +77,12 @@ describe("family-limit", () => {
       document: chain(10),
       message: "state-machine board has 10 states, over its budget of 9",
       split: "Split into a top-level state board and one board per composite state",
+    },
+    {
+      family: "state-machine",
+      document: makeDocument([page, box("idle", 400, 400)], ["retry", "tick", "ping"].map((id) => connect(id, "idle", "idle"))),
+      message: "idle has 3 self-loops, over the state-machine budget of 2",
+      split: "fold the rest into one labeled loop",
     },
     {
       family: "data-model",
@@ -124,7 +130,7 @@ describe("family-limit", () => {
         [0, 1, 2].map((index) => connect(`x${index}`, "choose", `n${index}`)),
       )],
       ["hierarchy", chain(4)],
-      ["state-machine", chain(9)],
+      ["state-machine", { ...chain(9), connections: [...chain(9).connections, connect("retry", "n0", "n0"), connect("tick", "n0", "n0")] }],
       ["data-model", makeDocument([
         page,
         { ...box("order", 40, 40, 240, 400), text: ["Order", ...Array.from({ length: 8 }, (_, index) => `field${index}: text`)].join("\n") },

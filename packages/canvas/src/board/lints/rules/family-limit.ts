@@ -6,7 +6,13 @@
  * split, because a crowded diagram reads better as an overview board and
  * detail boards. It never blocks: the budget is advice, not a defect. A board
  * with no family has no budget and gets no finding.
+ *
+ * A self-loop counts as a wire, and a state-machine also caps the loops on one
+ * state. An entity card's rows are entity-row-budget's: this rule counts rows
+ * only on a data-model box drawn as text, so no card gets two findings.
  */
+import { isSelfLoop } from "../../../connectors/self-loop";
+import { isEntity } from "../../../objects/entity/layout";
 import { kindOf, pageFrameOf } from "../../helpers";
 import { PAGE_FRAME_ID } from "../../page-frame";
 import { FAMILY_LIMITS, type FamilyLimits } from "../family-limits";
@@ -19,8 +25,8 @@ const GUIDANCE = `A board that declares a family is held to that family's budget
 - system-map: 9 nodes, 12 arrows, 3 sections;
 - flow: 9 nodes, 12 arrows, 3 exits from one decision;
 - hierarchy: depth 4, 12 nodes;
-- state-machine: 9 states, 12 transitions;
-- data-model: 9 entities, 12 links, 8 field rows per entity.
+- state-machine: 9 states, 12 transitions (a self-loop is one), 2 self-loops per state;
+- data-model: 9 entities, 12 links, 8 field rows in a box drawn as text (entity-row-budget owns an entity card's rows).
 Each warning names a split: an overview board plus detail boards. A board with no family has no budget.`;
 
 /** What each family calls its boxes and wires, for the message. */
@@ -72,8 +78,11 @@ function treeDepth(boxes: readonly InteractiveCanvasObject[], document: Interact
   return Math.max(0, ...boxes.map((box) => depth(box.id)));
 }
 
-/** Field rows in an entity box: its non-empty text lines after the name. */
-function entityRows(object: InteractiveCanvasObject): number {
+/**
+ * Field rows in a box drawn as text: its non-empty text lines after the name.
+ * Never called on an entity card (entity-row-budget counts its `rows`).
+ */
+function textRows(object: InteractiveCanvasObject): number {
   const lines = (object.text ?? "").split("\n").filter((line) => line.trim() !== "");
   return Math.max(0, lines.length - 1);
 }
@@ -133,9 +142,22 @@ export function familyLimitFindings(document: InteractiveCanvasDocument): Findin
       ));
     }
   }
+  if (limits.maxSelfLoops !== undefined) {
+    for (const box of boxes) {
+      const loops = document.connections.filter((edge) => isSelfLoop(edge) && edge.from.objectId === box.id);
+      if (loops.length <= limits.maxSelfLoops) continue;
+      findings.push(warning(
+        [box.id, ...loops.map((edge) => edge.id)],
+        `${box.id} has ${loops.length} self-loops, over the ${family} budget of ${limits.maxSelfLoops}`,
+        `Keep the ${limits.maxSelfLoops} main loops on ${box.id} and fold the rest into one labeled loop, or into a note`,
+        rectOf(box),
+      ));
+    }
+  }
   if (limits.maxEntityRows !== undefined) {
     for (const entity of boxes) {
-      const rows = entityRows(entity);
+      if (isEntity(entity)) continue;
+      const rows = textRows(entity);
       if (rows <= limits.maxEntityRows) continue;
       findings.push(warning(
         [entity.id],
