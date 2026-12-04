@@ -32,7 +32,8 @@
  *   from those lines, and slide no farther along the side.
  *
  * `spareSideSpots` lists, for a wire that detours onto a side it was not
- * placed on, the grid points there clear of the pins already placed.
+ * placed on, the grid points there clear of the pins already placed, then
+ * spots off the grid, so more detours than grid points still differ.
  *
  * The module is pure: the router (./routing.ts) says which side each end
  * leaves and where each side's usable span lies.
@@ -196,9 +197,14 @@ function placeFreePins(
   } else {
     // Too few grid points: spread the ends evenly over the spots, every 2px,
     // that keep clear of the stored lines (all of the span when none is held).
-    const clear: number[] = [];
-    for (let at = line.min; at <= line.max + 1e-9; at += 2) if (clearOfHeld(at)) clear.push(at);
+    // A side too crowded for an 8px gap from them takes 4px, then 2px.
     const even = Array.from({ length: count }, (_, index) => line.min + ((line.max - line.min) * (index + 1)) / (count + 1));
+    let clear: number[] = [];
+    for (const gap of [PIN_GAP_PX, PIN_GAP_PX / 2, 2]) {
+      clear = [];
+      for (let at = line.min; at <= line.max + 1e-9; at += 2) if (held.every((other) => Math.abs(at - other) >= gap)) clear.push(at);
+      if (clear.length >= count) break;
+    }
     if (held.length === 0 || clear.length < count) {
       spots = even;
     } else {
@@ -250,7 +256,13 @@ function placeFreePins(
  * placed on. The router deals them out, so two detours get different spots.
  */
 export function spareSideSpots(line: SideLine, taken: ReadonlyArray<number>): number[] {
-  return gridPoints(line)
-    .filter((at) => taken.every((other) => Math.abs(at - other) >= SPARE_CLEARANCE_PX))
-    .sort((a, b) => Math.abs(a - line.middle) - Math.abs(b - line.middle) || a - b);
+  const byMiddle = (a: number, b: number) => Math.abs(a - line.middle) - Math.abs(b - line.middle) || a - b;
+  const clear = (at: number) => taken.every((other) => Math.abs(at - other) >= SPARE_CLEARANCE_PX);
+  const grid = gridPoints(line).filter(clear).sort(byMiddle);
+  // Past the grid points, spots every 10px off the grid, so more detours still differ.
+  const offGrid: number[] = [];
+  for (let at = line.min; at <= line.max + 1e-9; at += SPARE_CLEARANCE_PX) {
+    if (clear(at) && grid.every((other) => Math.abs(at - other) >= SPARE_CLEARANCE_PX)) offGrid.push(at);
+  }
+  return [...grid, ...offGrid.sort(byMiddle)];
 }

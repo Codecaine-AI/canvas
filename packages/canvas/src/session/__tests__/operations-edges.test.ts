@@ -354,6 +354,24 @@ describe("route points", () => {
     expect(edgeOf(session, "joint").waypoints).toBeUndefined();
   });
 
+  test("corners for a wire that shares a box side apply where the router puts its pin with the new corners", () => {
+    // a-wire's stored line leaves hub's right side at y=140. With the new
+    // corners b-wire's pin moves up to y=120, where its first corner can meet it.
+    const board = makeDocument(
+      [box("hub", 0, 100, 160, 80), box("a", 520, -100, 160, 80), box("b", 520, 300, 160, 80)],
+      [
+        { id: "a-wire", from: { objectId: "hub", anchor: "right" }, to: { objectId: "a", anchor: "left" }, waypoints: [[280, 140], [280, -60]] },
+        { id: "b-wire", from: { objectId: "hub", anchor: "right" }, to: { objectId: "b", anchor: "left" } },
+      ],
+    );
+    const session = makeTestSession(board, ["hub", "a", "b"]);
+
+    const result = runOp(session, "route", { id: "b-wire", points: [[400, 140], [400, 340]] });
+
+    expect(result.text).toStartWith("APPLIED · route b-wire");
+    expect(edgeOf(session, "b-wire").waypoints).toEqual([[400, 140], [400, 340]]);
+  });
+
   test("corners whose route crosses another box are refused, naming the box", () => {
     const board = edgeBoard();
     board.objects.push({ ...box("m", 400, 200, 100, 100), parentId: "frame" });

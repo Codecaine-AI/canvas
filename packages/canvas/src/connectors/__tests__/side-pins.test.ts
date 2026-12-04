@@ -185,4 +185,45 @@ describe("side pins", () => {
     expect(routed["b-far"]!.start.y).toBeLessThan(routed["a-near"]!.start.y);
     expect(routed["b-far"]!.points![2]!.x).toBeGreaterThan(nearTurn);
   });
+
+  it("gives three free ends their own spots on a short side whose stored lines leave no 8px gaps", () => {
+    // A 60px-tall side holds stored lines at y=116, 130 and 144.
+    const shortHub = box("hub", 0, 100, 160, 60);
+    const held = [116, 130, 144];
+    const targets = Array.from({ length: 6 }, (_, index) => box(`target-${index}`, 500, -460 + index * 160));
+    const connections: InteractiveCanvasConnection[] = targets.map((target, index) => ({
+      id: `wire-${index}`,
+      from: { objectId: "hub", anchor: "right" },
+      to: { objectId: target.id, anchor: "left" },
+      ...(index < held.length ? { waypoints: [[245 + index * 35, held[index]!], [245 + index * 35, target.geometry.y + 50]] as Array<[number, number]> } : {}),
+    }));
+    const starts = Object.values(routeAll([shortHub, ...targets], connections)).map((route) => route.start.y);
+    expect(new Set(starts).size).toBe(starts.length);
+  });
+
+  it("sends three wires that walls turn onto a narrow box's bottom to three spots, off the grid when it has only two points", () => {
+    // The bottom of a 60px-wide box has grid points x=20 and x=40 only.
+    const narrow = box("hub", 0, 100, 60, 80);
+    const walls = [box("wall", 65, -150, 40, 331), box("top", -100, 55, 160, 40), box("left", -45, 100, 40, 82)];
+    const targets = Array.from({ length: 3 }, (_, index) => box(`target-${index}`, 450, 230 + 135 * index));
+    const connections: InteractiveCanvasConnection[] = targets.map((target, index) => ({
+      id: `wire-${index}`, from: { objectId: "hub" }, to: { objectId: target.id },
+    }));
+    const starts = Object.values(routeAll([narrow, ...walls, ...targets], connections)).map((route) => `${route.start.x},${route.start.y}`);
+    expect(new Set(starts).size).toBe(3);
+  });
+
+  it("keeps the free ends off the spot a saved position holds on the same side", () => {
+    // hub's right side runs y=100..180; the saved position holds y=120, a grid point.
+    const targets = [box("upper", 520, -100, 160, 80), box("lower", 520, 300, 160, 80), box("far", 680, 500, 160, 80)];
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "to-upper", from: { objectId: "hub", anchor: "right" }, to: { objectId: "upper", anchor: "left" } },
+      { id: "to-lower", from: { objectId: "hub", anchor: "right" }, to: { objectId: "lower", anchor: "left" } },
+      { id: "saved", from: { objectId: "hub", anchor: "right", position: [1, 0.25] }, to: { objectId: "far", anchor: "left" } },
+    ];
+    const routed = routeAll([box("hub", 0, 100, 160, 80), ...targets], connections);
+    expect(routed.saved!.start).toEqual({ x: 160, y: 120 });
+    const starts = Object.values(routed).map((route) => route.start.y);
+    expect(new Set(starts).size).toBe(3);
+  });
 });

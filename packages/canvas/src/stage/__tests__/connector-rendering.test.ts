@@ -207,6 +207,31 @@ describe("CanvasStage: connector rendering (3.1.2 / 3.3.1)", () => {
     expect(previewPath.getAttribute("d")).not.toBe("M 110 262 L 230 262");
   });
 
+  it("previews a reconnected wire from the side pin it gets on drop, not from its old pin", async () => {
+    // Two wires leave hub's right side. Reconnecting the upper one to a box
+    // far below makes it the lower pin, as the committed board draws it.
+    const box = (id: string, x: number, y: number) => ({ id, type: "rectangle" as const, text: id, geometry: { x, y, width: 160, height: 80 } });
+    const document: InteractiveCanvasDocument = {
+      schemaVersion: 1, id: "reconnect-pins", mode: "diagram",
+      objects: [box("hub", 0, 100), box("above", 520, -100), box("below", 520, 300), box("far", 680, 500)],
+      connections: [
+        { id: "moved", from: { objectId: "hub", anchor: "right" }, to: { objectId: "above", anchor: "left" } },
+        { id: "neighbour", from: { objectId: "hub", anchor: "right" }, to: { objectId: "below", anchor: "left" } },
+      ],
+    };
+    const committed = { ...document.connections[0]!, to: { objectId: "far", anchor: "left" as const } };
+    const dropped = routeConnection(document.objects[0]!, document.objects[3]!, committed, document.objects, undefined, [committed, document.connections[1]!]);
+    const { container } = await mountDragPreview({
+      document,
+      viewport,
+      drag: { connectionId: "moved", end: "to", point: { x: 680, y: 540 }, candidate: { objectId: "far", anchor: "left" } },
+    });
+    const previewPath = container.querySelector("[data-canvas-connector-preview-path]");
+    // The path starts a few px out along the stub; its y is the pin's.
+    expect(dropped.start.y).toBe(140);
+    expect(previewPath?.getAttribute("d")?.split(" ")[2]).toBe(String(dropped.start.y));
+  });
+
   it("renders a label chip at the connector's label point", async () => {
     const document = makeDocument();
     const { container } = await mountFigjamStage({ document, viewport });

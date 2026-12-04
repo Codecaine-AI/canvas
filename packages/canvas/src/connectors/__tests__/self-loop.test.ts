@@ -344,7 +344,7 @@ describe("several self-loops on one object", () => {
     expect(overlapsOf([...routes.values()])).toEqual({ shared: 0, crossings: 0 });
   });
 
-  it("nests two row loops that name one side, the shorter row span inside, with no shared run and no crossing", () => {
+  it("nests two row loops that name one side, the shorter row span inside, each outer run on a grid lane, with no shared run and no crossing", () => {
     const runs = card("runs", 200, 200);
     const right = runs.geometry.x + runs.geometry.width;
     const onRight = (id: string, from: string, to: string) =>
@@ -352,7 +352,9 @@ describe("several self-loops on one object", () => {
     // The long loop comes first in the document; it still sits outside.
     const routes = routesOf(board([runs], [onRight("long", "r4", "r1"), onRight("short", "r3", "r2")]));
     expect(routes.get("short")!.points![1]!.x).toBe(right + SELF_LOOP.depthPx);
-    expect(routes.get("long")!.points![1]!.x).toBe(right + SELF_LOOP.depthPx + SELF_LOOP.laneGapPx);
+    // One lane gap out from the short loop is x=432, off the grid: the long loop's run moves out to x=440.
+    expect(right + SELF_LOOP.depthPx + SELF_LOOP.laneGapPx).toBe(432);
+    expect(routes.get("long")!.points![1]!.x).toBe(440);
     expect(overlapsOf([...routes.values()])).toEqual({ shared: 0, crossings: 0 });
   });
 

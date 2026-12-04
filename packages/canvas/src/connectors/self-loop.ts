@@ -23,7 +23,7 @@
  *
  * Pure and Node-safe: no routing import, no DOM.
  */
-import type { CanvasBounds, CanvasPoint } from "../state/geometry";
+import { AGENT_GRID, type CanvasBounds, type CanvasPoint } from "../state/geometry";
 import type { Anchor, InteractiveCanvasConnection } from "../state/schema/connections";
 
 /** Loop metrics, in world px. */
@@ -146,8 +146,15 @@ function placementOn(
   const across = chip ? (horizontal ? chip.height : chip.width) / 2 : 0;
   const along = chip ? (horizontal ? chip.width : chip.height) / 2 + SELF_LOOP.labelPadPx : 0;
   const clearance = lane.count > 0 ? SELF_LOOP.laneGapPx : chip ? SELF_LOOP.labelClearPx : 0;
-  const depth = Math.max(SELF_LOOP.depthPx, lane.extent + clearance + across);
+  let depth = Math.max(SELF_LOOP.depthPx, lane.extent + clearance + across);
   if (request.rows) {
+    // A row loop's outer run sits on a grid lane: its depth grows to the next
+    // grid line out from the card's side.
+    const edge = face === "right" ? bounds.x + bounds.width : bounds.x;
+    const lanePosition = face === "right"
+      ? Math.ceil((edge + depth) / AGENT_GRID) * AGENT_GRID
+      : Math.floor((edge - depth) / AGENT_GRID) * AGENT_GRID;
+    depth = Math.abs(lanePosition - edge);
     const fromRowOffset = sharedRowOffset(request.rows.fromY, request.rows.toY, lane.rowEnds);
     const toRowOffset = sharedRowOffset(request.rows.toY, request.rows.fromY, lane.rowEnds);
     const span = [Math.min(request.rows.fromY, request.rows.toY), Math.max(request.rows.fromY, request.rows.toY)] as const;

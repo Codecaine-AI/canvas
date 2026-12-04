@@ -369,3 +369,26 @@ describe("row ends · one row, many wires", () => {
     expect(routed.points!.map(({ x, y }) => [x, y])).toContainEqual([400, -260]);
   });
 });
+
+describe("row ends · grid lanes", () => {
+  // The upright run after a row end's level stub: the lane the board's grid check reads.
+  const lanesOf = (points: readonly { x: number; y: number }[]) =>
+    points.slice(1).flatMap((point, index) => (point.x === points[index]!.x && point.y !== points[index]!.y ? [point.x] : []));
+
+  it("turns a row-to-row wire onto a grid lane, not the off-grid halfway line", () => {
+    // Halfway between the stubs is x=290, off the grid: the lane rounds to x=300.
+    const from = card("from", 0, 0);
+    const to = card("to", 420, 200);
+    const routed = route({ from: { objectId: "from", rowId: "r2", anchor: "right" }, to: { objectId: "to", rowId: "r1", anchor: "left" } }, from, to);
+    expect(lanesOf(routed.points!)).toEqual([300]);
+  });
+
+  it("runs a wire between two rows that leave by the same side on a grid lane out past both stubs", () => {
+    const upper = card("upper", 4, 0);
+    const lower = card("lower", 0, 300);
+    const routed = route({ from: { objectId: "upper", rowId: "r2", anchor: "left" }, to: { objectId: "lower", rowId: "r1", anchor: "left" } }, upper, lower);
+    const [lane] = lanesOf(routed.points!);
+    expect(Math.abs(lane! % 20)).toBe(0);
+    expect(lane!).toBeLessThan(Math.min(routed.points![1]!.x, routed.points!.at(-2)!.x) + 1);
+  });
+});

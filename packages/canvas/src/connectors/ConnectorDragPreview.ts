@@ -305,16 +305,18 @@ function routedPreviewPath(
       };
       const previewFromObject = drag.end === "from" ? candidateObject : fromObject;
       const previewToObject = drag.end === "to" ? candidateObject : toObject;
-      // Routed under the stored wire's id, so it takes that wire's place among
-      // the document's wires: a row end's pin (./row-endpoints.ts) previews
-      // where it lands on drop.
+      // Routed under the stored wire's id, in place of the stored wire, so a
+      // row end's pin (./row-endpoints.ts) and side pins (./side-pins.ts)
+      // preview where they land on drop.
+      const previewed = { ...previewConnection, id: connection.id };
       return routeConnection(
         previewFromObject,
         previewToObject,
-        { ...previewConnection, id: connection.id },
+        previewed,
         doc.objects,
         canvasStyle,
-        doc.connections,
+        // The board as it stands after the drop, so pins match the commit.
+        doc.connections.map((other) => (other.id === connection.id ? previewed : other)),
       ).path;
     }
 
