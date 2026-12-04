@@ -11,6 +11,7 @@ import type {
   CanvasIconGlyph,
   CanvasShapeDirection,
   CanvasConnectionStyle,
+  CanvasDiagramFamily,
   CanvasGeometry,
   InteractiveCanvasAnnotation,
   InteractiveCanvasConnection,
@@ -71,6 +72,12 @@ export type CanvasAgentPatchOperation =
    */
   | { type: "updateTitle"; title: string }
   | { type: "updateDescription"; description: string }
+  /**
+   * Board metadata other than the title and description. `family` sets the
+   * board's diagram family, and `null` clears it (the wire spelling of a
+   * clear, as in CanvasClearablePatch). An omitted key leaves it alone.
+   */
+  | { type: "updateBoardMeta"; meta: { family?: CanvasDiagramFamily | null | undefined } }
   | {
       type: "addObject";
       object: InteractiveCanvasObject;

@@ -303,6 +303,10 @@ export function diffDocuments(
   if ((baseline.description ?? "") !== (draft.description ?? "")) {
     descriptionOps.push({ type: "updateDescription", description: draft.description ?? "" });
   }
+  const metaOps: CanvasAgentPatchOperation[] = [];
+  if (baseline.family !== draft.family) {
+    metaOps.push({ type: "updateBoardMeta", meta: { family: draft.family ?? null } });
+  }
 
   // Draft order determines deterministic adds and updates.
   for (const object of draft.objects) {
@@ -358,6 +362,7 @@ export function diffDocuments(
   return [
     ...titleOps,
     ...descriptionOps,
+    ...metaOps,
     ...addObjectOps,
     ...updateObjectOps,
     ...updateConnectionOps,

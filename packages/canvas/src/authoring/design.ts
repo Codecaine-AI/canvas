@@ -1,7 +1,7 @@
 import { NAME_TARGET_WORDS, NOTE_MAX_WORDS } from "../board/text-rules";
 import { JUDGE_PNG_MAX_EDGE } from "../render/judge-size";
 import { creationDefaultFor } from "../session/tools/creation-defaults";
-import { CRAFT_TARGETS } from "./style-guide/craft-targets";
+import { CRAFT_TARGETS } from "./craft-targets";
 import { renderVisualPatterns } from "./visual-patterns";
 
 /** A creation default's size as `W×H`. */
@@ -58,16 +58,6 @@ ${renderVisualPatterns().split("\n").map(line => `    ${line}`).join("\n")}
     <wire_labels>
         Label a wire only for a condition, a branch, or a payload the source names. A plain next-step wire has no label.
     </wire_labels>
-
-    <cover_every_requirement>
-        A reader looks for each requirement on a node or a wire. A fact only in a note, the board description, or a section title counts as missing.
-
-        - Before you place anything, list every component, every field or measure, and every behavior with its trigger in the source.
-        - Give each component a node.
-        - Draw each behavior as a wire from the node that acts to the node it changes. A rule with a trigger and an effect is a wire, a decision with its exits, or a node, never a sentence in a note.
-        - Every node has a wire in and a wire out, except a start, an end, or a store.
-        - Before canvas_check, tick each item on the list against a node or a wire.
-    </cover_every_requirement>
 
     <evidence>
         Show what things look like, not only what they are called: real event names, a sample payload, a code snippet. Put code and payloads on a sticky beside their subject, at most two or three stickies per board. Take every concrete value from the source. Never invent an example, path, score, endpoint, or status code.

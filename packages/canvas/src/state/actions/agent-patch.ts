@@ -67,6 +67,25 @@ export function clearsAsUndefined<Patch extends object>(
   ) as { [K in keyof Patch]: Exclude<Patch[K], null> };
 }
 
+/**
+ * Merge an updateBoardMeta op onto the document. A present `family` key sets
+ * the family; `null` or an own `undefined` clears it. An omitted key leaves
+ * it alone. Returns the same document when nothing changes.
+ */
+export function applyBoardMeta(
+  document: InteractiveCanvasDocument,
+  meta: Extract<CanvasAgentPatchOperation, { type: "updateBoardMeta" }>["meta"],
+): InteractiveCanvasDocument {
+  if (!Object.prototype.hasOwnProperty.call(meta, "family")) return document;
+  const family = meta.family ?? undefined;
+  if (document.family === family) return document;
+  if (family === undefined) {
+    const { family: _cleared, ...rest } = document;
+    return rest;
+  }
+  return { ...document, family };
+}
+
 function applyOperation(
   accumulator: PatchAccumulator,
   operation: CanvasAgentPatchOperation,
@@ -87,6 +106,10 @@ function applyOperation(
       const description = operation.description.trim() ? operation.description : undefined;
       if (document.description === description) return;
       accumulator.document = { ...document, description };
+      return;
+    }
+    case "updateBoardMeta": {
+      accumulator.document = applyBoardMeta(document, operation.meta);
       return;
     }
     case "addObject": {

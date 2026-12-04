@@ -23,7 +23,7 @@
  */
 import { Data, Effect } from "effect";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { useHarfBuzz } from "@codecaine-ai/text-measure/headless";
@@ -33,6 +33,7 @@ import {
   vocabularyContactSheet,
 } from "@codecaine-ai/canvas/authoring";
 import { JUDGE_PNG_MAX_EDGE } from "@codecaine-ai/canvas/render";
+import { CANVAS_DIAGRAM_FAMILIES, isCanvasDiagramFamily } from "@codecaine-ai/canvas/schema";
 import {
   boardStateSnapshot,
   brokenWiresLine,
@@ -291,6 +292,11 @@ const SERVER_TOOLS: CanvasToolDeclaration[] = [
           description: "The new canvas id: letters, digits, dot, dash, or underscore, e.g. \"checkout-states\".",
         },
         title: { type: "string", description: "The board title, also the page frame's name." },
+        family: {
+          type: "string",
+          enum: [...CANVAS_DIAGRAM_FAMILIES],
+          description: "Optional. The kind of diagram the board draws. Omit it when no family fits.",
+        },
       },
       required: ["canvas", "title"],
       additionalProperties: false,
@@ -302,6 +308,24 @@ const SERVER_TOOLS: CanvasToolDeclaration[] = [
     description:
       "Check the open board before you call it done: runs every lint and returns the findings grouped by severity with counts, the node and edge counts, and a PNG of the whole board at its full bounds. Overlap and integrity are the only lints: overlap is a box on a box, or a section on a section, and integrity fires only when something bypassed the automatic fixes. Wire routes, label chips, text fit, and section fit are automatic: the LAYOUT block counts wire length, crossings, and label chips that found no clear spot, and a TEXT note names a sticky or section whose text clips. None of those block. The PNG shows the board at 1:1 world scale, scaled down only so its long edge is at most 2576px: the size the judges see. Read the flow, the grouping and the text in it, and use look to read one section up close. look frames one region; canvas_check shows all of it. Changes nothing.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "update_board_meta",
+    title: "Update board metadata",
+    description: "Set or clear board-level metadata (such as family) on the open canvas.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        family: {
+          anyOf: [
+            { type: "string", enum: [...CANVAS_DIAGRAM_FAMILIES] },
+            { type: "null" },
+          ],
+          description: "Diagram family to set, or null to clear.",
+        },
+      },
+      additionalProperties: false,
+    },
   },
 ];
 
@@ -437,6 +461,7 @@ export function createCanvasService(options: CanvasServiceOptions) {
     const broken = brokenWiresLine(file.session.draft);
     return [
       `${verb} · ${file.canvasId} ${JSON.stringify(title)} · ${shownPath(file.canvasPath)} · sha256:${file.diskHash}`,
+      ...(file.session.draft.family !== undefined ? [`FAMILY · ${file.session.draft.family}`] : []),
       ...(canvasStyle ? [styleLine(canvasStyle)] : []),
       ...(broken ? [broken] : []),
       boardStateSnapshot(file.session),
@@ -510,6 +535,13 @@ export function createCanvasService(options: CanvasServiceOptions) {
     const target = canvasTarget("canvas_create", raw);
     if ("error" in target) return text(target.error, true);
     if (title === "") return text("canvas_create rejected: give the board a title.", true);
+    if (args.family !== undefined && args.family !== null && !isCanvasDiagramFamily(args.family)) {
+      return text(
+        `canvas_create rejected: family ${JSON.stringify(args.family)} is not one of ${CANVAS_DIAGRAM_FAMILIES.join(", ")}.`,
+        true,
+      );
+    }
+    const family = isCanvasDiagramFamily(args.family) ? args.family : undefined;
     if (existsSync(target.path)) {
       return text(
         `canvas_create rejected: canvas "${target.id}" already exists. Call canvas_open { "canvas": "${target.id}" } to edit it.`,
@@ -517,9 +549,49 @@ export function createCanvasService(options: CanvasServiceOptions) {
       );
     }
     mkdirSync(canvasesDir, { recursive: true });
-    const file = createCanvasFile(target.path, title);
+    const file = createCanvasFile(target.path, title, family);
     active = file;
     return { ...text(`${openedText("CREATED", file)}\nSAVED · ${shownPath(file.canvasPath)}`), _meta: { canvasId: file.canvasId } };
+  }
+
+  function updateBoardMeta(args: Record<string, unknown>): CanvasToolResult {
+    const file = active;
+    if (!file) return text(NO_ACTIVE_CANVAS, true);
+    if (args.family === undefined) {
+      return text("update_board_meta rejected: pass family (one of the 5 families, or null to clear).", true);
+    }
+    if (args.family !== null && !isCanvasDiagramFamily(args.family)) {
+      return text(
+        `update_board_meta rejected: family ${JSON.stringify(args.family)} is not one of ${CANVAS_DIAGRAM_FAMILIES.join(", ")}.`,
+        true,
+      );
+    }
+    const diskBytes = readFileSync(file.canvasPath, "utf8");
+    const diskHash = createHash("sha256").update(diskBytes, "utf8").digest("hex");
+    if (file.conflicted || diskHash !== file.diskHash) {
+      file.conflicted = true;
+      return text(
+        `update_board_meta rejected: ${shownPath(file.canvasPath)} changed on disk since it was opened; call canvas_open to reload it.`,
+        true,
+      );
+    }
+    const raw = JSON.parse(diskBytes) as Record<string, unknown>;
+    if (args.family === null) {
+      delete raw.family;
+    } else {
+      raw.family = args.family;
+    }
+    const tmpPath = `${file.canvasPath}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify(raw, null, 2) + "\n", "utf8");
+    renameSync(tmpPath, file.canvasPath);
+    const reopened = openCanvasFile(file.canvasPath);
+    active = reopened;
+    const lines = [
+      args.family === null ? "APPLIED · cleared family" : `APPLIED · family=${args.family}`,
+      ...(args.family !== null ? [`FAMILY · ${args.family}`] : []),
+      `SAVED · ${shownPath(reopened.canvasPath)}`,
+    ];
+    return { ...text(lines.join("\n")), _meta: { canvasId: reopened.canvasId } };
   }
 
   function checkCanvas(): CanvasToolResult {
@@ -550,18 +622,19 @@ export function createCanvasService(options: CanvasServiceOptions) {
           `GUIDANCE · ${topics.length} topics · ${snapshot.snapshotId}`,
           ...topics.map((entry) => `  ${entry.id}  ${JSON.stringify(entry.title)}  ~${entry.approxTokens} tokens`),
           "Call canvas_guidance { \"topic\": \"<id>\" } to read one.",
-          "Read diagram_design before the first place_section: it holds the build order and the board size the judge reads at real size.",
+          "Read core (or alias workflow) before the first edit, then read your chosen family guide.",
         ].join("\n"),
       );
     }
-    const found = snapshot.topics.find((entry) => entry.id === topic);
+    const resolvedTopic = topic === "workflow" ? "core" : topic;
+    const found = snapshot.topics.find((entry) => entry.id === resolvedTopic);
     if (!found) {
       return text(
         `canvas_guidance rejected: no topic "${topic}". Topics: ${snapshot.topics.map((entry) => entry.id).join(", ")}.`,
         true,
       );
     }
-    if (found.id === "workflow") workflowRead = snapshot.snapshotId;
+    if (found.id === "core") workflowRead = snapshot.snapshotId;
     const served = servedTopic(found);
     return text(servedTextHook ? servedTextHook(served) : served);
   }
@@ -637,7 +710,7 @@ export function createCanvasService(options: CanvasServiceOptions) {
   const callEffect = Effect.fn("canvas.call")(function* (name: string, rawArgs: unknown) {
     const args = record(rawArgs);
     const known = name === "canvas_create" || TOOLKIT_NAMES.has(name) || SERVER_TOOLS.some((tool) => tool.name === name);
-    if (known && requiredTopics(name).includes("workflow") && workflowRead !== currentGuidance().snapshotId) {
+    if (known && requiredTopics(name).includes("core") && workflowRead !== currentGuidance().snapshotId) {
       return text(WORKFLOW_GATE, true);
     }
     // Lints, text fit and renders measure through text-measure. startMcp
@@ -653,6 +726,7 @@ export function createCanvasService(options: CanvasServiceOptions) {
         case "canvas_guidance": return yield* serverTool(name, () => guidance(args));
         case "canvas_create": return yield* serverTool(name, () => createCanvas(args));
         case "canvas_check": return yield* serverTool(name, checkCanvas);
+        case "update_board_meta": return yield* serverTool(name, () => updateBoardMeta(args));
         default:
           if (TOOLKIT_NAMES.has(name)) return yield* toolkit(name, args);
           return text(`Unknown tool: ${name}.`, true);

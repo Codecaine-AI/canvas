@@ -1,0 +1,111 @@
+{
+  "kind": "prompt",
+  "schemaVersion": "prompt-kit/v1",
+  "id": "canvas-guide-data-model",
+  "title": "Canvas Family: data-model",
+  "archetype": "workflow",
+  "nodes": [
+    {
+      "type": "section",
+      "id": "sec-when",
+      "tag": "when_to_use",
+      "children": [
+        {
+          "type": "paragraph",
+          "id": "p-when-1",
+          "content": [
+            "Use `data-model` for two or more related records, classes/structs with fields and associations, or database schemas with cardinality. For a single record with no relations (even with nested types), use a Docs `state-shape` block; for inheritance-only class trees, use `hierarchy`."
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-limits",
+      "tag": "budget",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-limits",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-limits-1",
+              "content": [
+                "Warning budget: 9 entities, 12 links, and at most 8 field rows per entity (show PK, FK, and core fields; omit audit columns like `created_at`/`updated_at`)."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-limits-2",
+              "content": [
+                "Split large schemas by bounded context into separate `data-model` boards."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-layout",
+      "tag": "layout_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-layout",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-layout-1",
+              "content": [
+                "Format fields as `name: type` with `PK`/`FK` markers. Use Dark+ entity cards (`place_entity`/`edit_rows`) when available; entity cards may sit beside normal icons or shapes on mixed boards."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-layout-2",
+              "content": [
+                "Arrange parent/aggregate entities on the left or top and child/join entities to the right or below so foreign-key wires flow cleanly."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "id": "sec-wires",
+      "tag": "wire_rules",
+      "children": [
+        {
+          "type": "bulletList",
+          "id": "list-wires",
+          "items": [
+            {
+              "type": "listItem",
+              "id": "item-wires-1",
+              "content": [
+                "Attach relation wires to specific field rows when showing foreign keys, and set cardinality on both ends (`1`, `0..1`, `0..*`, `1..*`). Model many-to-many relations with an explicit join entity, never a `*..*` wire."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-wires-2",
+              "content": [
+                "Use the board-level `cardinalityNotation` setting (`text` or `crows-foot`); never mix notations on one board."
+              ]
+            },
+            {
+              "type": "listItem",
+              "id": "item-wires-3",
+              "content": [
+                "Self-referential relations (e.g. `parent_id -> id`) use a row-to-row self-loop on the same entity card when supported."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

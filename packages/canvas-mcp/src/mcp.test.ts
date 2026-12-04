@@ -66,7 +66,7 @@ describe("canvas MCP server", () => {
     expect(tools.slice(0, 6).map((tool) => tool.name)).toEqual([
       "canvas_capabilities", "canvas_list", "canvas_open", "canvas_guidance", "canvas_create", "canvas_check",
     ]);
-    expect(tools).toHaveLength(6 + 20 + 4);
+    expect(tools).toHaveLength(7 + 20 + 4);
   });
 
   test("the prompt block fits 12 lines and 800 bytes, names canvas_capabilities first and says when to call it again", () => {
@@ -331,10 +331,12 @@ describe("canvas MCP action log", () => {
     const client = await connect({ CODECAINE_ACTION_LOG: path, T3CODE_THREAD_ID: "thread-snapshot" });
     const index = await client.callTool({ name: "canvas_capabilities", arguments: {} });
     const served: string = JSON.parse((index.content as Array<{ text: string }>)[0]!.text).guidance_snapshot;
-    // A new visual pattern changes the guidance a fresh process would serve.
-    const patterns = VISUAL_PATTERNS as VisualPattern[];
-    patterns.push({ ...patterns[0]!, id: "snapshot-probe", name: "Snapshot Probe" });
-    cleanups.push(() => void patterns.pop());
+    // A registry color change alters visual_vocabulary, changing the guidance a fresh process would serve.
+    const { OBJECT_PREFERENCES } = await import("../../canvas/src/objects/registry");
+    const entry = OBJECT_PREFERENCES[0]!;
+    const original = entry.color;
+    (entry as { color: string }).color = original === "blue" ? "red" : "blue";
+    cleanups.push(() => { (entry as { color: string }).color = original; });
     expect(getCanvasAuthoringGuidance().snapshotId).not.toBe(served);
 
     await client.callTool({ name: "canvas_guidance", arguments: { topic: "workflow" } });

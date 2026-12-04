@@ -45,6 +45,7 @@ import {
 import {
   CanvasDocumentInvalidError,
   validateInteractiveCanvasDocument,
+  type CanvasDiagramFamily,
   type InteractiveCanvasDocument,
 } from "../state/schema";
 
@@ -348,11 +349,13 @@ export function openCanvasFile(
 export const createCanvasFileEffect = Effect.fn("canvas.toolkit.createCanvasFile")(function* (
   canvasPath: string,
   title: string,
+  family?: CanvasDiagramFamily,
 ) {
   const document = yield* validated(draftWithPageFrame({
     schemaVersion: 1,
     id: canvasIdOf(canvasPath),
     title,
+    ...(family !== undefined ? { family } : {}),
     mode: "diagram",
     viewport: { x: 0, y: 0, zoom: 1 },
     objects: [],
@@ -364,8 +367,12 @@ export const createCanvasFileEffect = Effect.fn("canvas.toolkit.createCanvasFile
 });
 
 /** Sync facade of `createCanvasFileEffect`. */
-export function createCanvasFile(canvasPath: string, title: string): CanvasFileSession {
-  return runSyncFacade(createCanvasFileEffect(canvasPath, title));
+export function createCanvasFile(
+  canvasPath: string,
+  title: string,
+  family?: CanvasDiagramFamily,
+): CanvasFileSession {
+  return runSyncFacade(createCanvasFileEffect(canvasPath, title, family));
 }
 
 const SEVERITY_GROUPS: ReadonlyArray<[Diagnostic["severity"], string]> = [

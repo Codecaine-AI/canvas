@@ -50,7 +50,7 @@ import {
 } from "../../board/lints/geometry";
 import { sectionDescendantIds, translateWithDescendants } from "../../state/geometry";
 import { reconcileConnectionWaypoints } from "../../state/actions/waypoints";
-import { CRAFT_TARGETS } from "../../authoring/style-guide/craft-targets";
+import { CRAFT_TARGETS } from "../../authoring/craft-targets";
 import { AGENT_GRID, snapCoordinate } from "./grid";
 
 export interface TightenOptions {

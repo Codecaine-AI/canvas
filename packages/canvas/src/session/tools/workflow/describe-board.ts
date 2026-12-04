@@ -21,6 +21,7 @@
 import { formatDiagnostics, sessionDiagnostics } from "../../../board/lints/run";
 import { commitDraft } from "../../perception/live-draft-view";
 import { lintDeltaBlock, type SessionEventSink } from "../../perception/perception";
+import type { InteractiveCanvasDocument } from "../../../state/schema";
 import type { LayoutSession } from "../../session";
 import type { LayoutToolTextResult } from "../runtime";
 import { nullableString } from "../schemas";
@@ -30,6 +31,11 @@ import { defineWorkflowTool } from "./workflow-tool";
 export interface DescribeBoardFields {
   title?: string | null | undefined;
   description?: string | null | undefined;
+}
+
+/** The board's declared diagram family, one line when set and none when unset. */
+function familyLine(document: InteractiveCanvasDocument): string[] {
+  return document.family === undefined ? [] : [`FAMILY · ${document.family}`];
 }
 
 export function toolDescribeBoard(
@@ -70,7 +76,10 @@ export function toolDescribeBoard(
       ...(nextTitle !== undefined ? ["the board is already called that"] : []),
       ...(description !== undefined ? ["the board description already reads exactly this"] : []),
     ];
-    return { text: `NO-OP · ${label} — ${notes.join(", and ")}.`, details };
+    return {
+      text: [`NO-OP · ${label} — ${notes.join(", and ")}.`, ...familyLine(before)].join("\n"),
+      details,
+    };
   }
 
   commitDraft(session, {
@@ -100,6 +109,7 @@ export function toolDescribeBoard(
       ...(redescribe
         ? [`DELTA · description ${before.description === undefined ? "none" : before.description.length} → ${description.length} chars`]
         : []),
+      ...familyLine(session.draft),
       lintDeltaBlock(session, diagnostics, before),
     ].join("\n"),
     details,

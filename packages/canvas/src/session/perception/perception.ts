@@ -30,6 +30,7 @@ import { sectionDescendantIds } from "../../state/geometry";
 import { formatRequestsBlock, targetText } from "../snapshots/user-requests";
 import { formatBoardDigest } from "../../board/digest";
 import { diffDocuments } from "../../board/doc-diff";
+import { boardMetaText } from "../apply-ops";
 import { formatNumberedSegments, numberedSegmentsForPolyline } from "../../board/edge-route";
 import { kindOf } from "../../board/helpers";
 import type { Diagnostic } from "../../board/lints";
@@ -438,6 +439,10 @@ export function boardDiffBlock(session: LayoutSession): string {
   for (const operation of operations) {
     if (operation.type === "updateTitle") {
       lines.push(`  updateTitle  ${JSON.stringify(operation.title)}`);
+      continue;
+    }
+    if (operation.type === "updateBoardMeta") {
+      lines.push(`  updateBoardMeta  ${boardMetaText(operation.meta)}`);
       continue;
     }
     if (operation.type === "updateDescription") {

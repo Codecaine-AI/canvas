@@ -20,7 +20,7 @@ import {
 import { sectionDescendantIds, sectionFitGeometry } from "../state/geometry";
 import { reconcileSectionMembership } from "../state/section-membership";
 import { SECTION_AUTO_GROW_FIT } from "../state/section-grow";
-import { clearsAsUndefined } from "../state/actions/agent-patch";
+import { applyBoardMeta, clearsAsUndefined } from "../state/actions/agent-patch";
 import { nextId } from "../state/actions/helpers";
 import { mergeObjectPatch, withoutDetail } from "../state/actions/objects";
 
@@ -36,6 +36,7 @@ export function describePatchOperation(operation: CanvasAgentPatchOperation): st
       return operation.description.trim() === ""
         ? "updateDescription (cleared)"
         : `updateDescription (${operation.description.length} chars)`;
+    case "updateBoardMeta": return `updateBoardMeta ${boardMetaText(operation.meta)}`;
     case "addObject": return `addObject ${operation.object.id}`;
     case "updateObject":
       return `updateObject ${operation.objectId} (${Object.keys(operation.patch).join(", ")})`;
@@ -50,6 +51,12 @@ export function describePatchOperation(operation: CanvasAgentPatchOperation): st
     case "setAnnotationStatus":
       return `setAnnotationStatus ${operation.annotationId} (${operation.status})`;
   }
+}
+
+/** The meta keys an updateBoardMeta op touches, for summary lines. */
+export function boardMetaText(meta: { family?: string | null | undefined }): string {
+  if (!Object.prototype.hasOwnProperty.call(meta, "family")) return "(no change)";
+  return meta.family ? `family=${meta.family}` : "family cleared";
 }
 
 /** The id a thread anchors to, in the queue's target grammar. */
@@ -92,6 +99,12 @@ export function applyOperationToDraft(
             : operation.description,
         },
         summary: label,
+        touched: [],
+      };
+    case "updateBoardMeta":
+      return {
+        document: applyBoardMeta(document, operation.meta),
+        summary: `${label} ${boardMetaText(operation.meta)}`,
         touched: [],
       };
     case "addObject": {

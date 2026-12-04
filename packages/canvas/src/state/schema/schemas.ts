@@ -19,7 +19,11 @@ import { Schema, Struct } from "effect";
 import type { CanvasAnnotationTarget, InteractiveCanvasAnnotation } from "./annotations";
 import { CANVAS_COLORS, type CanvasColor } from "./colors";
 import type { InteractiveCanvasConnection } from "./connections";
-import type { CanvasViewport, InteractiveCanvasDocument } from "./document";
+import {
+  CANVAS_DIAGRAM_FAMILIES,
+  type CanvasViewport,
+  type InteractiveCanvasDocument,
+} from "./document";
 import { CANVAS_ICON_GLYPHS } from "./object-types";
 import type { CanvasGeometry, InteractiveCanvasObject } from "./objects";
 import type { CanvasSelection, CanvasTool } from "../actions/types";
@@ -181,6 +185,7 @@ export const CanvasDocumentSchema = Schema.Struct({
   id: req(Schema.String),
   title: opt(Schema.String),
   description: opt(Schema.String),
+  family: opt(Schema.Literals(CANVAS_DIAGRAM_FAMILIES)),
   mode: req(Schema.Literal("diagram")),
   viewport: opt(CanvasViewportSchema),
   size: opt(Schema.Struct({ width: req(Schema.Number), height: req(Schema.Number) })),

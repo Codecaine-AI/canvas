@@ -66,7 +66,7 @@ import {
 
 import { textFitReport } from "../../../board/text-fit";
 import { autoSizeObjects } from "./auto-size";
-import { CRAFT_TARGETS } from "../../../authoring/style-guide/craft-targets";
+import { CRAFT_TARGETS } from "../../../authoring/craft-targets";
 import { hitBoundsForObject } from "../../../objects/geometry";
 import { entityKindOf } from "../../perception/op-surface";
 import {

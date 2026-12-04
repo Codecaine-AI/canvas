@@ -218,7 +218,7 @@ describe("canvas service", () => {
       annotation.target.objectId === target && annotation.createdBy === "agent")).toBe(true);
 
     const names = service.listTools().map((tool) => tool.name);
-    expect(names).toHaveLength(30);
+    expect(names).toHaveLength(31);
     expect(names.slice(0, 6)).toEqual(["canvas_capabilities", "canvas_list", "canvas_open", "canvas_guidance", "canvas_create", "canvas_check"]);
     expect(names).not.toContain("finalize");
     expect(names).toEqual(expect.arrayContaining(["look", "describe_board", "annotate", "resolve_request"]));
@@ -517,9 +517,9 @@ describe("canvas service", () => {
     expect(textOf(listed)).toBe(`CANVASES · 1 in canvases\n  ${SOURCE_ID}  ${JSON.stringify(realCanvas().title)}  ${realCanvas().objects.length} objects`);
 
     const topics = await service.call("canvas_guidance", {});
-    expect(textOf(topics)).toMatch(/^  diagram_design  ".+"  ~\d+ tokens$/m);
+    expect(textOf(topics)).toMatch(/^  system-map  ".+"  ~\d+ tokens$/m);
 
-    const topic = await service.call("canvas_guidance", { topic: "diagram_design" });
+    const topic = await service.call("canvas_guidance", { topic: "system-map" });
     expect(topic.isError).toBeUndefined();
     expect(textOf(topic).length).toBeGreaterThan(1000);
 

@@ -46,10 +46,12 @@ export type {
   InteractiveCanvasAnnotation,
 } from "./schema/annotations";
 export type {
+  CanvasDiagramFamily,
   CanvasViewport,
   InteractiveCanvasDocument,
   InteractiveCanvasMode,
 } from "./schema/document";
+export { CANVAS_DIAGRAM_FAMILIES, isCanvasDiagramFamily } from "./schema/document";
 // Explicit .ts extension: this is the barrel's ONE value re-export, so it is
 // the one specifier Node's type-stripping loader must resolve when a Node
 // process loads this module directly (packages/studio/vite.config.ts imports

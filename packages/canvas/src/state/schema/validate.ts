@@ -17,6 +17,7 @@ import { Data, Effect } from "effect";
 import { runSyncFacade } from "../../lib/facade";
 import { isCanvasColor } from "./colors";
 import type { CanvasColor } from "./colors";
+import { isCanvasDiagramFamily } from "./document";
 import type { InteractiveCanvasDocument } from "./document";
 import { CANVAS_ICON_GLYPHS } from "./object-types";
 import type {
@@ -679,11 +680,22 @@ export function validateInteractiveCanvasDocument(value: unknown): CanvasValidat
 
   if (issues.length > 0) return { ok: false, issues };
 
+  // The diagram family is soft-validated: an unknown value (a family a newer
+  // pin added, or a typo) is dropped with a warning so the board still loads.
+  const family = isCanvasDiagramFamily(value.family) ? value.family : undefined;
+  if (value.family !== undefined && family === undefined) {
+    warnings.push({
+      path: "$.family",
+      message: `Unknown diagram family ${JSON.stringify(value.family)}; it was dropped.`,
+    });
+  }
+
   const document: InteractiveCanvasDocument = {
     schemaVersion: 1,
     id: value.id as string,
     title: typeof value.title === "string" ? value.title : undefined,
     description: typeof value.description === "string" ? value.description : undefined,
+    ...(family !== undefined ? { family } : {}),
     mode: "diagram",
     viewport: isRecord(value.viewport)
       ? {

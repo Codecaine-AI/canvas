@@ -7,7 +7,17 @@
  * and every target sits above the floor on its own axis. The style-guide loader
  * renders them into the <craft_targets> block of the injected style guide.
  */
-import type { CraftTargets } from "./types";
+export interface CraftTargets {
+  readonly nodeWidth: number;
+  readonly nodeHeight: number;
+  readonly nodeMinWidth: number;
+  readonly nodeGapRow: number;
+  readonly nodeGapColumn: number;
+  readonly arrowCorridor: number;
+  readonly sectionGutterSideBySide: number;
+  readonly sectionGutterStacked: number;
+  readonly framePadding: number;
+}
 
 export const CRAFT_TARGETS: CraftTargets = {
   nodeWidth: 280,

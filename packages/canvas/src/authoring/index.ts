@@ -5,6 +5,10 @@ import { canvasAuthoringTopics, canvasGuidanceSources, canvasGuidanceTopics, gui
 export type { AuthoringTopic } from "./design";
 export { VISUAL_PATTERNS, renderVisualPatterns, type VisualPattern } from "./visual-patterns";
 export {
+  CORE_GUIDE_MAX_BYTES,
+  FAMILY_GUIDE_MAX_BYTES,
+  GUIDE_TOPIC_IDS,
+  LOOKUP_TOPIC_IDS,
   canvasAuthoringTopics,
   canvasGuidanceSources,
   canvasGuidanceTopics,
