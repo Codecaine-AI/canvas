@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CANVAS_COLORS, CANVAS_ICON_GLYPHS, type CanvasIconGlyph } from "../../state/schema";
+import { CANVAS_COLORS, CANVAS_DIAGRAM_FAMILIES, CANVAS_ICON_GLYPHS, type CanvasIconGlyph } from "../../state/schema";
 import { CANVAS_THEME_IDS } from "../../theme/canvas-style";
 import { getCanvasAuthoringGuidance } from "../../authoring";
+import { FAMILY_GUIDE_IDS, getCanvasFamilyGuides } from "@codecaine-ai/canvas/family-guides";
 import { FAMILY_LIMITS } from "../../board/lints/family-limits";
 import { NAME_MAX_CHARS, NAME_MAX_WORDS, NAME_TARGET_WORDS } from "../../board/text-rules";
 import { OBJECT_PREFERENCES } from "../../objects/registry";
@@ -104,7 +105,12 @@ describe("shared Canvas authoring guidance", () => {
   test("every family guide quotes the exact numbers from FAMILY_LIMITS", () => {
     for (const [family, limits] of Object.entries(FAMILY_LIMITS)) {
       const text = topicText(family);
-      expect(text, `${family} maxNodes`).toMatch(new RegExp(`\\b${limits.maxNodes} (?:nodes|states|entities)\\b`));
+      if ("maxNodes" in limits && limits.maxNodes !== undefined) {
+        expect(text, `${family} maxNodes`).toMatch(new RegExp(`\\b${limits.maxNodes} (?:nodes|states|entities)\\b`));
+      }
+      if ("maxNodesPerSection" in limits && limits.maxNodesPerSection !== undefined) {
+        expect(text, `${family} maxNodesPerSection`).toMatch(new RegExp(`\\b${limits.maxNodesPerSection} (?:nodes|states|entities) per (?:domain )?section\\b`));
+      }
       if ("maxArrows" in limits && limits.maxArrows !== undefined) {
         expect(text, `${family} maxArrows`).toMatch(new RegExp(`\\b${limits.maxArrows} (?:arrows|transitions|links)\\b`));
       }
@@ -120,6 +126,15 @@ describe("shared Canvas authoring guidance", () => {
       if ("maxEntityRows" in limits && limits.maxEntityRows !== undefined) {
         expect(text, `${family} maxEntityRows`).toMatch(new RegExp(`\\b${limits.maxEntityRows} field rows\\b`));
       }
+    }
+  });
+
+  test("static family-guides subpath exports all 5 family guides matching authoring guidance", () => {
+    const guides = getCanvasFamilyGuides();
+    expect(FAMILY_GUIDE_IDS).toEqual(CANVAS_DIAGRAM_FAMILIES);
+    expect(guides.map((guide) => guide.id)).toEqual([...CANVAS_DIAGRAM_FAMILIES]);
+    for (const guide of guides) {
+      expect(guide.text).toBe(topicText(guide.id));
     }
   });
 });

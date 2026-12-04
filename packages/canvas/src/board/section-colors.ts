@@ -46,7 +46,7 @@ import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../theme/canvas-style";
 import { oklabDistance } from "../theme/color-math";
 import { isLightBoard, resolveSectionPaint } from "../theme/palette";
 import { kindOf } from "./helpers";
-import { PAGE_FRAME_ID } from "./page-frame";
+import { isPageSection, PAGE_FRAME_ID } from "./page-frame";
 
 /**
  * The hues the chooser hands out, in order. Gray is the neutral and costs no
@@ -82,11 +82,6 @@ export function sectionHue(
 ): CanvasColor {
   const color = section.color ?? FIRST_USE_COLORS.section;
   return color === "white" && style.sectionFill === "layer-cake" && !isLightBoard(style) ? "gray" : color;
-}
-
-/** The page: the page frame, or a parentless section stored white. */
-function isPageSection(section: Pick<InteractiveCanvasObject, "id" | "parentId" | "color">): boolean {
-  return section.id === PAGE_FRAME_ID || ((section.parentId ?? null) === null && section.color === "white");
 }
 
 /** A color at a depth: what one section paints. */

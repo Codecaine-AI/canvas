@@ -22,6 +22,13 @@ import { nextId } from "../state/actions/helpers";
 
 /** The id canvas_create and the draft injection give the page frame. */
 export const PAGE_FRAME_ID = "page-frame";
+
+/** The page: the canonical page frame, or a parentless section stored white. */
+export function isPageSection(
+  section: Pick<InteractiveCanvasObject, "id" | "parentId" | "color">,
+): boolean {
+  return section.id === PAGE_FRAME_ID || ((section.parentId ?? null) === null && section.color === "white");
+}
 const PAGE_FRAME_INSET = 32;
 const DEFAULT_PAGE_SIZE = { width: 1200, height: 720 } as const;
 

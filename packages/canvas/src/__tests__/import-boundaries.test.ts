@@ -246,6 +246,18 @@ describe("import boundaries", () => {
     expect(
       formatEdges(sourceImportEdges.filter((edge) => edge.importer === "theme/color-math.ts")),
     ).toEqual([]);
+    // The static family-guides subpath stays bundle-safe (no node:fs, contact-sheet, or rasterize).
+    expect(
+      formatEdges(sourceImportEdges.filter((edge) => edge.importer === "authoring/family-guides.ts")),
+    ).toEqual([
+      "authoring/family-guides.ts -> ../state/schema/document",
+      "authoring/family-guides.ts -> ./guides/data-model.prompt.json",
+      "authoring/family-guides.ts -> ./guides/flow.prompt.json",
+      "authoring/family-guides.ts -> ./guides/hierarchy.prompt.json",
+      "authoring/family-guides.ts -> ./guides/state-machine.prompt.json",
+      "authoring/family-guides.ts -> ./guides/system-map.prompt.json",
+      "authoring/family-guides.ts -> @codecaine-ai/prompt-kit",
+    ]);
   });
 
   test("theme/ has only the current runtime palette vocabulary and canvas-style exceptions", () => {
