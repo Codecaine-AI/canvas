@@ -110,8 +110,8 @@ export interface LayoutNumbers {
    * Summed over wire pairs, each shared stretch counted once per pair; runs
    * at a shared node (the 24px stubs) count. Two wires of one stored shared
    * trunk (they leave one object, store the same first corner and go to
-   * different objects, connectors/side-pins.ts storedTrunk) do not count:
-   * the drawer asked for it.
+   * different objects, connectors/side-pins.ts storedTrunk) do not count the
+   * trunk, up to that corner: the drawer asked for it. Runs they share past it count.
    */
   collinearOverlap: number;
   /** The pairs that share the most px of run, most first. */
@@ -516,6 +516,7 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
     return {
       edge,
       path,
+      points,
       start: roundedPoint(points[0]!),
       end: roundedPoint(points[points.length - 1]!),
       runs: steps.flatMap((step) => runOf(step) ?? []),
@@ -537,14 +538,27 @@ export function layoutNumbers(document: InteractiveCanvasDocument, canvasStyle?:
   const farOf = (edge: InteractiveCanvasConnection, trunk: string) =>
     trunkOf(edge, "from") === trunk ? edge.to.objectId : edge.from.objectId;
   // Wires of one trunk go to different boxes: two wires on one stored route between the same boxes overlap.
-  const oneTrunk = (a: InteractiveCanvasConnection, b: InteractiveCanvasConnection) =>
-    trunksOf(a).some((trunk) => trunksOf(b).includes(trunk) && farOf(a, trunk) !== farOf(b, trunk));
+  const sharedTrunk = (a: InteractiveCanvasConnection, b: InteractiveCanvasConnection) =>
+    trunksOf(a).find((trunk) => trunksOf(b).includes(trunk) && farOf(a, trunk) !== farOf(b, trunk));
+  // A wire's runs past its trunk: from its first stored corner on, at the trunk's end.
+  const runsPast = (shape: (typeof shapes)[number], trunk: string): Run[] => {
+    const atFrom = trunkOf(shape.edge, "from") === trunk;
+    const [x, y] = trunk.slice(trunk.lastIndexOf("|") + 1).split(",").map(Number);
+    const near = (point: Point) => Math.abs(point.x - x!) <= SAME_SPOT && Math.abs(point.y - y!) <= SAME_SPOT;
+    const last = [...shape.points].reverse().findIndex(near);
+    const corner = atFrom ? shape.points.findIndex(near) : last < 0 ? -1 : shape.points.length - 1 - last;
+    if (corner < 0) return shape.runs;
+    const past = atFrom ? shape.points.slice(corner) : shape.points.slice(0, corner + 1);
+    return stepsOf(past).flatMap((step) => runOf(step) ?? []);
+  };
 
   const overlaps: LayoutNumbers["topOverlapPairs"] = [];
   for (let i = 0; i < shapes.length; i += 1) {
     for (let j = i + 1; j < shapes.length; j += 1) {
-      if (oneTrunk(shapes[i]!.edge, shapes[j]!.edge)) continue;
-      const overlap = sharedRun(shapes[i]!.runs, shapes[j]!.runs);
+      const trunk = sharedTrunk(shapes[i]!.edge, shapes[j]!.edge);
+      const overlap = trunk === undefined
+        ? sharedRun(shapes[i]!.runs, shapes[j]!.runs)
+        : sharedRun(runsPast(shapes[i]!, trunk), runsPast(shapes[j]!, trunk));
       if (overlap > EPSILON) overlaps.push({ a: shapes[i]!.edge.id, b: shapes[j]!.edge.id, overlap });
     }
   }

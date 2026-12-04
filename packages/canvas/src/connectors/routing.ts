@@ -34,6 +34,7 @@ function rowEndContext(
 import {
   SELF_LOOP,
   SELF_LOOP_FACES,
+  rowLoopHits,
   SELF_LOOP_ROW_SIDES,
   planSelfLoops,
   selfLoopFootprint,
@@ -272,13 +273,17 @@ export function routeSelfLoop(
     const toEdge = toExplicit === "right" ? right : left;
     // Each side's outer run moves out to its own grid lane, when no box sits
     // in the space it grows into.
+    // Each side's lines (the row leg and the upright run to the wrap) are
+    // checked like a row loop's (./self-loop.ts rowLoopHits).
     const outOn = (side: "left" | "right") => {
       const raw = side === "right" ? right + depth : left - depth;
       const lane = side === "right" ? Math.ceil(raw / AGENT_GRID) * AGENT_GRID : Math.floor(raw / AGENT_GRID) * AGENT_GRID;
-      const [near, far] = side === "right" ? [raw, lane + SELF_LOOP.laneGapPx] : [lane - SELF_LOOP.laneGapPx, raw];
-      const grows = (box: CanvasBounds) =>
-        Math.min(far, box.x + box.width) > Math.max(near, box.x) && Math.min(bottom + depth, box.y + box.height) > Math.max(top - depth, box.y);
-      return (faceInfo[side].boxes ?? []).some(grows) ? raw : lane;
+      const edge = side === "right" ? right : left;
+      const rowY = side === fromExplicit ? request.rows!.fromY : request.rows!.toY;
+      const ys = [rowY, top - depth, bottom + depth];
+      const boxes = faceInfo[side].boxes ?? [];
+      const hits = (x: number) => rowLoopHits(boxes, edge, x, [rowY]) || rowLoopHits(boxes, x, x, ys);
+      return !hits(lane) || hits(raw) ? lane : raw;
     };
     const fromOut = outOn(fromExplicit);
     const toOut = outOn(toExplicit);
@@ -541,12 +546,15 @@ function routeConnectionPolyline(
   );
   // A row end's elbow turns on a grid lane, so the lane after its row stub is on the grid.
   const elbow = routeElbow(start, end, startAnchor, endAnchor, canvasStyle.connectorCornerRadiusPx, hasRowEnd);
+  // A row end's elbow whose nearest grid lane is blocked tries the next one.
+  const nextElbow = hasRowEnd ? routeElbow(start, end, startAnchor, endAnchor, canvasStyle.connectorCornerRadiusPx, true, 1) : null;
   const tried: Array<RoutedConnection | null> = [straight, elbow];
 
   // Unrelated sections are kept out first, so a wire goes around a group it
   // does not belong to.
   if (straight && clearOfAll(straight, keepOut, pinned)) return straight;
   if (clearOfAll(elbow, keepOut, pinned)) return elbow;
+  if (nextElbow && clearOfAll(nextElbow, keepOut, pinned)) return nextElbow;
   const aStar = (level: KeepOut) =>
     exitsClear(start, startAnchor, end, endAnchor, level)
       ? routeOrthogonalAStar(fromObject, toObject, start, end, startAnchor, endAnchor, aStarObstacles(level), canvasStyle, pinned)
@@ -557,6 +565,7 @@ function routeConnectionPolyline(
   // When sections wall the route in, only boxes count.
   if (straight && clearOfAll(straight, detourKeepOut, pinned)) return straight;
   if (clearOfAll(elbow, detourKeepOut, pinned)) return elbow;
+  if (nextElbow && clearOfAll(nextElbow, detourKeepOut, pinned)) return nextElbow;
 
   // The facing sides are walled in. Cheapest first: an elbow from the other
   // sides an unpinned end may leave from; then A* with only boxes (a failed
@@ -1106,8 +1115,17 @@ function buildSidePinBoard(
       const pins = pinsOn(`${object.id}|${side}`, line);
       const own = pins.get(`${wireId}:${end}`);
       if (own) return { point: pointOn(line, own.at), low: own.low, high: own.high, span };
-      // The ends that could detour here: the object's ends not pinned on this side.
-      const others = (endsOf.get(object.id) ?? []).filter((key) => !pins.has(key));
+      // The ends that could detour here: the object's ends not pinned on this
+      // side, those on the two sides next to it first (a detour turns a
+      // corner, it seldom goes round to the far side).
+      const opposite: Record<Anchor, Anchor> = { top: "bottom", bottom: "top", left: "right", right: "left" };
+      const sideOf = (key: string) => (["top", "right", "bottom", "left"] as const)
+        .find((other) => groups.get(`${object.id}|${other}`)?.some((entry) => entry.key === key));
+      const unpinned = (endsOf.get(object.id) ?? []).filter((key) => !pins.has(key));
+      const others = [
+        ...unpinned.filter((key) => sideOf(key) !== opposite[side]),
+        ...unpinned.filter((key) => sideOf(key) === opposite[side]),
+      ];
       const rank = others.indexOf(`${wireId}:${end}`);
       if (pins.size === 0 && rank < 0) {
         // A wire the document does not hold yet (a drag preview): a lone end.
@@ -2035,10 +2053,11 @@ function routeElbow(
   endAnchor: Anchor,
   cornerRadiusPx: number,
   gridMiddle = false,
+  laneRank = 0,
 ): RoutedConnection {
   const stubStart = addScaled(start, normalFor(startAnchor), MIN_STUB);
   const stubEnd = addScaled(end, normalFor(endAnchor), MIN_STUB);
-  const corners = elbowCorners(stubStart, stubEnd, startAnchor, endAnchor, gridMiddle, [start, end]);
+  const corners = elbowCorners(stubStart, stubEnd, startAnchor, endAnchor, gridMiddle, [start, end], laneRank);
   // A grid lane inside a stub (close boxes) shortens that stub to the lane.
   const along = (anchor: Anchor, point: CanvasPoint) => (isHorizontalAnchor(anchor) ? point.x : point.y);
   const inside = (anchor: Anchor, from: CanvasPoint, stub: CanvasPoint, corner: CanvasPoint | undefined) =>
@@ -2162,6 +2181,7 @@ function elbowCorners(
   endAnchor: Anchor,
   gridMiddle = false,
   ends?: readonly [CanvasPoint, CanvasPoint],
+  laneRank = 0,
 ): CanvasPoint[] {
   const startHorizontal = isHorizontalAnchor(startAnchor);
   const endHorizontal = isHorizontalAnchor(endAnchor);
@@ -2169,17 +2189,19 @@ function elbowCorners(
   // lane nearest halfway that lies between them, when one does. Else, for
   // close boxes, the grid lane nearest halfway that keeps a short stub
   // (PIN_GAP_PX) at both ends; the caller shortens the stubs to it.
+  // `laneRank` 1 takes the next grid lane, for when the nearest is blocked.
   const middle = (a: number, b: number, a0?: number, b0?: number) => {
     const half = (a + b) / 2;
     if (!gridMiddle) return half;
-    const lane = Math.round(half / AGENT_GRID) * AGENT_GRID;
-    if (lane >= Math.min(a, b) && lane <= Math.max(a, b)) return lane;
-    if (a0 === undefined || b0 === undefined) return half;
-    const [low, high] = [Math.min(a0, b0) + SHORT_STUB_PX, Math.max(a0, b0) - SHORT_STUB_PX];
-    const lanes = [Math.floor(half / AGENT_GRID) * AGENT_GRID, Math.ceil(half / AGENT_GRID) * AGENT_GRID]
-      .filter((candidate) => candidate >= low && candidate <= high)
-      .sort((p, q) => Math.abs(p - half) - Math.abs(q - half));
-    return lanes[0] ?? half;
+    const [low, high] = a0 === undefined || b0 === undefined
+      ? [Math.min(a, b), Math.max(a, b)]
+      : [Math.min(a0, b0) + SHORT_STUB_PX, Math.max(a0, b0) - SHORT_STUB_PX];
+    const between = (lane: number) => lane >= Math.min(a, b) && lane <= Math.max(a, b);
+    const lanes: number[] = [];
+    for (let lane = Math.ceil(low / AGENT_GRID) * AGENT_GRID; lane <= high; lane += AGENT_GRID) lanes.push(lane);
+    // Lanes between the stubs first, then those that shorten a stub; nearest halfway first.
+    lanes.sort((p, q) => Number(between(q)) - Number(between(p)) || Math.abs(p - half) - Math.abs(q - half) || q - p);
+    return lanes[laneRank] ?? lanes[0] ?? half;
   };
 
   if (startHorizontal && endHorizontal) {

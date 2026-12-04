@@ -356,6 +356,18 @@ describe("several self-loops on one object", () => {
     expect(outer).toBeLessThan(nearby.geometry.x);
   });
 
+  it("keeps a row loop on its grid lane when a box sits inside the loop, clear of its lines", () => {
+    // The card's right side is x=184. The plain depth puts the outer run at
+    // x=224, through the small box (x=215..230); the grid lane x=240 clears it.
+    const runs = card("runs", 4, 0);
+    const right = runs.geometry.x + runs.geometry.width;
+    const inside: InteractiveCanvasObject = { id: "inside", type: "rectangle", text: "", geometry: { x: right + 31, y: rowY(runs, "r1") + 4, width: 15, height: 12 } };
+    const routes = routesOf(board([runs, inside], [
+      loop("row-loop", "runs", { from: { objectId: "runs", rowId: "r1", anchor: "right" }, to: { objectId: "runs", rowId: "r2", anchor: "right" } }),
+    ]));
+    expect(routes.get("row-loop")!.points![1]!.x).toBe(240);
+  });
+
   it("puts each outer run of a row loop that wraps from the left side to the right on its own grid lane", () => {
     const runs = card("runs", 4, 0);
     const routes = routesOf(board([runs], [

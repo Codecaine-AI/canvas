@@ -238,8 +238,13 @@ function placeFreePins(
     if (held.length === 0) {
       // No room for an 8px gap: the ends keep one trunk at the middle, as
       // before side pins, not a ribbon of wires a few px apart.
-      const pitch = (line.max - line.min) / (count + 1);
-      spots = pitch >= PIN_GAP_PX ? even : even.map(() => line.middle);
+      const span = line.max - line.min;
+      if ((line.max - line.min) / (count + 1) >= PIN_GAP_PX) spots = even;
+      else if (span >= (count - 1) * PIN_GAP_PX) {
+        // 8px apart around the middle, kept inside the span.
+        const first = Math.min(line.max - (count - 1) * PIN_GAP_PX, Math.max(line.min, line.middle - ((count - 1) * PIN_GAP_PX) / 2));
+        spots = even.map((_, index) => first + index * PIN_GAP_PX);
+      } else spots = even.map(() => line.middle);
     } else if (clear.length < count) {
       spots = even;
     } else {

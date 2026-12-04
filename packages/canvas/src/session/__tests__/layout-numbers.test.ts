@@ -429,6 +429,19 @@ describe("layout numbers", () => {
     expect([numbers.crowdedEnds, numbers.crowdedPins, numbers.collinearOverlap]).toEqual([0, 0, 0]);
   });
 
+  test("wires of one stored trunk count the runs they share after it branches", () => {
+    // Both leave (160, 140) on the trunk to (260, 140), part, then share x=380..520 at y=100.
+    const from = { objectId: "hub", anchor: "right" as const, position: [1, 0.5] as [number, number] };
+    const document = makeDocument(
+      [box("hub", 0, 100, 160, 80), box("a-target", 600, -20, 160, 80), box("b-target", 600, 160, 160, 80)],
+      [
+        { id: "a", from, to: { objectId: "a-target", anchor: "left", position: [0, 0.5] }, waypoints: [[260, 140], [260, 0], [380, 0], [380, 100], [520, 100], [520, 20]] },
+        { id: "b", from, to: { objectId: "b-target", anchor: "left", position: [0, 0.5] }, waypoints: [[260, 140], [260, 260], [400, 260], [400, 100], [520, 100], [520, 200]] },
+      ],
+    );
+    expect(layoutNumbers(document).collinearOverlap).toBe(120);
+  });
+
   test("crowded pins count each shared spot once, however many wire ends stack on it", () => {
     const numbers = layoutNumbers(fixtures.stackedPins);
 

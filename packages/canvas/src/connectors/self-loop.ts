@@ -152,18 +152,17 @@ function placementOn(
   let depth = Math.max(SELF_LOOP.depthPx, lane.extent + clearance + across);
   if (request.rows) {
     // A row loop's outer run sits on a grid lane: its depth grows to the next
-    // grid line out from the card's side, when no box sits in the space it
-    // grows into.
+    // grid line out from the card's side, unless the loop's lines would then
+    // run through a box they miss at the plain depth.
     const edge = face === "right" ? bounds.x + bounds.width : bounds.x;
     const lanePosition = face === "right"
       ? Math.ceil((edge + depth) / AGENT_GRID) * AGENT_GRID
       : Math.floor((edge - depth) / AGENT_GRID) * AGENT_GRID;
-    const low = Math.min(request.rows.fromY, request.rows.toY) - SELF_LOOP.laneGapPx;
-    const high = Math.max(request.rows.fromY, request.rows.toY) + SELF_LOOP.laneGapPx;
-    const [near, far] = face === "right" ? [edge + depth, lanePosition + SELF_LOOP.laneGapPx] : [lanePosition - SELF_LOOP.laneGapPx, edge - depth];
-    const grows = (box: CanvasBounds) =>
-      Math.min(far, box.x + box.width) > Math.max(near, box.x) && Math.min(high, box.y + box.height) > Math.max(low, box.y);
-    if (!(boxes ?? []).some(grows)) depth = Math.abs(lanePosition - edge);
+    const plain = face === "right" ? edge + depth : edge - depth;
+    const ys = [request.rows.fromY, request.rows.toY];
+    if (!rowLoopHits(boxes ?? [], edge, lanePosition, ys) || rowLoopHits(boxes ?? [], edge, plain, ys)) {
+      depth = Math.abs(lanePosition - edge);
+    }
     const fromRowOffset = sharedRowOffset(request.rows.fromY, request.rows.toY, lane.rowEnds);
     const toRowOffset = sharedRowOffset(request.rows.toY, request.rows.fromY, lane.rowEnds);
     const span = [Math.min(request.rows.fromY, request.rows.toY), Math.max(request.rows.fromY, request.rows.toY)] as const;
@@ -185,6 +184,23 @@ function placementOn(
     crowded: half < outside,
     span: [middle - half, middle + half],
   };
+}
+
+/** How close (px) a row loop's lines may pass a box. */
+const ROW_LOOP_BOX_CLEARANCE_PX = 2;
+
+/**
+ * Whether a row loop whose legs leave `edge` at the row y's `ys` and whose
+ * outer run sits at x=`lane` runs through one of `boxes`.
+ */
+export function rowLoopHits(boxes: readonly CanvasBounds[], edge: number, lane: number, ys: readonly number[]): boolean {
+  const [left, right] = [Math.min(edge, lane), Math.max(edge, lane)];
+  const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+  const near = (box: CanvasBounds, x0: number, x1: number, y0: number, y1: number) =>
+    box.x - ROW_LOOP_BOX_CLEARANCE_PX < x1 && box.x + box.width + ROW_LOOP_BOX_CLEARANCE_PX > x0
+    && box.y - ROW_LOOP_BOX_CLEARANCE_PX < y1 && box.y + box.height + ROW_LOOP_BOX_CLEARANCE_PX > y0;
+  return boxes.some((box) =>
+    ys.some((y) => near(box, left, right, y, y)) || near(box, lane, lane, top, bottom));
 }
 
 /** How far apart a row loop's two ends are. -1 for a face loop, so face loops plan first. */

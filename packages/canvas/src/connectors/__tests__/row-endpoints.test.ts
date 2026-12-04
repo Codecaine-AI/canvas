@@ -415,4 +415,16 @@ describe("row ends · grid lanes", () => {
       routeConnection(runs, objects.find((object) => object.id === connection.to.objectId)!, connection, objects, undefined, connections).start);
     expect(starts[0]).toEqual(starts[1]);
   });
+
+  it("takes the other grid lane between two close facing row ends when a box blocks one", () => {
+    const from = card("from", 0, 0);
+    const to = card("to", from.geometry.x + from.geometry.width + 60, 200);
+    const connection: InteractiveCanvasConnection = { id: "c", from: { objectId: "from", rowId: "r2", anchor: "right" }, to: { objectId: "to", rowId: "r1", anchor: "left" } };
+    // The grid lanes between the cards are x=180 and x=200; a wall blocks one at a time.
+    const laneBeside = (x: number) => {
+      const wall: InteractiveCanvasObject = { id: "wall", type: "rectangle", text: "", geometry: { x, y: 100, width: 16, height: 80 } };
+      return lanesOf(routeConnection(from, to, connection, [from, to, wall], undefined, [connection]).points!);
+    };
+    expect([laneBeside(172), laneBeside(192)]).toEqual([[200], [180]]);
+  });
 });

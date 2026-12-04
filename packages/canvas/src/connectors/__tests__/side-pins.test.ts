@@ -275,4 +275,29 @@ describe("side pins", () => {
     const starts = Object.values(routeAll([icon, ...targets], connections)).map((route) => `${route.start.x},${route.start.y}`);
     expect(new Set(starts).size).toBe(1);
   });
+
+  it("deals spare spots to the ends on the sides next to a detour's side before the far side's", () => {
+    // Walls turn two right-side wires onto a 30px-wide hub's bottom; eight wires sit on its top.
+    const narrow = box("hub", 0, 100, 30, 80);
+    const walls = [box("right-wall", 35, -150, 40, 331), box("left-wall", -45, 100, 40, 82)];
+    const targets = [box("detour-0", 450, 230), box("detour-1", 450, 365)];
+    const tops = Array.from({ length: 8 }, (_, index) => box(`top-${index}`, -1000 + 280 * index, -580));
+    const detour = (index: number): InteractiveCanvasConnection => ({ id: `detour-${index}`, from: { objectId: "hub" }, to: { objectId: `detour-${index}` } });
+    const connections: InteractiveCanvasConnection[] = [
+      detour(0),
+      ...tops.map((top): InteractiveCanvasConnection => ({ id: top.id, from: { objectId: "hub", anchor: "top" }, to: { objectId: top.id, anchor: "bottom" } })),
+      detour(1),
+    ];
+    const routed = routeAll([narrow, ...walls, ...targets, ...tops], connections);
+    expect(routed["detour-0"]!.start).not.toEqual(routed["detour-1"]!.start);
+  });
+
+  it("spreads five wires 8px apart on a side with 40px of room, not one trunk", () => {
+    const targets = Array.from({ length: 5 }, (_, index) => box(`target-${index}`, -500 + index * 220, 500));
+    const connections: InteractiveCanvasConnection[] = targets.map((target) => ({
+      id: target.id, from: { objectId: "hub", anchor: "bottom" }, to: { objectId: target.id, anchor: "top" },
+    }));
+    const starts = Object.values(routeAll([box("hub", 0, 100, 60, 80), ...targets], connections)).map((route) => route.start.x).sort((a, b) => a - b);
+    expect(starts.slice(1).map((x, index) => x - starts[index]!)).toEqual([8, 8, 8, 8]);
+  });
 });
