@@ -3,8 +3,12 @@
  * wire ends that leave one side of one box share it out on the 20px grid.
  */
 import { describe, expect, it } from "bun:test";
+import { useHarfBuzz } from "@codecaine-ai/text-measure/headless";
 
+import { crossingPoints } from "../../board/lints/geometry";
 import type { InteractiveCanvasConnection, InteractiveCanvasObject } from "../../state/schema";
+import { setBackend } from "../../../../text-measure/src/backend";
+import { tableBackend } from "../../../../text-measure/src/table-backend";
 import { routeConnection } from "../routing";
 
 function box(id: string, x: number, y: number, width = 160, height = 100): InteractiveCanvasObject {
@@ -56,6 +60,68 @@ describe("side pins", () => {
       { x: 88, y: 160 },
       { x: 88, y: 169 },
     ]);
+  });
+
+  it("orders the pins by where each wire turns, so a wire to a far box's top and one to a far box's left do not cross", () => {
+    // near-top turns down at near's top (x=480); far-left turns halfway to far (x=360).
+    const near = box("near", 400, 300);
+    const far = box("far", 560, 480);
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "near-top", from: { objectId: "hub", anchor: "right" }, to: { objectId: "near", anchor: "top" } },
+      { id: "far-left", from: { objectId: "hub", anchor: "right" }, to: { objectId: "far", anchor: "left" } },
+    ];
+    const routed = routeAll([hub, near, far], connections);
+    expect(crossingPoints(routed["near-top"]!.points!, routed["far-left"]!.points!)).toEqual([]);
+  });
+
+  it("keeps two wires whose stored bends start on one line on their own pins, each with its stored corners, without crossing", () => {
+    // Both stored routes leave hub's right side along y=150. One keeps that
+    // line; the other's bends move onto a pin of its own.
+    const upper = box("upper", 500, -100);
+    const lower = box("lower", 500, 400);
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "up", from: { objectId: "hub", anchor: "right" }, to: { objectId: "upper", anchor: "left" }, waypoints: [[260, 150], [260, -50]] },
+      { id: "down", from: { objectId: "hub", anchor: "right" }, to: { objectId: "lower", anchor: "left" }, waypoints: [[340, 150], [340, 450]] },
+    ];
+    const routed = routeAll([hub, upper, lower], connections);
+    const up = routed.up!.points!;
+    const down = routed.down!.points!;
+    expect(up[0]!.y).not.toBe(down[0]!.y);
+    expect([up.map(({ x }) => x), down.map(({ x }) => x)]).toEqual([[160, 260, 260, 500], [160, 340, 340, 500]]);
+    expect([up[1]!.y, down[1]!.y]).toEqual([up[0]!.y, down[0]!.y]);
+    expect(crossingPoints(up, down)).toEqual([]);
+  });
+
+  it("sends two wires a wall turns onto one other side to two different spots there", () => {
+    const near = box("near", 540, 190);
+    const far = box("far", 700, 410);
+    const wall = box("wall", 165, -120, 210, 325);
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "near-left", from: { objectId: "hub", anchor: "right" }, to: { objectId: "near", anchor: "left" } },
+      { id: "far-left", from: { objectId: "hub", anchor: "right" }, to: { objectId: "far", anchor: "left" } },
+    ];
+    const routed = routeAll([hub, near, far, wall], connections);
+    expect(routed["near-left"]!.start).not.toEqual(routed["far-left"]!.start);
+  });
+
+  it("places an icon's pins again when the measuring backend switches, as a fresh view of the board does", async () => {
+    // The caption's measured height sets where the icon's bottom pins sit.
+    const icon: InteractiveCanvasObject = {
+      id: "icon", type: "icon", icon: "server", text: "A caption long enough to wrap into some lines.", parentId: null,
+      geometry: { x: 0, y: 100, width: 120, height: 120 },
+    };
+    const objects = [icon, box("first", -400, 420), box("second", 420, 420)];
+    const connections: InteractiveCanvasConnection[] = ["first", "second"].map((id) => ({
+      id, from: { objectId: "icon", anchor: "bottom" }, to: { objectId: id, anchor: "top" },
+    }));
+    routeAll(objects, connections);
+    try {
+      // A backend that measures every run twice as wide wraps the caption onto more lines.
+      setBackend({ ...tableBackend, measureRun: (...args: Parameters<typeof tableBackend.measureRun>) => 2 * tableBackend.measureRun(...args) });
+      expect(routeAll(objects, connections)).toEqual(routeAll([...objects], [...connections]));
+    } finally {
+      await useHarfBuzz();
+    }
   });
 
   it("keeps a lone end at its side's middle, where the side's anchor dot sits", () => {

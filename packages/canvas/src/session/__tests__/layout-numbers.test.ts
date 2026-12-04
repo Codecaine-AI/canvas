@@ -138,13 +138,14 @@ const fixtures = {
   ),
   // Both wires leave hub's right midpoint (160, 48), run level to x=280 and
   // turn twice: 4 bends, and they share the 120px stub from x=160 to 280.
-  // Their hub ends crowd each other. hub's lane y=48 is off the grid for
-  // both; p's lane y=440 is on it; q's lane y=-352 is off it.
+  // Their hub ends crowd each other: each is pinned to the side's middle, so
+  // side pins (connectors/side-pins.ts) leave them stacked. hub's lane y=48
+  // is off the grid for both; p's lane y=440 is on it; q's lane y=-352 is off it.
   sharedStub: makeDocument(
     [box("hub", 0, 0), box("p", 400, 392), box("q", 400, -400)],
     [
-      { id: "hp", from: { objectId: "hub", anchor: "right" }, to: { objectId: "p", anchor: "left" }, waypoints: [[280, 48], [280, 440]] },
-      { id: "hq", from: { objectId: "hub", anchor: "right" }, to: { objectId: "q", anchor: "left" }, waypoints: [[280, 48], [280, -352]] },
+      { id: "hp", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "p", anchor: "left" }, waypoints: [[280, 48], [280, 440]] },
+      { id: "hq", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "q", anchor: "left" }, waypoints: [[280, 48], [280, -352]] },
     ],
   ),
   // ra and rb both leave row r2's right side, whose middle (160, 82) is off

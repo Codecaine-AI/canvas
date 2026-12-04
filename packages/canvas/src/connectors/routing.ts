@@ -21,7 +21,8 @@ import { isEntity, layoutEntityCard } from "../objects/entity/layout";
 import { connectionLabelChipMetrics } from "./label-chip";
 import { PathGenerator, PathfindingError, type OrthogonalObstacle } from "./pathfinding/path-generator";
 import { rowEndResolution, rowPinRoom, withResolvedRowEnds, type RowEndContext, type RowPinRoom } from "./row-endpoints";
-import { placeSidePins, spareSideSpot, type SideEnd, type SideLine, type SidePin } from "./side-pins";
+import { placeSidePins, spareSideSpots, type SideEnd, type SideLine, type SidePin } from "./side-pins";
+import { onBackendChange } from "../theme/text-measure";
 
 /** The document a row end spreads in, when the caller passed its connections (./row-endpoints.ts). */
 function rowEndContext(
@@ -501,13 +502,22 @@ function routeConnectionPolyline(
   // Stored bends are drawn only while they stay clear of boxes and the ends'
   // own captions: a move that puts one under them hands the edge back to the
   // router. Crossing an unrelated section's frame is allowed, as on stage.
-  const explicitWaypoints = validWaypoints(connection.waypoints);
-  if (explicitWaypoints) {
-    const waypointRoute = routeWaypoints(start, end, explicitWaypoints, startAnchor, endAnchor, {
+  const storedWaypoints = validWaypoints(connection.waypoints);
+  if (storedWaypoints) {
+    // A box end that shares its side keeps its own side pin: its stored
+    // bends' run next to it moves onto the pin, and the end does not slide
+    // to meet them, which could land it on another wire's pin.
+    const startPin = connection.from.position ? null : board?.pin(fromObject, startAnchor, connection.id, "from") ?? null;
+    const endPin = connection.to.position ? null : board?.pin(toObject, endAnchor, connection.id, "to") ?? null;
+    const shared = (pin: SidePinAt | null) => pin !== null && !(pin.low > 0 && pin.high > 0);
+    let waypoints = storedWaypoints;
+    if (shared(startPin)) waypoints = waypointsOntoSidePin(waypoints, true, startPin!, isHorizontalAnchor(startAnchor));
+    if (shared(endPin)) waypoints = waypointsOntoSidePin(waypoints, false, endPin!, isHorizontalAnchor(endAnchor));
+    const waypointRoute = routeWaypoints(start, end, waypoints, startAnchor, endAnchor, {
       fromObject,
       toObject,
-      canSlideStart: !connection.from.position,
-      canSlideEnd: !connection.to.position,
+      canSlideStart: !connection.from.position && !shared(startPin),
+      canSlideEnd: !connection.to.position && !shared(endPin),
       canvasStyle,
     }, (route) => clearOfAll(route, boxesOnly, pinned));
     if (waypointRoute) return waypointRoute;
@@ -730,6 +740,34 @@ type DetourPair = {
  * point), or with `anySide` every pair, anchors and pins included.
  */
 /**
+ * `waypoints` with the run next to one end that sits on one line along that
+ * end's side (the end's stub ran along it) moved onto the side pin `pin`,
+ * when the run's first bend lies within the side's usable span. `alongY`
+ * says the side runs along y (a left or right side).
+ */
+function waypointsOntoSidePin(
+  waypoints: CanvasPoint[],
+  atStart: boolean,
+  pin: SidePinAt,
+  alongY: boolean,
+): CanvasPoint[] {
+  const along = (point: CanvasPoint) => (alongY ? point.y : point.x);
+  const first = waypoints[atStart ? 0 : waypoints.length - 1];
+  if (!first) return waypoints;
+  const line = along(first);
+  if (line < pin.span[0] - ROUTE_EPSILON || line > pin.span[1] + ROUTE_EPSILON) return waypoints;
+  const target = along(pin.point);
+  const moved = waypoints.map((point) => ({ ...point }));
+  for (let step = 0; step < moved.length; step += 1) {
+    const point = moved[atStart ? step : moved.length - 1 - step]!;
+    if (Math.abs(along(point) - line) > WAYPOINT_ORTHOGONAL_EPSILON_PX) break;
+    if (alongY) point.y = target;
+    else point.x = target;
+  }
+  return moved;
+}
+
+/**
  * The row ends of a resolved connection (./row-endpoints.ts): null for an end
  * on no row, else how far a straight wire may slide it off its pin and the
  * spare spots a detour may move it to.
@@ -784,7 +822,15 @@ function withSidePinRoom(
  * spare spot there clear of the pins placed on that side.
  */
 interface SidePinBoard {
-  pin(object: InteractiveCanvasObject, side: Anchor, wireId: string, end: "from" | "to"): { point: CanvasPoint; low: number; high: number } | null;
+  pin(object: InteractiveCanvasObject, side: Anchor, wireId: string, end: "from" | "to"): SidePinAt | null;
+}
+
+/** A side pin for one wire end: its point, how far a straight wire may slide it toward the side's low and high ends, and the side's usable span. */
+interface SidePinAt {
+  readonly point: CanvasPoint;
+  readonly low: number;
+  readonly high: number;
+  readonly span: readonly [number, number];
 }
 
 /**
@@ -801,16 +847,30 @@ function sidePinBoardFor(
   let byObjects = sidePinBoards.get(connections);
   if (!byObjects) sidePinBoards.set(connections, (byObjects = new WeakMap()));
   let byStyle = byObjects.get(objects);
-  if (!byStyle) byObjects.set(objects, (byStyle = new WeakMap()));
-  let board = byStyle.get(canvasStyle);
-  if (!board) byStyle.set(canvasStyle, (board = buildSidePinBoard(objects, connections, canvasStyle)));
+  if (!byStyle) byObjects.set(objects, (byStyle = new Map()));
+  // Styles are often freshly normalized copies, so a style is keyed by value.
+  // Icon captions (whose glyph and caption set icon pins) change size when the
+  // measuring backend switches, so each switch builds the pins again.
+  const key = `${sidePinBackendRevision}|${sidePinStyleKey(canvasStyle)}`;
+  let board = byStyle.get(key);
+  if (!board) byStyle.set(key, (board = buildSidePinBoard(objects, connections, canvasStyle)));
   return board;
 }
 
 const sidePinBoards = new WeakMap<
   ReadonlyArray<InteractiveCanvasConnection>,
-  WeakMap<ReadonlyArray<InteractiveCanvasObject>, WeakMap<CanvasStyle, SidePinBoard>>
+  WeakMap<ReadonlyArray<InteractiveCanvasObject>, Map<string, SidePinBoard>>
 >();
+const sidePinStyleKeys = new WeakMap<CanvasStyle, string>();
+function sidePinStyleKey(style: CanvasStyle): string {
+  let key = sidePinStyleKeys.get(style);
+  if (key === undefined) sidePinStyleKeys.set(style, (key = JSON.stringify(style)));
+  return key;
+}
+let sidePinBackendRevision = 0;
+onBackendChange(() => {
+  sidePinBackendRevision += 1;
+});
 
 /**
  * One side of a box as the side pins see it, or null when its ends keep the
@@ -926,23 +986,48 @@ function buildSidePinBoard(
       const [object, other] = end === "from" ? [fromObject, toObject] : [toObject, fromObject];
       const side = explicitAnchor(endpoint.anchor) ?? (end === "from" ? picked.startAnchor : picked.endAnchor);
       if (!lineFor(object, side)) continue;
-      // Where the wire heads from this end: its nearest stored bend, else the far box's centre.
       const waypoints = connection.waypoints ?? [];
-      const bend = end === "from" ? waypoints[0] : waypoints[waypoints.length - 1];
-      const heading = bend ? { x: bend[0], y: bend[1] } : centerOf(boundsOf(other));
-      // Where the far end sits along this side, for a wire with no stored bends.
+      const alongY = isHorizontalAnchor(side);
+      // The first stored bend off the stub's line: where the wire turns away.
+      const fromEnd = end === "from" ? waypoints : [...waypoints].reverse();
+      const stubLine = fromEnd[0] ? (alongY ? fromEnd[0][1] : fromEnd[0][0]) : 0;
+      const bend = fromEnd.find(([x, y]) => Math.abs((alongY ? y : x) - stubLine) > WAYPOINT_ORTHOGONAL_EPSILON_PX) ?? fromEnd[0];
+      // Where the far end sits before side pins.
       const farSide = explicitAnchor(connection[end === "from" ? "to" : "from"].anchor) ?? (end === "from" ? picked.endAnchor : picked.startAnchor);
       const farEnd = connection[end === "from" ? "to" : "from"];
-      const far = waypoints.length > 0
-        ? null
-        : farEnd.rowId === undefined && !farEnd.position
-          ? anchorOf(other, farSide)
-          : farEndPoint(connection, end === "from" ? "to" : "from", other, object, farSide, canvasStyle);
-      const alongY = isHorizontalAnchor(side);
+      const farPoint = farEnd.rowId === undefined && !farEnd.position
+        ? anchorOf(other, farSide)
+        : farEndPoint(connection, end === "from" ? "to" : "from", other, object, farSide, canvasStyle) ?? centerOf(boundsOf(other));
+      const far = waypoints.length > 0 ? null : farPoint;
+      // Where the wire turns off this side's line: its nearest stored bend;
+      // else, toward a far side that faces this one, about halfway (the
+      // elbow's middle run); else at the far end, where it turns onto the far side.
+      const facing = isHorizontalAnchor(farSide) === alongY && farSide !== side;
+      const ownFixed = lineFor(object, side)!.fixed;
+      const heading = bend
+        ? { x: bend[0], y: bend[1] }
+        : facing
+          ? (alongY ? { x: (ownFixed + farPoint.x) / 2, y: farPoint.y } : { x: farPoint.x, y: (ownFixed + farPoint.y) / 2 })
+          : farPoint;
       const key = `${object.id}|${side}`;
       const group = groups.get(key) ?? [];
-      group.push({ key: `${connection.id}:${end}`, heading, ...(far ? { straightTo: alongY ? far.y : far.x } : {}) });
+      group.push({
+        key: `${connection.id}:${end}`,
+        heading,
+        ...(far ? { straightTo: alongY ? far.y : far.x } : {}),
+        ...(fromEnd[0] ? { fixedAt: stubLine } : {}),
+      });
       groups.set(key, group);
+    }
+  }
+  // Each object's wire ends in a fixed order, so wires that detour onto one
+  // side are dealt different spare spots.
+  const endsOf = new Map<string, string[]>();
+  for (const connection of connections) {
+    for (const end of ["from", "to"] as const) {
+      const list = endsOf.get(connection[end].objectId) ?? [];
+      list.push(`${connection.id}:${end}`);
+      endsOf.set(connection[end].objectId, list);
     }
   }
   const placed = new Map<string, Map<string, SidePin>>();
@@ -955,16 +1040,20 @@ function buildSidePinBoard(
     pin(object, side, wireId, end) {
       const line = lineFor(object, side);
       if (!line) return null;
+      const span = [line.min, line.max] as const;
       const pins = pinsOn(`${object.id}|${side}`, line);
       const own = pins.get(`${wireId}:${end}`);
-      if (own) return { point: pointOn(line, own.at), low: own.low, high: own.high };
-      if (pins.size === 0) {
-        // The only end on this side: placed as a lone end.
+      if (own) return { point: pointOn(line, own.at), low: own.low, high: own.high, span };
+      const rank = endsOf.get(object.id)?.indexOf(`${wireId}:${end}`) ?? -1;
+      if (pins.size === 0 && rank < 0) {
+        // A wire the document does not hold yet (a drag preview): a lone end.
         const lone = placeSidePins(line, [{ key: "lone", heading: pointOn(line, line.middle) }]).get("lone")!;
-        return { point: pointOn(line, lone.at), low: lone.low, high: lone.high };
+        return { point: pointOn(line, lone.at), low: lone.low, high: lone.high, span };
       }
-      const spare = spareSideSpot(line, [...pins.values()].map((pin) => pin.at), line.middle);
-      return spare === null ? null : { point: pointOn(line, spare), low: 0, high: 0 };
+      // A wire that detours onto this side: a spare spot, dealt by its place among the object's ends.
+      const spares = spareSideSpots(line, [...pins.values()].map((pin) => pin.at));
+      if (spares.length === 0) return null;
+      return { point: pointOn(line, spares[Math.max(0, rank) % spares.length]!), low: 0, high: 0, span };
     },
   };
 }

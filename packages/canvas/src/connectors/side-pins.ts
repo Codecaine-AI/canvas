@@ -9,7 +9,7 @@
  *
  * - The pins sit on grid points (multiples of AGENT_GRID), 20px apart. Of
  *   the runs of grid points the side allows, the one that puts each pin
- *   nearest its far end's line (counted up to 20px) wins, then the one nearest the
+ *   nearest its far end's line (counted up to 30px) wins, then the one nearest the
  *   side's middle, then the one nearer where the wires head. A side too short for its ends
  *   on the grid spreads them evenly over its usable span instead.
  * - The pins go in the order that keeps the stubs from crossing. Along the
@@ -26,9 +26,13 @@
  * - On a side with more ends, a pin whose far end's line is 10px away or less
  *   moves onto that line, while it stays 8px or more from its neighbours, so
  *   its wire stays straight.
+ * - On a side with more ends, an end whose stored bends run along a line on
+ *   the side keeps that line, so the stored route keeps its shape; of two such lines closer than 8px,
+ *   the first end's (by key) wins. The other ends take pins at least 8px
+ *   from those lines, and slide no farther along the side.
  *
- * `spareSideSpot` gives a wire that detours onto a side it was not placed on
- * a grid point there clear of the pins already placed.
+ * `spareSideSpots` lists, for a wire that detours onto a side it was not
+ * placed on, the grid points there clear of the pins already placed.
  *
  * The module is pure: the router (./routing.ts) says which side each end
  * leaves and where each side's usable span lies.
@@ -60,6 +64,11 @@ export interface SideEnd {
    * the module doc).
    */
   readonly straightTo?: number;
+  /**
+   * The line the wire's stored bends run along at this end, when it lies on
+   * the side: the end keeps it, so the stored route keeps its shape.
+   */
+  readonly fixedAt?: number;
 }
 
 /** A placed pin: where it sits along the side, and how far a straight wire may slide it toward the low and high ends. */
@@ -73,6 +82,8 @@ export interface SidePin {
 const LEVEL_BAND_PX = AGENT_GRID / 2;
 /** A pin moves onto its far end's line when that line is this close (px): half the grid. */
 const STRAIGHT_SNAP_PX = AGENT_GRID / 2;
+/** How far (px) a pin's miss of its far end's line counts when the runs of grid points are scored. */
+const MISS_CAP_PX = AGENT_GRID * 1.5;
 /** Two pins on one side stay this far (px) apart or more. */
 const PIN_GAP_PX = 8;
 /** A spare spot sits this far (px) or more from every placed pin. */
@@ -87,6 +98,26 @@ function gridPoints(line: SideLine): number[] {
 
 /** The pins for `ends` on `line`, by end key (see the module doc). */
 export function placeSidePins(line: SideLine, ends: ReadonlyArray<SideEnd>): Map<string, SidePin> {
+  // Ends with stored bends keep their bends' line; the others take pins clear of it.
+  // Two stored lines closer than a pin gap: the first end (by key) keeps its line.
+  // A lone end keeps the side's middle as before: no other pin is in its way.
+  const fixed: SideEnd[] = [];
+  for (const end of ends.length < 2 ? [] : [...ends].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
+    const at = end.fixedAt;
+    if (at === undefined || at < line.min - 1e-9 || at > line.max + 1e-9) continue;
+    if (fixed.some((other) => Math.abs(other.fixedAt! - at) < PIN_GAP_PX)) continue;
+    fixed.push(end);
+  }
+  const free = ends.filter((end) => !fixed.includes(end));
+  const held = fixed.map((end) => end.fixedAt!);
+  const pins = placeFreePins(line, free, held);
+  for (const end of fixed) pins.set(end.key, { at: end.fixedAt!, low: 0, high: 0 });
+  return pins;
+}
+
+/** The pins for the ends with no stored line, clear of the lines `held` by stored bends (see the module doc). */
+function placeFreePins(line: SideLine, ends: ReadonlyArray<SideEnd>, held: ReadonlyArray<number>): Map<string, SidePin> {
+  const clearOfHeld = (at: number) => held.every((other) => Math.abs(at - other) >= PIN_GAP_PX);
   const along = (point: { readonly x: number; readonly y: number }) => (line.alongY ? point.y : point.x);
   const across = (point: { readonly x: number; readonly y: number }) => (line.alongY ? point.x : point.y);
   const ordered = ends
@@ -109,19 +140,19 @@ export function placeSidePins(line: SideLine, ends: ReadonlyArray<SideEnd>): Map
       || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
   const count = ordered.length;
-  const grid = gridPoints(line);
+  const grid = gridPoints(line).filter(clearOfHeld);
   let spots: number[];
   if (count === 0) return new Map();
-  if (count === 1) {
+  if (count === 1 && clearOfHeld(line.middle)) {
     spots = [line.middle];
   } else if (grid.length >= count) {
     // The run of `count` grid points that puts each pin nearest its far
     // end's line, then whose centre sits nearest the middle.
-    // A far line more than a grid step away scores the same for every run,
-    // so it does not pull the run.
+    // A far line more than a grid step and a half away scores the same for
+    // every run, so it does not pull the run.
     const miss = (start: number) =>
       ordered.reduce((sum, end, index) =>
-        sum + (end.straightTo !== undefined ? Math.min(AGENT_GRID, Math.abs(grid[start + index]! - end.straightTo)) : 0), 0);
+        sum + (end.straightTo !== undefined ? Math.min(MISS_CAP_PX, Math.abs(grid[start + index]! - end.straightTo)) : 0), 0);
     const offMiddle = (start: number) => Math.abs((grid[start]! + grid[start + count - 1]!) / 2 - line.middle);
     // A tie goes to the run nearer where the wires head, along the side.
     const meanRise = ordered.reduce((sum, end) => sum + end.rise, 0) / count;
@@ -137,14 +168,19 @@ export function placeSidePins(line: SideLine, ends: ReadonlyArray<SideEnd>): Map
     }
     spots = grid.slice(best, best + count);
   } else if (count === 1) {
-    spots = [Math.min(line.max, Math.max(line.min, line.middle))];
+    // No grid point is free: the clear spot nearest the middle, every 2px along the side.
+    const clear: number[] = [];
+    for (let at = line.min; at <= line.max + 1e-9; at += 2) if (clearOfHeld(at)) clear.push(at);
+    spots = [clear.length > 0
+      ? clear.reduce((best, at) => (Math.abs(at - line.middle) < Math.abs(best - line.middle) ? at : best))
+      : Math.min(line.max, Math.max(line.min, line.middle))];
   } else {
     spots = Array.from({ length: count }, (_, index) => line.min + ((line.max - line.min) * (index + 1)) / (count + 1));
   }
 
   // A pin whose far end lines up with it, 10px away or less, moves onto that
   // line, while it stays 8px or more from its neighbours: its wire stays straight.
-  if (count > 1) {
+  if (count > 1 || held.length > 0) {
     ordered.forEach((end, index) => {
       const target = end.straightTo;
       if (target === undefined || Math.abs(target - spots[index]!) > STRAIGHT_SNAP_PX) return;
@@ -153,6 +189,7 @@ export function placeSidePins(line: SideLine, ends: ReadonlyArray<SideEnd>): Map
       const upper = spots[index + 1];
       if (lower !== undefined && target - lower < PIN_GAP_PX) return;
       if (upper !== undefined && upper - target < PIN_GAP_PX) return;
+      if (!clearOfHeld(target)) return;
       spots[index] = target;
     });
   }
@@ -162,20 +199,21 @@ export function placeSidePins(line: SideLine, ends: ReadonlyArray<SideEnd>): Map
     const at = spots[index]!;
     pins.set(end.key, {
       at,
-      low: index === 0 ? at - line.min : 0,
-      high: index === count - 1 ? line.max - at : 0,
+      // A pin slides only where no stored line can be in its way.
+      low: index === 0 && held.length === 0 ? at - line.min : 0,
+      high: index === count - 1 && held.length === 0 ? line.max - at : 0,
     });
   });
   return pins;
 }
 
 /**
- * A grid point on `line` clear of every pin in `taken`, nearest to `toward`,
- * for a wire end that detours onto a side it was not placed on. Null when
- * the side has no such point.
+ * The grid points on `line` clear of every pin in `taken`, nearest the
+ * side's middle first, for wire ends that detour onto a side they were not
+ * placed on. The router deals them out, so two detours get different spots.
  */
-export function spareSideSpot(line: SideLine, taken: ReadonlyArray<number>, toward: number): number | null {
-  const free = gridPoints(line).filter((at) => taken.every((other) => Math.abs(at - other) >= SPARE_CLEARANCE_PX));
-  if (free.length === 0) return null;
-  return free.reduce((best, at) => (Math.abs(at - toward) < Math.abs(best - toward) ? at : best));
+export function spareSideSpots(line: SideLine, taken: ReadonlyArray<number>): number[] {
+  return gridPoints(line)
+    .filter((at) => taken.every((other) => Math.abs(at - other) >= SPARE_CLEARANCE_PX))
+    .sort((a, b) => Math.abs(a - line.middle) - Math.abs(b - line.middle) || a - b);
 }
