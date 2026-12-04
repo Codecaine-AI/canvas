@@ -46,12 +46,39 @@ function reversed(document: InteractiveCanvasDocument): InteractiveCanvasDocumen
   };
 }
 
-/** The numbers with which end of a wire an off-grid lane sits on left out, rounded off past float noise. */
-function directionFree(numbers: LayoutNumbers): unknown {
+/** The same wires in the opposite order. */
+function swapped(document: InteractiveCanvasDocument): InteractiveCanvasDocument {
+  return { ...document, connections: [...document.connections].reverse() };
+}
+
+/** A pair named by its two wires in name order, whichever came first in the document. */
+function namedPair<T extends { a: string; b: string }>(pair: T): T {
+  return pair.a <= pair.b ? pair : { ...pair, a: pair.b, b: pair.a };
+}
+
+/**
+ * The numbers with what depends on how the board lists and draws its wires
+ * left out: which end an off-grid lane sits on, the order of a pair's two
+ * wires, and the wire order of the off-grid list. Rounded off past float noise.
+ */
+function drawingFree(numbers: LayoutNumbers): unknown {
+  const byName = (x: { a: string; b: string }, y: { a: string; b: string }) => x.a.localeCompare(y.a) || x.b.localeCompare(y.b);
   return JSON.parse(JSON.stringify(
-    { ...numbers, topOffGridEnds: numbers.topOffGridEnds.map(({ wire, lane }) => ({ wire, lane })) },
+    {
+      ...numbers,
+      topCrossingPairs: numbers.topCrossingPairs.map(namedPair).sort(byName),
+      topOverlapPairs: numbers.topOverlapPairs.map(namedPair).sort(byName),
+      topOffGridEnds: numbers.topOffGridEnds
+        .map(({ wire, lane }) => ({ wire, lane }))
+        .sort((x, y) => x.wire.localeCompare(y.wire) || x.lane - y.lane),
+    },
     (_, value) => (typeof value === "number" ? Math.round(value * 1e6) / 1e6 : value),
   ));
+}
+
+/** The board as drawn, with every wire drawn from its other end, and both again with the wire order swapped. */
+function drawings(document: InteractiveCanvasDocument): InteractiveCanvasDocument[] {
+  return [document, reversed(document), swapped(document), swapped(reversed(document))];
 }
 
 // The documents the tests below measure. Each is also measured with every
@@ -208,6 +235,53 @@ const fixtures = {
   ),
 };
 
+// Sol's reproductions of wires measured off their real geometry, and of
+// counts that flip on float noise at a threshold. Their crossings and
+// ranked traversals sit on a threshold, so they stay out of the fixtures.
+const thresholds = {
+  // s runs straight along y=48. w leaves the same pin (160, 48) and climbs
+  // 0.5px over each 20px step to x=280, then 0.5px more to x=400. w stays
+  // within 1px of s from x=160 to 200: 40px.
+  staircaseFromSharedPin: makeDocument(
+    [box("hub", 0, 0), box("p", 400, 0)],
+    [
+      pinned("s", 48, 48, []),
+      pinned("w", 48, 51.5, [[180, 48.5], [200, 49], [220, 49.5], [240, 50], [260, 50.5], [280, 51]]),
+    ],
+  ),
+  // w falls 0.5px a 20px step from y=61.5 to 58.5 and climbs back: one
+  // near-level run whose mean is y=60, on the grid. Both end steps sit at
+  // y=61.25, off it.
+  offGridEndsAroundGridLine: makeDocument(
+    [box("hub", 0, 0), box("p", 400, 0)],
+    [pinned("w", 61.5, 61.5, [
+      [180, 61], [200, 60.5], [220, 60], [240, 59.5], [260, 59], [280, 58.5],
+      [300, 59], [320, 59.5], [340, 60], [360, 60.5], [380, 61],
+    ])],
+  ),
+  // w runs level along y=60.5, exactly 0.5px off the grid: on it.
+  levelHalfPxOffGrid: makeDocument(
+    [box("hub", 0, 0), box("p", 400, 0)],
+    [pinned("w", 60.5, 60.5, [[160.137, 60.5], [250.223, 60.5]])],
+  ),
+  // lo leaves hub's bottom at x=93.837 and runs along y=110 into q; up
+  // leaves hub's right side and drops down x=184 into p. They cross at
+  // (184, 110), on the edge of hub's box grown by 24px.
+  crossingOnSharedMargin: makeDocument(
+    [box("hub", 0, 0), box("q", 422.523, 62), box("p", 104, 300)],
+    [
+      { id: "lo", from: { objectId: "hub", anchor: "bottom", position: [93.837 / 160, 1] }, to: { objectId: "q", anchor: "left" }, waypoints: [[93.837, 110]] },
+      { id: "up", from: { objectId: "hub", anchor: "right" }, to: { objectId: "p", anchor: "top" }, waypoints: [[184, 48]] },
+    ],
+  ),
+  // w runs level along y=48 to x=400, then up: 1px of it lies on the top
+  // edge of the section from (399, 48), which holds neither end.
+  oneCornerPxInSection: makeDocument(
+    [box("hub", 0, 0), box("q", 800, -100), box("band", 399, 48, 200, 120, "section")],
+    [{ id: "w", from: { objectId: "hub", anchor: "right" }, to: { objectId: "q", anchor: "left" }, waypoints: [[400, 48], [400, -52]] }],
+  ),
+};
+
 describe("layout numbers", () => {
   test("name the crossing pairs, the sections a wire crosses holding neither end, and the longest wires", () => {
     const numbers = layoutNumbers(fixtures.crossingThroughBand);
@@ -351,13 +425,49 @@ describe("layout numbers", () => {
     expect(numbers.offGridEnds).toBe(2);
   });
 
-  test.each(Object.entries(fixtures))("%s gives the same numbers with every wire drawn from its other end", (_, document) => {
-    const back = reversed(document);
-    // The probe holds only if the router draws each reversed wire on the same points.
-    back.connections.forEach((edge, index) => {
-      expect(routedPolyline(edge, back)).toEqual(routedPolyline(document.connections[index]!, document).reverse());
-    });
+  test("a wire that climbs off a shared pin shares the 40px it stays within 1px of the other wire, and crowds the pin", () => {
+    for (const drawn of drawings(thresholds.staircaseFromSharedPin)) {
+      const numbers = layoutNumbers(drawn);
 
-    expect(directionFree(layoutNumbers(back))).toEqual(directionFree(layoutNumbers(document)));
+      expect(numbers.collinearOverlap).toBe(40);
+      expect(numbers.crowdedEnds).toBe(2);
+      expect(numbers.crowdedPins).toBe(1);
+    }
+  });
+
+  test("an end lane is the end's own step, not the mean of a near-level run", () => {
+    for (const drawn of drawings(thresholds.offGridEndsAroundGridLine)) {
+      const numbers = layoutNumbers(drawn);
+
+      expect(numbers.offGridEnds).toBe(1);
+      expect(numbers.topOffGridEnds.map(({ wire, lane }) => ({ wire, lane }))).toEqual([{ wire: "w", lane: 61.25 }]);
+    }
+  });
+
+  test.each([
+    ["a lane exactly 0.5px off the grid is on it", thresholds.levelHalfPxOffGrid, (numbers: LayoutNumbers) => [numbers.offGridEnds], [0]],
+    [
+      "a crossing on the edge of the 24px shared-node margin is near the node, not a crossing",
+      thresholds.crossingOnSharedMargin,
+      (numbers: LayoutNumbers) => [numbers.crossings, numbers.crossingsNearSharedNodes],
+      [0, 1],
+    ],
+    ["exactly 1px of wire inside a section is a traversal", thresholds.oneCornerPxInSection, (numbers: LayoutNumbers) => [numbers.sectionTraversals], [1]],
+  ])("%s, whichever end and order the wires are drawn in", (_, document, measure, expected) => {
+    for (const drawn of drawings(document)) expect(measure(layoutNumbers(drawn))).toEqual(expected);
+  });
+
+  test.each(Object.entries(fixtures))("%s gives the same numbers with every wire drawn from its other end, in either wire order", (_, document) => {
+    const lines = new Map(document.connections.map((edge) => [edge.id, routedPolyline(edge, document)]));
+    const [, back, order, both] = drawings(document);
+    for (const [drawn, flipped] of [[back, true], [order, false], [both, true]] as const) {
+      // The probe holds only if the router draws each wire on the same points, read one way or the other.
+      for (const edge of drawn!.connections) {
+        const line = routedPolyline(edge, drawn!);
+        expect(flipped ? line.reverse() : line).toEqual(lines.get(edge.id)!);
+      }
+
+      expect(drawingFree(layoutNumbers(drawn!))).toEqual(drawingFree(layoutNumbers(document)));
+    }
   });
 });

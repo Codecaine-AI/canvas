@@ -4,20 +4,24 @@
  *
  * - `freeze` copies each drawn board of a round into a frozen set:
  *   `<out>/<brief>--<draw>/` with the board file, its `draw.json`, and a
- *   `manifest.json` (brief, draw, source round, source commit). A set holds
- *   one round frozen at one commit: freeze refuses an `--out` that already
- *   holds a board from another round or commit, and writes nothing. Freeze
- *   another round into a fresh `--out`. A re-run of the same freeze keeps the
- *   folders already frozen.
+ *   `manifest.json` (brief, draw, source round folder, round and commit, and
+ *   `inputSha256`: the sha256 of the frozen board bytes). A set holds one
+ *   source: one round folder of one climb root, frozen at one commit. Freeze
+ *   refuses an `--out` that already holds a board from another round folder,
+ *   round or commit, and writes nothing. Freeze another source into a fresh
+ *   `--out`. A re-run of the same freeze keeps the folders already frozen.
  * - `render` re-renders each board through the engine of `--canvas-root`.
  *   The board file is never changed: the engine routes the wires again and
- *   draws the board. It writes `board.png`, the judge view and a
- *   `metrics.json` with the lint counts and the layout numbers.
+ *   draws the board. It writes `board.png`, the judge view, `input.json`
+ *   (the board's fingerprint) and a `metrics.json` with the lint counts and
+ *   the layout numbers. A frozen board whose bytes no longer match its
+ *   manifest's `inputSha256` is refused.
  * - `tighten` runs `tighten_wires` on a copy of each board with the old
  *   engine and with the new engine, and records each side's status in
  *   `<side>/tighten.json` and `<out>/tighten.json`: `applied` (an APPLIED or
  *   NO-OP result) or `refused` (the tool answered with an error, and the
- *   reason). An applied side gets its result board, render and numbers. A
+ *   reason). An applied side gets its result board, render and numbers, and
+ *   the fingerprint of the board before either side edited it. A
  *   board where either side refused prints REFUSED, not deltas, and gets no
  *   comparison. The command fails when every board refused on both sides.
  *
@@ -32,14 +36,14 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { Console, Data, Effect } from "effect";
 
 import { JUDGE_PNG_MAX_EDGE } from "../../../../canvas/src/render/judge-size.ts";
 import { CommandFailed, InvalidInput, IoFailed, MissingPath, copyTree, makeDir, messageOf, parseJsonRaw, readText, writeBytes, writeText } from "../lib/files.ts";
 import { CANVAS_REPO_ROOT, DEFAULT_CLIMB_ROOT, parseDrawDir, parseFlags, roundDir, roundNumber } from "./paths.ts";
 import { CanvasLoadFailed, countBy, loadCanvas, renderBoardPng, type CanvasFile, type CanvasModules } from "./render.ts";
-import { writeFreshOut, writeJudgeView } from "./view.ts";
+import { isSha256, sha256File, writeFreshOut, writeJudgeView } from "./view.ts";
 
 /** The canvas style file a board folder can hold beside the board (toolkit `loadCanvasStyle`). */
 const CANVAS_STYLE_FILE = "canvas-style.json";
@@ -56,6 +60,8 @@ export interface FreezeManifest {
   /** `git rev-parse HEAD` of the runner's canvas checkout at freeze time. */
   sourceCommit: string;
   frozenAt: string;
+  /** The sha256 of the frozen board file bytes. Sets frozen before the field have none. */
+  inputSha256?: string;
 }
 
 /** A board that `--from` names: its folder, its board file, and its brief and draw. */
@@ -66,6 +72,8 @@ export interface BoardEntry {
   draw: number;
   dir: string;
   boardPath: string;
+  /** The manifest's `inputSha256`, for a frozen set folder that has one. */
+  frozenSha256?: string;
 }
 
 /** The folder name of a board in a frozen set. It always carries the draw, also for draw 1. */
@@ -90,6 +98,9 @@ const readManifest = Effect.fn("readManifest")(function* (path: string) {
   for (const field of ["draw", "sourceRound"] as const) {
     if (!Number.isInteger(record[field])) return yield* new InvalidInput({ message: `${path}: "${field}" must be an integer` });
   }
+  if (record.inputSha256 !== undefined && !isSha256(record.inputSha256)) {
+    return yield* new InvalidInput({ message: `${path}: "inputSha256" must be a sha256 in hex` });
+  }
   return record as unknown as FreezeManifest;
 });
 
@@ -100,6 +111,7 @@ const boardIn = Effect.fn("boardIn")(function* (dir: string) {
   if (existsSync(manifestPath)) {
     const manifest = yield* readManifest(manifestPath);
     const entry: BoardEntry = { id: name, brief: manifest.brief, draw: manifest.draw, dir, boardPath: resolve(dir, manifest.board) };
+    if (manifest.inputSha256 !== undefined) entry.frozenSha256 = manifest.inputSha256;
     return entry;
   }
   const drawPath = resolve(dir, "draw.json");
@@ -143,6 +155,25 @@ const copyBoard = Effect.fn("copyBoard")(function* (board: BoardEntry, toDir: st
   const style = resolve(board.dir, CANVAS_STYLE_FILE);
   if (existsSync(style)) yield* copyTree(style, resolve(toDir, CANVAS_STYLE_FILE));
   return target;
+});
+
+/**
+ * The fingerprint of each board: the sha256 of its board file bytes, by
+ * board id. A frozen board whose bytes no longer match its manifest's
+ * `inputSha256` fails with an InvalidInput that lists each such board.
+ */
+const fingerprints = Effect.fn("fingerprints")(function* (boards: readonly BoardEntry[]) {
+  const shas = new Map<string, string>();
+  const changed: string[] = [];
+  for (const board of boards) {
+    const sha = yield* sha256File(board.boardPath);
+    if (board.frozenSha256 !== undefined && board.frozenSha256 !== sha) changed.push(`${board.id} (manifest ${board.frozenSha256}, file ${sha})`);
+    shas.set(board.id, sha);
+  }
+  if (changed.length > 0) {
+    return yield* new InvalidInput({ message: `Frozen boards changed since the freeze: ${changed.join(", ")}. Freeze them again into a fresh --out.` });
+  }
+  return shas;
 });
 
 const gitHead = (root: string) =>
@@ -192,7 +223,7 @@ class BoardRenderFailed extends Data.TaggedError("BoardRenderFailed")<{ readonly
  * Render one board file through `engine` into `outDir`: `board.png`, the judge
  * view and `metrics.json`. The board file is only read.
  */
-const renderBoard = Effect.fn("renderBoard")(function* (engine: Engine, boardPath: string, outDir: string, label: string) {
+const renderBoard = Effect.fn("renderBoard")(function* (engine: Engine, boardPath: string, outDir: string, label: string, inputSha256: string) {
   const { canvas } = engine;
   const opened = yield* Effect.try({
     try: () => canvas.toolkit.openCanvasFile(boardPath),
@@ -206,7 +237,7 @@ const renderBoard = Effect.fn("renderBoard")(function* (engine: Engine, boardPat
   });
   yield* makeDir(outDir);
   yield* writeBytes(resolve(outDir, "board.png"), board.png);
-  yield* writeJudgeView({ canvas, document: opened.persisted, canvasStyle: opened.session.canvasStyle, overview: board.png, dir: outDir, label });
+  yield* writeJudgeView({ canvas, document: opened.persisted, canvasStyle: opened.session.canvasStyle, overview: board.png, dir: outDir, label, inputSha256 });
 
   const diagnostics = canvas.lints.sessionDiagnostics(opened.session, canvas.lints.FINISHING_RULES);
   const bySeverity = (severity: string) => countBy(diagnostics.filter((d) => d.severity === severity), (d) => d.rule);
@@ -276,11 +307,18 @@ const requiredPath = (flags: Map<string, string>, flag: string) => {
   return value === undefined ? Effect.fail(new InvalidInput({ message: `${flag} is required` })) : Effect.succeed(resolve(value));
 };
 
+/** Where a frozen board came from: its round folder, round number and canvas commit. */
+interface FreezeSource {
+  roundDir: string;
+  round: number;
+  commit: string;
+}
+
 /**
- * The folders of a frozen set frozen from another round or at another commit,
- * as `<folder> (round <n>, <commit>)`.
+ * The folders of a frozen set frozen from another source (another round
+ * folder, round or commit), as `<folder> (<round folder>, round <n>, <commit>)`.
  */
-const otherFreezes = Effect.fn("otherFreezes")(function* (out: string, round: number, sourceCommit: string) {
+const otherFreezes = Effect.fn("otherFreezes")(function* (out: string, source: FreezeSource) {
   if (!existsSync(out)) return [];
   if (!statSync(out).isDirectory()) return yield* new InvalidInput({ message: `Not a folder: ${out}` });
   const others: string[] = [];
@@ -288,17 +326,18 @@ const otherFreezes = Effect.fn("otherFreezes")(function* (out: string, round: nu
     const manifestPath = resolve(out, name, "manifest.json");
     if (!existsSync(manifestPath)) continue;
     const manifest = yield* readManifest(manifestPath);
-    if (manifest.sourceRound !== round || manifest.sourceCommit !== sourceCommit) {
-      others.push(`${name} (round ${manifest.sourceRound}, ${manifest.sourceCommit.slice(0, 8)})`);
+    const from = dirname(manifest.sourceDir);
+    if (from !== source.roundDir || manifest.sourceRound !== source.round || manifest.sourceCommit !== source.commit) {
+      others.push(`${name} (${from}, round ${manifest.sourceRound}, ${manifest.sourceCommit.slice(0, 8)})`);
     }
   }
   return others;
 });
 
 /**
- * `climb frozen freeze --round <n> --out <dir>`. A set holds one round at one
- * commit: an `--out` with a board from another round or commit is refused
- * before any write. A folder already frozen from this round and commit is kept.
+ * `climb frozen freeze --round <n> --out <dir>`. A set holds one source (round
+ * folder, round and commit): an `--out` with a board from another source is
+ * refused before any write. A folder already frozen from this source is kept.
  */
 export const runFreeze = Effect.fn("runFreeze")(function* (argv: string[]) {
   const flags = yield* parseFlags(argv, ["--round", "--out", "--climb-root"]);
@@ -307,11 +346,11 @@ export const runFreeze = Effect.fn("runFreeze")(function* (argv: string[]) {
   const source = roundDir(resolve(flags.get("--climb-root") ?? DEFAULT_CLIMB_ROOT), round);
   const boards = yield* listBoards(source);
   const sourceCommit = yield* gitHead(CANVAS_REPO_ROOT);
-  const others = yield* otherFreezes(out, round, sourceCommit);
+  const others = yield* otherFreezes(out, { roundDir: source, round, commit: sourceCommit });
   if (others.length > 0) {
     return yield* new InvalidInput({
-      message: `${out} already holds boards frozen from another round or commit: ${others.join(", ")}. `
-        + `A frozen set holds one round at one commit: freeze round ${round} at ${sourceCommit.slice(0, 8)} into a fresh --out.`,
+      message: `${out} already holds boards frozen from another source: ${others.join(", ")}. `
+        + `A frozen set holds one source: freeze ${source} (round ${round}, ${sourceCommit.slice(0, 8)}) into a fresh --out.`,
     });
   }
   yield* makeDir(out);
@@ -322,7 +361,7 @@ export const runFreeze = Effect.fn("runFreeze")(function* (argv: string[]) {
       yield* Console.log(`${name}: already frozen, kept`);
       continue;
     }
-    yield* copyBoard(board, dir);
+    const copy = yield* copyBoard(board, dir);
     const drawPath = resolve(board.dir, "draw.json");
     if (existsSync(drawPath)) yield* copyTree(drawPath, resolve(dir, "draw.json"));
     const manifest: FreezeManifest = {
@@ -333,6 +372,7 @@ export const runFreeze = Effect.fn("runFreeze")(function* (argv: string[]) {
       sourceDir: board.dir,
       sourceCommit,
       frozenAt: new Date().toISOString(),
+      inputSha256: yield* sha256File(copy),
     };
     yield* writeText(resolve(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     yield* Console.log(`${name}: frozen from round ${round} (${sourceCommit.slice(0, 8)})`);
@@ -345,11 +385,12 @@ export const runFrozenRender = Effect.fn("runFrozenRender")(function* (argv: str
   const boards = yield* listBoards(yield* requiredPath(flags, "--from"));
   const out = yield* requiredPath(flags, "--out");
   const canvasRoot = resolve(flags.get("--canvas-root") ?? CANVAS_REPO_ROOT);
+  const shas = yield* fingerprints(boards);
   const failures = yield* writeFreshOut(out, (temp) => Effect.gen(function* () {
     const engine = yield* loadEngine(canvasRoot);
     let failed = 0;
     for (const board of boards) {
-      const result = yield* renderBoard(engine, board.boardPath, resolve(temp, board.id), board.id).pipe(Effect.result);
+      const result = yield* renderBoard(engine, board.boardPath, resolve(temp, board.id), board.id, shas.get(board.id)!).pipe(Effect.result);
       if (result._tag === "Failure") {
         yield* Console.log(`${board.id}: render failed\n${result.failure.message}`);
         failed += 1;
@@ -395,6 +436,8 @@ export const runFrozenTighten = Effect.fn("runFrozenTighten")(function* (argv: s
   const out = yield* requiredPath(flags, "--out");
   const oldRoot = yield* requiredPath(flags, "--old-root");
   const newRoot = resolve(flags.get("--new-root") ?? CANVAS_REPO_ROOT);
+  // Taken before either side copies and edits a board: both sides carry the same input.
+  const shas = yield* fingerprints(boards);
 
   /**
    * Tighten a copy of the board with one engine. An applied result (APPLIED
@@ -411,7 +454,7 @@ export const runFrozenTighten = Effect.fn("runFrozenTighten")(function* (argv: s
     const outcome: TightenSide = tightened.isError === true ? { status: "refused", reason: summary } : { status: "applied", summary };
     yield* writeText(resolve(dir, "tighten.json"), `${JSON.stringify({ root: engine.root, ...outcome, text: tightened.text }, null, 2)}\n`);
     if (outcome.status === "refused") return { outcome, metrics: undefined };
-    const metrics: BoardMetrics = yield* renderBoard(engine, copy, dir, `${board.id} (${name})`);
+    const metrics: BoardMetrics = yield* renderBoard(engine, copy, dir, `${board.id} (${name})`, shas.get(board.id)!);
     return { outcome, metrics };
   });
 

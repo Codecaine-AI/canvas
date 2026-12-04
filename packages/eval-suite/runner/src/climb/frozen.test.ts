@@ -1,11 +1,37 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 
 import { listBoards, runFreeze, runFrozenRender, runFrozenTighten } from "./frozen.ts";
+import { runPairs } from "./pairs.ts";
 import { CANVAS_REPO_ROOT } from "./paths.ts";
+
+const sha256 = (bytes: string | Buffer): string => createHash("sha256").update(bytes).digest("hex");
+
+/** A climb root whose round 0 holds one drawn board per folder name, with the given board file text. */
+function climbRootWith(boards: Record<string, string>): string {
+  const climbRoot = mkdtempSync(join(tmpdir(), "climb-freeze-"));
+  for (const [folder, text] of Object.entries(boards)) {
+    const dir = join(climbRoot, "round-0", folder);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "board.canvas.json"), text);
+    writeFileSync(join(dir, "draw.json"), JSON.stringify({ brief: folder, round: 0, draw: 1, exitCode: 0, board: "board.canvas.json" }));
+  }
+  return climbRoot;
+}
+
+/** Run a command with console.log silenced; its result. */
+async function quiet<A, E>(effect: Effect.Effect<A, E>) {
+  const spy = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    return await Effect.runPromise(effect.pipe(Effect.result));
+  } finally {
+    spy.mockRestore();
+  }
+}
 
 /** A round 0 with two draws of one brief, as `climb draw --draws 2` leaves it. */
 function roundWithTwoDraws(): string {
@@ -34,6 +60,7 @@ describe("climb frozen freeze", () => {
         const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
         expect(manifest).toMatchObject({ brief: "kb-map", draw, board: "kb-map.canvas.json", sourceRound: 0, sourceDir: join(climbRoot, "round-0", draw === 1 ? "kb-map" : "kb-map--2") });
         expect(manifest.sourceCommit).toMatch(/^[0-9a-f]{40}$/);
+        expect(manifest.inputSha256).toBe(sha256(`{"draw":${draw}}`));
         expect(readFileSync(join(dir, "kb-map.canvas.json"), "utf8")).toBe(`{"draw":${draw}}`);
       }
 
@@ -76,6 +103,24 @@ describe("climb frozen freeze", () => {
       expect(readFileSync(join(out, "kb-map--1", "kb-map.canvas.json"), "utf8")).toBe(`{"draw":1}`);
     } finally {
       rmSync(climbRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("climb frozen freeze source", () => {
+  test("refuses round 0 of a second climb root into a set frozen from round 0 of another root, names the folder, and adds nothing", async () => {
+    const first = climbRootWith({ example: "{}" });
+    const second = climbRootWith({ beta: "{}" });
+    const out = join(first, "frozen");
+    try {
+      expect((await quiet(runFreeze(["--round", "0", "--climb-root", first, "--out", out])))._tag).toBe("Success");
+      const result = await quiet(runFreeze(["--round", "0", "--climb-root", second, "--out", out]));
+      expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+      expect(result._tag === "Failure" && result.failure.message).toContain(`example--1 (${join(first, "round-0")}, round 0,`);
+      expect(readdirSync(out)).toEqual(["example--1"]);
+    } finally {
+      rmSync(first, { recursive: true, force: true });
+      rmSync(second, { recursive: true, force: true });
     }
   });
 });
@@ -166,6 +211,65 @@ describe("climb frozen render fresh output", () => {
   });
 });
 
+describe("climb frozen render input fingerprint", () => {
+  const original = JSON.stringify({ ...(threeBoxBoard(true) as object), title: "Original text" });
+  const unrelated = JSON.stringify({ ...(threeBoxBoard(true) as object), title: "Unrelated text" });
+
+  /** Freeze round 0 of a climb root holding `example` with `text`, and render the set into `<root>/<render>`. */
+  async function freezeAndRender(text: string, renders: string[]): Promise<string> {
+    const climbRoot = climbRootWith({ example: text });
+    expect((await quiet(runFreeze(["--round", "0", "--climb-root", climbRoot, "--out", join(climbRoot, "frozen")])))._tag).toBe("Success");
+    for (const name of renders) {
+      const result = await quiet(runFrozenRender(["--from", join(climbRoot, "frozen"), "--out", join(climbRoot, name), "--canvas-root", CANVAS_REPO_ROOT]));
+      expect(result._tag).toBe("Success");
+    }
+    return climbRoot;
+  }
+
+  test("two renders of one set carry the frozen board's sha256 and pair", async () => {
+    const root = await freezeAndRender(original, ["render-a", "render-b"]);
+    try {
+      for (const name of ["render-a", "render-b"]) {
+        expect(JSON.parse(readFileSync(join(root, name, "example--1", "input.json"), "utf8"))).toEqual({ inputSha256: sha256(original) });
+      }
+      const result = await quiet(runPairs(["--before", join(root, "render-a"), "--after", join(root, "render-b"), "--out", join(root, "pairs")]));
+      expect(result._tag).toBe("Success");
+      expect(Object.keys(JSON.parse(readFileSync(join(root, "pairs", "key.json"), "utf8")))).toEqual(["example--1"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("pairs refuses example--1 rendered from two sets that hold different boards, and names both fingerprints", async () => {
+    const before = await freezeAndRender(original, ["render"]);
+    const after = await freezeAndRender(unrelated, ["render"]);
+    try {
+      const out = join(before, "pairs");
+      const result = await quiet(runPairs(["--before", join(before, "render"), "--after", join(after, "render"), "--out", out]));
+      expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+      expect(result._tag === "Failure" && result.failure.message).toContain(`example--1 (before ${sha256(original)}, after ${sha256(unrelated)})`);
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      rmSync(before, { recursive: true, force: true });
+      rmSync(after, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses a frozen board changed after the freeze, and writes no --out", async () => {
+    const root = climbRootWith({ example: original });
+    try {
+      await quiet(runFreeze(["--round", "0", "--climb-root", root, "--out", join(root, "frozen")]));
+      writeFileSync(join(root, "frozen", "example--1", "board.canvas.json"), unrelated);
+      const result = await quiet(runFrozenRender(["--from", join(root, "frozen"), "--out", join(root, "render"), "--canvas-root", CANVAS_REPO_ROOT]));
+      expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+      expect(result._tag === "Failure" && result.failure.message).toContain(`example--1 (manifest ${sha256(original)}, file ${sha256(unrelated)})`);
+      expect(existsSync(join(root, "render"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 /** Run `climb frozen tighten` with this checkout as both engines; the printed lines and the command result. */
 async function tighten(set: string) {
   const lines: string[] = [];
@@ -193,6 +297,13 @@ describe("climb frozen tighten", () => {
       // A refused side gets no judge view, so climb pairs cannot compare it.
       expect(existsSync(join(set, "out", "unwired", "new", "view"))).toBe(false);
       expect(existsSync(join(set, "out", "looped", "new", "view", "overview.png"))).toBe(true);
+      // Both sides carry the board before either side tightened it, so the old and new views pair.
+      const frozenSha = sha256(readFileSync(join(set, "set", "looped", "three.canvas.json")));
+      for (const side of ["old", "new"]) {
+        expect(JSON.parse(readFileSync(join(set, "out", "looped", side, "input.json"), "utf8"))).toEqual({ inputSha256: frozenSha });
+      }
+      const pairs = await quiet(runPairs(["--before", join(set, "out"), "--after", join(set, "out"), "--before-sub", "old", "--after-sub", "new", "--out", join(set, "pairs")]));
+      expect(pairs._tag).toBe("Success");
     } finally {
       rmSync(set, { recursive: true, force: true });
     }

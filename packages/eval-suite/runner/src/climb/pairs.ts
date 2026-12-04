@@ -24,21 +24,27 @@
  * `pairs` never rebuilds: it refuses an --out that exists and is not empty,
  * and publishes the whole pairs folder at once, only when every board was
  * copied (`writeFreshOut`). So the images of a pairs folder never change
- * after a judge has seen them. Only regular files that VIEW_PNG names are
- * copied: a symlink or folder in a view is skipped.
+ * after a judge has seen them. Only regular files that VIEW_PNG names and
+ * that start with the PNG signature are copied: a symlink, a folder or a
+ * non-PNG file in a view is skipped.
+ *
+ * A pair compares two renders of one input board. Each board folder's
+ * `input.json` (beside its view) holds the fingerprint of the board it was
+ * drawn from. `pairs` refuses, before any write, a board whose two
+ * fingerprints differ or that lacks one.
  *
  * `--before-sub` and `--after-sub` name a folder inside each board folder,
  * for `climb frozen tighten` output: `--before-sub old --after-sub new`.
  */
 import { randomInt } from "node:crypto";
-import { constants, existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { constants, existsSync, readdirSync, statSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Console, Effect } from "effect";
 
 import { CommandFailed, InvalidInput, IoFailed, MissingPath, makeDir, parseJson, parseJsonRaw, readText, writeText } from "../lib/files.ts";
 import { parseFlags } from "./paths.ts";
-import { VIEW_PNG, writeFreshOut } from "./view.ts";
+import { VIEW_PNG, isPngFile, readInputFingerprint, writeFreshOut } from "./view.ts";
 
 /** The pair judges, one agent each. */
 export const JUDGES = ["neon", "sol", "fable"] as const;
@@ -149,32 +155,24 @@ export function tallyPair(verdicts: Partial<Record<JudgeName, ResolvedVerdict>>)
   return { after, before: count("before"), tie: count("tie"), missing, outcome };
 }
 
-/** True when `path` is a regular file, not a symlink or folder. */
-const isRegularFile = (path: string): boolean => {
-  try {
-    return lstatSync(path).isFile();
-  } catch {
-    return false;
-  }
-};
-
 /**
- * The board folders of a render folder whose judge view has a regular
- * `overview.png` (in `<board>/<sub>/view/` when `sub` is set), by name, sorted.
+ * The board folders of a render folder whose judge view has an
+ * `overview.png` that `isPngFile` accepts (in `<board>/<sub>/view/` when
+ * `sub` is set), by name, sorted.
  */
 const viewBoards = (dir: string, sub: string) =>
   Effect.try({
     try: () => readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && isRegularFile(resolve(dir, entry.name, sub, "view", "overview.png")))
+      .filter((entry) => entry.isDirectory() && isPngFile(resolve(dir, entry.name, sub, "view", "overview.png")))
       .map((entry) => entry.name)
       .sort(),
     catch: (cause) => new IoFailed({ path: dir, cause }),
   });
 
-/** The judge view images in `dir`: regular files that VIEW_PNG names, sorted. */
+/** The judge view images in `dir`: regular files that VIEW_PNG names and that start with the PNG signature, sorted. */
 const viewPngs = (dir: string) =>
   Effect.try({
-    try: () => readdirSync(dir).filter((name) => VIEW_PNG.test(name) && isRegularFile(resolve(dir, name))).sort(),
+    try: () => readdirSync(dir).filter((name) => VIEW_PNG.test(name) && isPngFile(resolve(dir, name))).sort(),
     catch: (cause) => new IoFailed({ path: dir, cause }),
   });
 
@@ -211,6 +209,23 @@ export const runPairs = Effect.fn("runPairs")(function* (argv: string[], beforeI
     yield* Console.log(`${board}: only one side has a view, skipped`);
   }
   if (both.length === 0) return yield* new MissingPath({ message: "No board has a view on both sides (run climb render or climb frozen render first)" });
+
+  const mismatched: string[] = [];
+  for (const board of both) {
+    const fingerprint = {
+      before: yield* readInputFingerprint(resolve(paths.before, board, sub.before)),
+      after: yield* readInputFingerprint(resolve(paths.after, board, sub.after)),
+    };
+    if (fingerprint.before === undefined || fingerprint.after === undefined || fingerprint.before !== fingerprint.after) {
+      mismatched.push(`${board} (before ${fingerprint.before ?? "none"}, after ${fingerprint.after ?? "none"})`);
+    }
+  }
+  if (mismatched.length > 0) {
+    return yield* new InvalidInput({
+      message: `A pair must compare two renders of one input board. These boards have different or missing input fingerprints (input.json inputSha256): ${mismatched.join(", ")}. `
+        + `Render both sides from the same frozen set.`,
+    });
+  }
 
   yield* writeFreshOut(paths.out, (temp) => Effect.gen(function* () {
     const key: KeyFile = {};

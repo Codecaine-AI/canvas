@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -69,18 +70,29 @@ describe("climb tally key", () => {
   });
 });
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** A file that starts with the PNG signature and then holds `text`. */
+const png = (text: string): Buffer => Buffer.concat([PNG_SIGNATURE, Buffer.from(text)]);
+/** The text after the PNG signature of a view file. */
+const pngText = (path: string): string => readFileSync(path).subarray(PNG_SIGNATURE.length).toString("utf8");
+
+/** The input fingerprint of `board` in the fixtures: one per board name, so both sides match. */
+const shaOf = (board: string): string => createHash("sha256").update(board).digest("hex");
+
 /**
  * A render folder whose board views hold `<name>:<board>` in overview.png,
  * a section crop, and a metadata.json that names the version (a file no
- * judge may see).
+ * judge may see). Each board's input.json holds `inputSha(board)`, or none when it returns undefined.
  */
-function renderFolder(root: string, name: string, boards: string[], mark = ""): string {
+function renderFolder(root: string, name: string, boards: string[], inputSha: (board: string) => string | undefined = shaOf): string {
   const dir = join(root, name);
   for (const board of boards) {
     mkdirSync(join(dir, board, "view"), { recursive: true });
-    writeFileSync(join(dir, board, "view", "overview.png"), `${name}:${board}${mark}`);
-    writeFileSync(join(dir, board, "view", "section-s1.png"), `${name}:${board}:s1`);
+    writeFileSync(join(dir, board, "view", "overview.png"), png(`${name}:${board}`));
+    writeFileSync(join(dir, board, "view", "section-s1.png"), png(`${name}:${board}:s1`));
     writeFileSync(join(dir, board, "view", "metadata.json"), JSON.stringify({ version: name }));
+    const sha = inputSha(board);
+    if (sha !== undefined) writeFileSync(join(dir, board, "input.json"), JSON.stringify({ inputSha256: sha }));
   }
   return dir;
 }
@@ -142,8 +154,8 @@ describe("climb pairs blind layout", () => {
     const { out, key } = await buildPairs();
     for (const board of BOARDS) {
       const { a, b } = key[board]!;
-      expect(readFileSync(join(out, board, "a", "overview.png"), "utf8")).toBe(`${a}:${board}`);
-      expect(readFileSync(join(out, board, "b", "overview.png"), "utf8")).toBe(`${b}:${board}`);
+      expect(pngText(join(out, board, "a", "overview.png"))).toBe(`${a}:${board}`);
+      expect(pngText(join(out, board, "b", "overview.png"))).toBe(`${b}:${board}`);
     }
     expect(new Set(BOARDS.map((board) => key[board]!.a)).size).toBe(2);
   });
@@ -204,15 +216,15 @@ describe("climb pairs fresh output", () => {
 
   test("a run that fails on one board leaves no --out and no temp folder", async () => {
     const built = await buildPairs();
-    // A view image no one can read makes the copy of the last board fail.
-    const unreadable = join(built.after, BOARDS[7]!, "view", "section-s1.png");
-    chmodSync(unreadable, 0o000);
+    // A view folder that cannot be listed (search only, no read) makes the last board fail.
+    const unreadable = join(built.after, BOARDS[7]!, "view");
+    chmodSync(unreadable, 0o100);
     const out = join(built.root, "pairs-2");
     try {
       const result = await pairsResult(built, out);
       expect(result._tag === "Failure" && result.failure._tag).toBe("IoFailed");
     } finally {
-      chmodSync(unreadable, 0o644);
+      chmodSync(unreadable, 0o755);
     }
     expect(existsSync(out)).toBe(false);
     expect(readdirSync(built.root).sort()).toEqual(["after", "before", "pairs"]);
@@ -221,7 +233,8 @@ describe("climb pairs fresh output", () => {
   test.each([
     ["a symlink to a file that names the version", (view: string) => symlinkSync(join(view, "metadata.json"), join(view, "section-x.png"))],
     ["a folder", (view: string) => mkdirSync(join(view, "section-x.png"))],
-  ])("skips %s named section-x.png in a view", async (_name, plant) => {
+    ["a JSON file", (view: string) => writeFileSync(join(view, "section-99-fake.png"), `{"version":"after"}`)],
+  ])("skips %s named like a view image (section-x.png, section-99-fake.png)", async (_name, plant) => {
     const root = mkdtempSync(join(tmpdir(), "climb-pairs-"));
     roots.push(root);
     const before = renderFolder(root, "before", ["b1"]);
@@ -232,6 +245,25 @@ describe("climb pairs fresh output", () => {
     for (const side of ["a", "b"]) expect(readdirSync(join(out, "b1", side)).sort()).toEqual(["overview.png", "section-s1.png"]);
     const manifest = JSON.parse(readFileSync(join(out, "b1", "pair.json"), "utf8"));
     expect([manifest.a.files, manifest.b.files]).toEqual([["overview.png", "section-s1.png"], ["overview.png", "section-s1.png"]]);
+  });
+});
+
+describe("climb pairs input fingerprints", () => {
+  const other = createHash("sha256").update("another board").digest("hex");
+  test.each([
+    ["different fingerprints", shaOf, (board: string) => board === "b2" ? other : shaOf(board), `b2 (before ${shaOf("b2")}, after ${other})`],
+    ["no fingerprint on the after side", shaOf, (board: string) => board === "b2" ? undefined : shaOf(board), `b2 (before ${shaOf("b2")}, after none)`],
+    ["no fingerprint on either side", () => undefined, () => undefined, "b1 (before none, after none), b2 (before none, after none)"],
+  ])("refuses a board with %s, names it and both fingerprints, and writes no --out", async (_name, beforeSha, afterSha, named) => {
+    const root = mkdtempSync(join(tmpdir(), "climb-pairs-"));
+    roots.push(root);
+    const before = renderFolder(root, "before", ["b1", "b2"], beforeSha);
+    const after = renderFolder(root, "after", ["b1", "b2"], afterSha);
+    const out = join(root, "pairs");
+    const result = await Effect.runPromise(runPairs(["--before", before, "--after", after, "--out", out]).pipe(Effect.result));
+    expect(result._tag === "Failure" && result.failure._tag).toBe("InvalidInput");
+    expect(result._tag === "Failure" && result.failure.message).toContain(`(input.json inputSha256): ${named}. Render`);
+    expect(existsSync(out)).toBe(false);
   });
 });
 

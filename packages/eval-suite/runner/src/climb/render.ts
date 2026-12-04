@@ -26,7 +26,7 @@ import { JUDGE_PNG_MAX_EDGE, renderAtJudgeSize, type PngSize } from "../../../..
 import { CommandFailed, InvalidInput, MissingPath, messageOf, parseJsonRaw, readText, writeBytes, writeText } from "../lib/files.ts";
 import type { DrawRecord } from "./draw.ts";
 import { CANVAS_REPO_ROOT, DEFAULT_CLIMB_ROOT, parseDrawDir, parseFlags, roundDir, roundNumber } from "./paths.ts";
-import { writeJudgeView } from "./view.ts";
+import { sha256File, writeJudgeView } from "./view.ts";
 
 /** The slice of `@codecaine-ai/canvas` this command calls. */
 export interface CanvasFile { session: { canvasStyle: unknown }; persisted: unknown }
@@ -260,6 +260,7 @@ export const runRender = Effect.fn("runRender")(function* (argv: string[]) {
       continue;
     }
     const boardPath = resolve(briefDir, draw.board);
+    const inputSha256 = yield* sha256File(boardPath);
     const file = look.toolkit.openCanvasFile(boardPath);
     const check = look.toolkit.checkCanvasFile(file, brief);
     const rendered = yield* Effect.try({
@@ -283,6 +284,7 @@ export const runRender = Effect.fn("runRender")(function* (argv: string[]) {
       overview: board.png,
       dir: briefDir,
       label: brief,
+      inputSha256,
     });
 
     const diagnostics = judge.lints.sessionDiagnostics(judge.toolkit.openCanvasFile(boardPath).session, judge.lints.FINISHING_RULES);

@@ -17,15 +17,20 @@
  *   overview scales down and a page frame crop is the same scaled board.
  *
  * VIEW_PNG names these files. Nothing else in a view folder reaches a judge.
+ *
+ * Beside `view/`, `input.json` holds `inputSha256`: the sha256 of the board
+ * file bytes the view was drawn from (for a tighten side, the board before
+ * either side edited it). `climb pairs` pairs two views only when their
+ * fingerprints match.
  */
-import { randomUUID } from "node:crypto";
-import { lstatSync, readdirSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, lstatSync, openSync, readdirSync, readSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { Console, Effect } from "effect";
 
 import { JUDGE_PNG_MAX_EDGE } from "../../../../canvas/src/render/judge-size.ts";
-import { InvalidInput, IoFailed, makeDir, messageOf, removeTree, writeBytes } from "../lib/files.ts";
+import { InvalidInput, IoFailed, makeDir, messageOf, parseJson, readBytes, readText, removeTree, writeBytes, writeText } from "../lib/files.ts";
 
 interface WorldRect { x: number; y: number; width: number; height: number }
 
@@ -196,7 +201,60 @@ function renderCrop(canvas: ViewModules, document: unknown, crop: Crop, canvasSt
   return canvas.rasterize.rasterizeSvgToPng(rendered.svg);
 }
 
-/** Write `<dir>/view/`: the overview PNG and its real-size crops (section crops or board tiles). Returns the files written. */
+/** The first 8 bytes of every PNG file. */
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** True when `path` is a regular file (not a symlink or folder) whose first 8 bytes are the PNG signature. */
+export function isPngFile(path: string): boolean {
+  let fd: number | undefined;
+  try {
+    if (!lstatSync(path).isFile()) return false;
+    fd = openSync(path, "r");
+    const head = Buffer.alloc(PNG_SIGNATURE.length);
+    return readSync(fd, head, 0, head.length, 0) === head.length && head.equals(PNG_SIGNATURE);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** The file beside `view/` that names the board the view was drawn from. */
+export const INPUT_FILE = "input.json";
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** The sha256 (hex) of a file's bytes. */
+export const sha256File = (path: string) =>
+  readBytes(path).pipe(Effect.map((bytes) => createHash("sha256").update(bytes).digest("hex")));
+
+/** True when `value` is a sha256 in hex. */
+export const isSha256 = (value: unknown): value is string => typeof value === "string" && SHA256_HEX.test(value);
+
+/**
+ * The `inputSha256` of `<dir>/input.json`, or undefined when the file is
+ * missing or holds no sha256. Bad JSON fails with an InvalidInput that names the file.
+ */
+export const readInputFingerprint = Effect.fn("readInputFingerprint")(function* (dir: string) {
+  const path = resolve(dir, INPUT_FILE);
+  if (!isRegularFile(path)) return undefined;
+  const value = yield* readText(path).pipe(Effect.flatMap((text) => parseJson(text, path)));
+  const sha = (value as { inputSha256?: unknown } | null)?.inputSha256;
+  return isSha256(sha) ? sha : undefined;
+});
+
+function isRegularFile(path: string): boolean {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Write `<dir>/view/` (the overview PNG and its real-size crops: section crops
+ * or board tiles) and `<dir>/input.json` (`inputSha256`). Returns the view files written.
+ */
 export const writeJudgeView = Effect.fn("writeJudgeView")(function* (options: {
   canvas: ViewModules;
   document: unknown;
@@ -204,10 +262,14 @@ export const writeJudgeView = Effect.fn("writeJudgeView")(function* (options: {
   overview: Uint8Array;
   dir: string;
   label: string;
+  /** The sha256 of the board file bytes the view is drawn from. */
+  inputSha256: string;
 }) {
+  if (!isSha256(options.inputSha256)) return yield* new InvalidInput({ message: `${options.label}: inputSha256 must be a sha256 in hex, not ${JSON.stringify(options.inputSha256)}` });
   const viewDir = resolve(options.dir, "view");
   yield* removeTree(viewDir);
   yield* makeDir(viewDir);
+  yield* writeText(resolve(options.dir, INPUT_FILE), `${JSON.stringify({ inputSha256: options.inputSha256 }, null, 2)}\n`);
   yield* writeBytes(resolve(viewDir, "overview.png"), options.overview);
   const files = ["overview.png"];
   const crops = yield* Effect.try({

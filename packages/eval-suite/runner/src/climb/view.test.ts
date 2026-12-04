@@ -80,7 +80,7 @@ async function judgeViewOf(name: string, board: unknown): Promise<{ dir: string;
   const path = join(root, `${name}.canvas.json`);
   writeFileSync(path, JSON.stringify(board));
   const opened = canvas.toolkit.openCanvasFile(path);
-  const files = await Effect.runPromise(writeJudgeView({ canvas, document: opened.persisted, canvasStyle: opened.session.canvasStyle, overview: new Uint8Array(), dir, label: path }));
+  const files = await Effect.runPromise(writeJudgeView({ canvas, document: opened.persisted, canvasStyle: opened.session.canvasStyle, overview: new Uint8Array(), dir, label: path, inputSha256: "0".repeat(64) }));
   return { dir, files };
 }
 
