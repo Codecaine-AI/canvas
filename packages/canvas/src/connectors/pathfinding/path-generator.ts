@@ -318,8 +318,28 @@ function getConnectablePoints(
     const xs = [...new Set(points.map((point) => point[0]!))];
     const ys = [...new Set(points.map((point) => point[1]!))];
     for (const [stub, end] of [[nextStartPoint, startPoint], [lastEndPoint, endPoint]] as const) {
-      if (almostEqual(stub[1], end[1], 0.02)) pushWithPriority(points, xs.map((x) => [x, stub[1]]));
-      else if (almostEqual(stub[0], end[0], 0.02)) pushWithPriority(points, ys.map((y) => [stub[0], y]));
+      const level = almostEqual(stub[1], end[1], 0.02);
+      if (!level && !almostEqual(stub[0], end[0], 0.02)) continue;
+      // The lane runs out from the end. A route on it turns before the first
+      // grown obstacle across it, so lane points past that edge only slow
+      // the search.
+      const along = level ? 0 : 1;
+      const across = level ? 1 : 0;
+      const outward = Math.sign(stub[along]! - end[along]!) || 1;
+      let reach = Infinity;
+      for (const bound of extraObstacleBounds) {
+        const [lowAcross, highAcross] = level ? [bound.y, bound.maxY] : [bound.x, bound.maxX];
+        if (stub[across]! <= lowAcross || stub[across]! >= highAcross) continue;
+        const near = outward > 0 ? (level ? bound.x : bound.y) : (level ? bound.maxX : bound.maxY);
+        const distance = (near - stub[along]!) * outward;
+        if (distance >= 0 && distance < reach) reach = distance;
+      }
+      const onLane = (value: number) => {
+        const distance = (value - stub[along]!) * outward;
+        return distance >= -1e-6 && distance <= reach + 1e-6;
+      };
+      if (level) pushWithPriority(points, xs.filter(onLane).map((x) => [x, stub[1]]));
+      else pushWithPriority(points, ys.filter(onLane).map((y) => [stub[0], y]));
     }
   }
 

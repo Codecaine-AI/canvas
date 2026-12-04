@@ -743,7 +743,7 @@ interface RowPinned {
  * How an end may move off its pin: a row end's room (./row-endpoints.ts,
  * `row` true), or a box end's side-pin slide (./side-pins.ts, no spare spots).
  */
-type EndRoom = RowPinRoom & { readonly row: boolean };
+type EndRoom = RowPinRoom & { readonly row: boolean; readonly lanes?: boolean };
 
 const NO_ROW_ENDS: RowPinned = { start: null, end: null };
 const NO_ROOM: RowPinRoom = { up: 0, down: 0, spare: [] };
@@ -767,7 +767,9 @@ function withSidePinRoom(
   const slide = (endpoint: InteractiveCanvasConnection["from"], object: InteractiveCanvasObject, side: Anchor, end: "from" | "to"): EndRoom | null => {
     if (!board || endpoint.position) return null;
     const pin = board.pin(object, side, connection.id, end);
-    return pin ? { up: pin.low, down: pin.high, spare: [], row: false } : null;
+    // A lone end keeps its side's middle, whose lane A* already has. Only a
+    // pin that moved off the middle needs its own lane offered to A*.
+    return pin ? { up: pin.low, down: pin.high, spare: [], row: false, lanes: !(pin.low > 0 && pin.high > 0) } : null;
   };
   return {
     start: rows.start ?? slide(connection.from, fromObject, startAnchor, "from"),
@@ -897,13 +899,27 @@ function buildSidePinBoard(
     if (!lines.has(key)) lines.set(key, sideLine(object, side, canvasStyle));
     return lines.get(key)!;
   };
+  // Each box's bounds and anchors are read once for the whole board.
+  const boundsCache = new Map<string, CanvasBounds>();
+  const boundsOf = (object: InteractiveCanvasObject) => {
+    let bounds = boundsCache.get(object.id);
+    if (!bounds) boundsCache.set(object.id, (bounds = connectionBoundsForObject(object, canvasStyle)));
+    return bounds;
+  };
+  const anchorCache = new Map<string, CanvasPoint>();
+  const anchorOf = (object: InteractiveCanvasObject, side: Anchor) => {
+    const key = `${object.id}|${side}`;
+    let point = anchorCache.get(key);
+    if (!point) anchorCache.set(key, (point = pointForObjectAnchor(object, side, canvasStyle)));
+    return point;
+  };
   const groups = new Map<string, SideEnd[]>();
   for (const connection of connections) {
     if (connection.from.objectId === connection.to.objectId) continue;
     const fromObject = byId.get(connection.from.objectId);
     const toObject = byId.get(connection.to.objectId);
     if (!fromObject || !toObject) continue;
-    const picked = autoPickAnchors(connectionBoundsForObject(fromObject, canvasStyle), connectionBoundsForObject(toObject, canvasStyle));
+    const picked = autoPickAnchors(boundsOf(fromObject), boundsOf(toObject));
     for (const end of ["from", "to"] as const) {
       const endpoint = connection[end];
       if (endpoint.rowId !== undefined || endpoint.position) continue;
@@ -913,10 +929,15 @@ function buildSidePinBoard(
       // Where the wire heads from this end: its nearest stored bend, else the far box's centre.
       const waypoints = connection.waypoints ?? [];
       const bend = end === "from" ? waypoints[0] : waypoints[waypoints.length - 1];
-      const heading = bend ? { x: bend[0], y: bend[1] } : centerOf(connectionBoundsForObject(other, canvasStyle));
+      const heading = bend ? { x: bend[0], y: bend[1] } : centerOf(boundsOf(other));
       // Where the far end sits along this side, for a wire with no stored bends.
       const farSide = explicitAnchor(connection[end === "from" ? "to" : "from"].anchor) ?? (end === "from" ? picked.endAnchor : picked.startAnchor);
-      const far = waypoints.length > 0 ? null : farEndPoint(connection, end === "from" ? "to" : "from", other, object, farSide, canvasStyle);
+      const farEnd = connection[end === "from" ? "to" : "from"];
+      const far = waypoints.length > 0
+        ? null
+        : farEnd.rowId === undefined && !farEnd.position
+          ? anchorOf(other, farSide)
+          : farEndPoint(connection, end === "from" ? "to" : "from", other, object, farSide, canvasStyle);
       const alongY = isHorizontalAnchor(side);
       const key = `${object.id}|${side}`;
       const group = groups.get(key) ?? [];
@@ -1378,7 +1399,7 @@ function routeOrthogonalAStar(
         startPoint: [start.x, start.y],
         endPoint: [end.x, end.y],
         obstacles: extraObstacles,
-        endLanes: pinned.start !== null || pinned.end !== null,
+        endLanes: pinned.start?.row === true || pinned.end?.row === true || pinned.start?.lanes === true || pinned.end?.lanes === true,
       },
       normalForVec(startAnchor),
       normalForVec(endAnchor),
