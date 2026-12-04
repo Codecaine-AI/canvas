@@ -191,8 +191,10 @@ const fixtures = {
       pinned("b", 48, 49.6, [[200, 48.4], [240, 48.8], [280, 49.2]]),
     ],
   ),
-  // ra leaves row r2 at (160, 82), runs out to x=290, doubles back to
-  // x=220 and turns down x=220 (on the grid) to a's left side at y=240.
+  // ra's stored bends leave row r2 at (160, 82), run out to x=290, double
+  // back to x=220 and turn down x=220 to a's left side at y=240. A row end
+  // keeps a level stub with no doubling back, so the router passes over
+  // those bends and draws its own route.
   rowEndDoublingBack: makeDocument(
     [card("runs", 0, 0), box("a", 400, 200, 160, 80)],
     [{ id: "ra", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "a", anchor: "left" }, waypoints: [[290, 82], [220, 82], [220, 240]] }],
@@ -389,12 +391,11 @@ describe("layout numbers", () => {
     }
   });
 
-  test("a row end that doubles back before its first turn reads the lane after the turn, and the reversal counts", () => {
+  test("stored bends that double back at a row end are not drawn, so the row end shows no reversal", () => {
     const numbers = layoutNumbers(fixtures.rowEndDoublingBack);
 
+    expect(numbers.reversals).toBe(0);
     expect(numbers.offGridEnds).toBe(0);
-    expect(numbers.bends).toBe(2);
-    expect(numbers.reversals).toBe(1);
   });
 
   test("a jog is a step shorter than the 20px grid between two segments running the same way", () => {

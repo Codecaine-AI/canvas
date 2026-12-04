@@ -233,31 +233,33 @@ function rowPinHalf(object: InteractiveCanvasObject, rowId: string): number {
 }
 
 /**
- * The spots on `side`, every 4px across the row band, clear of every pin
- * there but `ownId`'s (and of a loop's ends), nearest to `from` first.
- * `from` itself counts only when `withFrom` is set: on the end's own side it
- * is the end's pin.
+ * The spare spots on `side` for one of the `share` ends on one row and side:
+ * every 4px across the row
+ * band, clear of every pin on `side` (and of a loop's ends), dealt out in
+ * turn so that the end with place `turn` among the `share` ends gets every
+ * `share`-th spot. No two ends of one row and side get the same spare spot,
+ * so two detours never meet on one. Nearest to `from` first.
  */
 function spareSpots(
   side: "left" | "right",
   pins: SidePins,
-  ownId: string,
+  turn: number,
+  share: number,
   from: number,
   half: number,
-  withFrom: boolean,
 ): RowSpot[] {
-  const taken = [...pins.offsets].filter(([id]) => id !== ownId).map(([, offset]) => offset);
+  const taken = [...pins.offsets.values()];
   if (pins.loopOnRow) taken.push(-LOOP_END_SPREAD_PX, 0, LOOP_END_SPREAD_PX);
-  const clear = (offset: number) =>
-    Math.abs(offset) <= half + 1e-9 && taken.every((other) => Math.abs(offset - other) >= SPARE_CLEARANCE_PX);
-  const spots: RowSpot[] = [];
-  if (withFrom && clear(from)) spots.push({ side, offset: from });
-  for (let step = 1; step * SPARE_STEP_PX <= 2 * half; step += 1) {
-    for (const offset of [from - step * SPARE_STEP_PX, from + step * SPARE_STEP_PX]) {
-      if (clear(offset)) spots.push({ side, offset });
-    }
+  const steps = Math.floor(half / SPARE_STEP_PX);
+  const free: number[] = [];
+  for (let step = -steps; step <= steps; step += 1) {
+    const offset = step * SPARE_STEP_PX;
+    if (taken.every((other) => Math.abs(offset - other) >= SPARE_CLEARANCE_PX)) free.push(offset);
   }
-  return spots;
+  return free
+    .filter((_, index) => index % share === turn)
+    .sort((a, b) => Math.abs(a - from) - Math.abs(b - from) || a - b)
+    .map((offset) => ({ side, offset }));
 }
 
 function rowPinOffset(
@@ -276,11 +278,15 @@ function rowPinOffset(
 
   const own = sidePins(object, resolution.rowId, resolution.y, resolution.side, wires, byId, canvasStyle);
   const offset = own.offsets.get(connection.id) ?? 0;
+  // This end's place among the ends on its row and side, top first: it deals the spare spots.
+  const order = [...own.offsets].sort(([, a], [, b]) => a - b).map(([id]) => id);
+  const share = Math.max(1, order.length);
+  const turn = Math.max(0, order.indexOf(connection.id));
   const otherSide = resolution.side === "left" ? "right" : "left";
   const other = sidePins(object, resolution.rowId, resolution.y, otherSide, wires, byId, canvasStyle);
   const spare = [
-    ...spareSpots(resolution.side, own, connection.id, offset, half, false),
-    ...spareSpots(otherSide, other, connection.id, offset, half, true),
+    ...spareSpots(resolution.side, own, turn, share, offset, half),
+    ...spareSpots(otherSide, other, turn, share, offset, half),
   ];
   const sorted = [...own.offsets.values()].sort((a, b) => a - b);
   const alone = sorted.length < 2 && !own.loopOnRow;

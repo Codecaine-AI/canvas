@@ -324,6 +324,36 @@ describe("route points", () => {
     expect(result.text).toContain("(s0 h y=84)");
   });
 
+  test("corners that would leave a row end on an upright leg are refused", () => {
+    // Both rows hold a second wire, so the wire's pins sit at y=86 and y=90.
+    // One level run at y=80 meets neither, and the router will not draw it.
+    const entity = (id: string, x: number, y: number): InteractiveCanvasObject => {
+      const object: InteractiveCanvasObject = {
+        id, type: "entity", text: id, geometry: { x, y, width: 1, height: 1 },
+        rows: [
+          { id: "r1", name: "id", type: "text", key: "PK" },
+          { id: "r2", name: "run_id", type: "text", key: "FK" },
+          { id: "r3", name: "status", type: "text" },
+        ],
+      };
+      return { ...object, geometry: { ...entityCardBounds(object), x, y } };
+    };
+    const board = makeDocument(
+      [entity("runs", 0, 0), entity("other", 800, 4), box("up", 500, -440, 160, 80), box("up2", 500, -560, 160, 80)],
+      [
+        { id: "joint", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "other", rowId: "r2", anchor: "left" } },
+        { id: "left-up", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up", anchor: "left" } },
+        { id: "right-up", from: { objectId: "other", rowId: "r2" }, to: { objectId: "up2", anchor: "right" } },
+      ],
+    );
+    const session = makeTestSession(board, ["runs", "other", "up", "up2"]);
+
+    const result = runOp(session, "route", { id: "joint", points: [[160, 82], [800, 82]] });
+
+    expect(result.isError).toBe(true);
+    expect(edgeOf(session, "joint").waypoints).toBeUndefined();
+  });
+
   test("corners whose route crosses another box are refused, naming the box", () => {
     const board = edgeBoard();
     board.objects.push({ ...box("m", 400, 200, 100, 100), parentId: "frame" });

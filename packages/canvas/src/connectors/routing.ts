@@ -488,7 +488,7 @@ function routeConnectionPolyline(
       canSlideStart: !connection.from.position,
       canSlideEnd: !connection.to.position,
       canvasStyle,
-    }, (route) => isClear(route, boxesOnly));
+    }, (route) => clearOfAll(route, boxesOnly, pinned));
     if (waypointRoute) return waypointRoute;
   }
 

@@ -317,6 +317,47 @@ describe("row ends · one row, many wires", () => {
     expect(points).toEqual([[160, 86], [800, 86]]);
   });
 
+  it("keeps each row end's level stub when a stored run both ends share cannot meet both pins", () => {
+    // other's row sits 4px lower, so the joint's pins are 86 and 90: no one
+    // level run meets both. The router passes over the stored run.
+    const other = card("other", 800, 4);
+    const up: InteractiveCanvasObject = { id: "up", type: "process", text: "up", geometry: { x: 500, y: -440, width: 160, height: 80 } };
+    const up2: InteractiveCanvasObject = { id: "up2", type: "process", text: "up2", geometry: { x: 500, y: -560, width: 160, height: 80 } };
+    const joint: InteractiveCanvasConnection = {
+      id: "joint",
+      from: { objectId: "runs", rowId: "r2" },
+      to: { objectId: "other", rowId: "r2", anchor: "left" },
+      waypoints: [[160, 82], [800, 82]],
+    };
+    const connections: InteractiveCanvasConnection[] = [
+      joint,
+      { id: "left-up", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "up", anchor: "left" } },
+      { id: "right-up", from: { objectId: "other", rowId: "r2" }, to: { objectId: "up2", anchor: "right" } },
+    ];
+    const all = [runs, other, up, up2];
+    const points = routeConnection(runs, other, joint, all, undefined, connections).points!;
+    const last = points.length - 1;
+    expect(points[1]!.y).toBe(points[0]!.y);
+    expect(points[1]!.x).toBeGreaterThan(points[0]!.x);
+    expect(points[last - 1]!.y).toBe(points[last]!.y);
+    expect(points[last - 1]!.x).toBeLessThan(points[last]!.x);
+  });
+
+  it("sends two wires a wall turns back to two different spare spots", () => {
+    // A wall 8px right of the card blocks both r2 pins; both wires leave from the row's left end.
+    const near: InteractiveCanvasObject = { id: "near", type: "process", text: "near", geometry: { x: 600, y: 260, width: 160, height: 80 } };
+    const far: InteractiveCanvasObject = { id: "far", type: "process", text: "far", geometry: { x: 840, y: 260, width: 160, height: 80 } };
+    const wall: InteractiveCanvasObject = { id: "wall", type: "process", text: "wall", geometry: { x: 168, y: 42, width: 40, height: 80 } };
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "near", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "near", anchor: "left" } },
+      { id: "far", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "far", anchor: "left" } },
+    ];
+    const all = [runs, near, far, wall];
+    const [a, b] = connections.map((connection) =>
+      routeConnection(runs, all.find((object) => object.id === connection.to.objectId)!, connection, all, undefined, connections).start);
+    expect(a!.x === b!.x && a!.y === b!.y).toBe(false);
+  });
+
   it("moves stored bends drawn on the row's middle to the wire's pin, so the wire keeps its corners", () => {
     const connections: InteractiveCanvasConnection[] = [
       { id: "to-high", from: { objectId: "runs", rowId: "r2" }, to: { objectId: "high" }, waypoints: [[400, 82], [400, -260]] },
