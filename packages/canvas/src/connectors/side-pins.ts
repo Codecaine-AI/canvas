@@ -175,7 +175,13 @@ function placeFreePins(line: SideLine, ends: ReadonlyArray<SideEnd>, held: Reado
       ? clear.reduce((best, at) => (Math.abs(at - line.middle) < Math.abs(best - line.middle) ? at : best))
       : Math.min(line.max, Math.max(line.min, line.middle))];
   } else {
-    spots = Array.from({ length: count }, (_, index) => line.min + ((line.max - line.min) * (index + 1)) / (count + 1));
+    // Too few grid points: spread the ends evenly over the spots, every 2px,
+    // that keep clear of the stored lines (all of the span when none is held).
+    const clear: number[] = [];
+    for (let at = line.min; at <= line.max + 1e-9; at += 2) if (clearOfHeld(at)) clear.push(at);
+    spots = held.length === 0 || clear.length < count
+      ? Array.from({ length: count }, (_, index) => line.min + ((line.max - line.min) * (index + 1)) / (count + 1))
+      : Array.from({ length: count }, (_, index) => clear[Math.round(((clear.length - 1) * (index + 1)) / (count + 1))]!);
   }
 
   // A pin whose far end lines up with it, 10px away or less, moves onto that

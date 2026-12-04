@@ -92,6 +92,19 @@ describe("side pins", () => {
     expect(crossingPoints(up, down)).toEqual([]);
   });
 
+  it("keeps the free ends off a stored line when the side has too few grid points for them", () => {
+    // hub's right side (y=100..180) holds a-stored's line at y=140, leaving
+    // two grid points for three free ends: they spread over the clear spots.
+    const shortHub = box("hub", 0, 100, 160, 80);
+    const objects = [shortHub, box("stored-target", 500, -300), box("b", 500, -100), box("c", 500, 250), box("d", 500, 410)];
+    const connections: InteractiveCanvasConnection[] = [
+      { id: "a-stored", from: { objectId: "hub", anchor: "right" }, to: { objectId: "stored-target", anchor: "left" }, waypoints: [[260, 140], [260, -250]] },
+      ...["b", "c", "d"].map((target) => ({ id: `${target}-free`, from: { objectId: "hub", anchor: "right" as const }, to: { objectId: target, anchor: "left" as const } })),
+    ];
+    const starts = Object.values(routeAll(objects, connections)).map((routed) => routed.start.y).sort((a, b) => a - b);
+    for (let index = 1; index < starts.length; index += 1) expect(starts[index]! - starts[index - 1]!).toBeGreaterThanOrEqual(8);
+  });
+
   it("sends two wires a wall turns onto one other side to two different spots there", () => {
     const near = box("near", 540, 190);
     const far = box("far", 700, 410);
