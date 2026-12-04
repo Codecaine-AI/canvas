@@ -221,11 +221,12 @@ const fixtures = {
   stackedPins: makeDocument(
     [box("hub", 0, 0), box("p", 400, 300), box("q", 400, -300), box("r", 400, 0), box("s", -400, 0), box("t", -400, 300)],
     [
-      { id: "hp", from: { objectId: "hub", anchor: "right" }, to: { objectId: "p", anchor: "left" } },
-      { id: "hq", from: { objectId: "hub", anchor: "right" }, to: { objectId: "q", anchor: "left" } },
-      { id: "hr", from: { objectId: "hub", anchor: "right" }, to: { objectId: "r", anchor: "left" } },
-      { id: "sh", from: { objectId: "s", anchor: "right" }, to: { objectId: "hub", anchor: "left" } },
-      { id: "th", from: { objectId: "t", anchor: "right" }, to: { objectId: "hub", anchor: "left" } },
+      // Each hub end is pinned to its side's middle, so side pins (connectors/side-pins.ts) leave them stacked.
+      { id: "hp", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "p", anchor: "left" } },
+      { id: "hq", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "q", anchor: "left" } },
+      { id: "hr", from: { objectId: "hub", anchor: "right", position: [1, 0.5] }, to: { objectId: "r", anchor: "left" } },
+      { id: "sh", from: { objectId: "s", anchor: "right" }, to: { objectId: "hub", anchor: "left", position: [0, 0.5] } },
+      { id: "th", from: { objectId: "t", anchor: "right" }, to: { objectId: "hub", anchor: "left", position: [0, 0.5] } },
     ],
   ),
   // rr runs row to row and both its ends read its middle lane x=290. st is

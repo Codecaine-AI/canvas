@@ -272,7 +272,8 @@ export function captionBandBounds(
 }
 
 /** Whether a caption (the name lines) paints below the glyph. */
-function hasExternalBelowBand(object: InteractiveCanvasObject, canvasStyle: CanvasStyle): boolean {
+/** Whether `object` paints its caption in a band below its glyph (an icon tile), so its side anchors sit on the glyph. */
+export function hasExternalBelowBand(object: InteractiveCanvasObject, canvasStyle: CanvasStyle): boolean {
   return belowBandSize(object.text, object, canvasStyle).heightPx > 0;
 }
 

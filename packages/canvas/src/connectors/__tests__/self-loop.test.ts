@@ -519,15 +519,17 @@ describe("boards with no self-loop", () => {
 
   /**
    * What commit 07430b26, the last one before self-loops, drew for `boxes`
-   * and `wires`: a level wire, a detour around `wall`, a steered wire and a
-   * wire on stored bends, with each chip's placed center.
+   * and `wires` (a level wire, a detour around `wall`, a steered wire and a
+   * wire on stored bends, with each chip's placed center), but for side pins
+   * (./side-pins.ts): ab and ac share a's right side, so ac leaves 20px under
+   * ab, which keeps its straight line.
    */
   const BEFORE = {
     routes: {
       ab: { path: "M 170 40 L 390 40", points: [{ x: 160, y: 40 }, { x: 400, y: 40 }] },
       ac: {
-        path: "M 170 40 L 372 40 Q 380 40 380 48 L 380 275 Q 380 280 385 280 L 390 280",
-        points: [{ x: 160, y: 40 }, { x: 380, y: 40 }, { x: 380, y: 280 }, { x: 400, y: 280 }],
+        path: "M 170 60 L 372 60 Q 380 60 380 68 L 380 275 Q 380 280 385 280 L 390 280",
+        points: [{ x: 160, y: 60 }, { x: 380, y: 60 }, { x: 380, y: 280 }, { x: 400, y: 280 }],
       },
       cb: { path: "M 480 230 L 480 90", points: [{ x: 480, y: 240 }, { x: 480, y: 80 }] },
       ba: {
@@ -535,11 +537,12 @@ describe("boards with no self-loop", () => {
         points: [{ x: 480, y: 0 }, { x: 480, y: -64 }, { x: 80, y: -64 }, { x: 80, y: 0 }],
       },
     },
-    placed: { ab: { x: 365.49, y: 40 }, ac: { x: 380, y: 200 }, ba: { x: 280, y: -64 } },
-    blocked: ["ab"],
+    // ac no longer runs under ab's chip, so the chip takes ab's middle and is no longer blocked.
+    placed: { ab: { x: 280, y: 40 }, ac: { x: 380, y: 204 }, ba: { x: 280, y: -64 } },
+    blocked: [] as string[],
   };
 
-  it("draws every wire and places every chip as the last commit before self-loops did, to the pixel", () => {
+  it("draws every wire and places every chip as the last commit before self-loops did, side pins aside, to the pixel", () => {
     const document = board(boxes, wires);
     const routes = Object.fromEntries(
       [...routesOf(document)].map(([id, routed]) => [id, { path: routed.path, points: routed.points }]),
@@ -556,8 +559,9 @@ describe("boards with no self-loop", () => {
   ];
   const byId = new Map(objects.map((object) => [object.id, object]));
 
-  it("routes every wire the same with and without the document's connections", () => {
-    for (const connection of connections) {
+  it("routes every wire whose sides no other wire shares the same with and without the document's connections", () => {
+    // ab and ac share a's right side, so only the document's connections give them their side pins.
+    for (const connection of connections.filter((wire) => wire.id !== "ab" && wire.id !== "ac")) {
       const from = byId.get(connection.from.objectId)!;
       const to = byId.get(connection.to.objectId)!;
       expect(routeConnection(from, to, connection, objects, undefined, connections)).toEqual(
