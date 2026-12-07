@@ -82,7 +82,10 @@ describe("CanvasViewer", () => {
     run(Effect.gen(function*() {
       const s = yield* HtmlScene.make(CanvasViewer, { document: board, bare: true });
       s.expectMount(MeasureShell()).expectMount(input({ viewport: staticFit }));
-      expect(s.all(Locator.attr("data-canvas-object-id")).map((node) => node.attrs?.id)).toEqual([
+      // A section's title chip also names its object, but it is a label, not the object body.
+      const bodies = s.all(Locator.attr("data-canvas-object-id"))
+        .filter((node) => node.attrs?.["data-canvas-section-title-chip"] === undefined);
+      expect(bodies.map((node) => node.attrs?.id)).toEqual([
         "canvas-object:focus-section",
         "canvas-object:child",
       ]);
