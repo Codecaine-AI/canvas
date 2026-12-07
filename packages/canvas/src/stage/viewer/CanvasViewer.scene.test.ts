@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { checkPlaceIds, type PlaceTestElement } from "@codecaine-ai/design-system/place";
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { Effect, type Scope } from "effect";
@@ -77,6 +78,17 @@ const objectHit: StageDomHit = { kind: "object", objectId: "child", objectType: 
 const bounds = { x: -80, y: -80, width: 1160, height: 760 };
 
 describe("CanvasViewer", () => {
+  test("scene: each object, a section or a shape, names its board object to a screen capture", () =>
+    run(Effect.gen(function*() {
+      const s = yield* HtmlScene.make(CanvasViewer, { document: board, bare: true });
+      s.expectMount(MeasureShell()).expectMount(input({ viewport: staticFit }));
+      expect(s.all(Locator.attr("data-canvas-object-id")).map((node) => node.attrs?.id)).toEqual([
+        "canvas-object:focus-section",
+        "canvas-object:child",
+      ]);
+      expect(checkPlaceIds(s.root as PlaceTestElement)).toEqual([]);
+    })));
+
   test("scene: a static bare viewer fits to its measured shell, with no navigation", () =>
     run(Effect.gen(function*() {
       const s = yield* HtmlScene.make(CanvasViewer, { document: board, bare: true });
