@@ -1,3 +1,4 @@
+import { placeAttrs } from "@codecaine-ai/design-system/place";
 import type { View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { resolveSectionColors, resolveShapePaint, resolveStickyPaint } from "../theme/palette";
@@ -174,6 +175,7 @@ export const ObjectShell = <M>(h: Html.H<M>, args: ObjectShellArgs): ObjectNode<
   const base = objectStyle(object, colorRole, buttonBorder, args.canvasStyle, args.container);
   return h.button
     .attr("type", "button")
+    .attrs(placeAttrs("canvas-object", object.id))
     .class(args.className)
     .attr("data-docs-target", "true")
     .attr("data-docs-target-type", `canvas-${object.type}`)

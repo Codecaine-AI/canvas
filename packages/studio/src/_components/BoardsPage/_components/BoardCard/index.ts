@@ -1,3 +1,4 @@
+import { placeAttrs } from "@codecaine-ai/design-system/place";
 import { TrashIcon } from "@codecaine-ai/canvas/ui/icons";
 import type { Html } from "@effect/ui/html";
 import type { CanvasListItem } from "@/_lib/board-list";
@@ -19,6 +20,7 @@ export type BoardCardProps<M> = {
 export const BoardCard = <M>(h: Html.H<M>, props: BoardCardProps<M>) =>
   h.button
     .attr("type", "button")
+    .attrs(placeAttrs("board", props.canvas.id))
     .on("click", props.onOpen)
     .class("group relative overflow-hidden rounded border border-border bg-card text-left transition-colors hover:bg-muted/50")
     .children(

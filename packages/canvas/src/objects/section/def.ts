@@ -1,3 +1,4 @@
+import { placeAttrs } from "@codecaine-ai/design-system/place";
 import type { Html } from "@effect/ui/html";
 import { resolveSectionPaint } from "../../theme/palette";
 import { FIRST_USE_COLORS, objectTypeDefaults } from "../../state/schema/object-defaults";
@@ -53,6 +54,7 @@ const SectionObjectView = <M>(h: Html.H<M>, args: ObjectRenderArgs): ObjectNode<
   const title = object.text;
   return h.button
     .attr("type", "button")
+    .attrs(placeAttrs("canvas-object", object.id))
     .class("interactive-canvas-object interactive-canvas-object-section")
     .attr("data-docs-target", "true")
     .attr("data-docs-target-type", "canvas-section")

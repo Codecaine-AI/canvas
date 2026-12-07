@@ -1,7 +1,9 @@
 /// <reference types="bun" />
 
 import { expect, it } from "bun:test";
-import { Story } from "@effect/ui/testing";
+import { checkPlaceIds, type PlaceTestElement } from "@codecaine-ai/design-system/place";
+import { HtmlScene } from "@effect/ui/html/testing";
+import { Locator, Story } from "@effect/ui/testing";
 import { Effect, type Scope } from "effect";
 
 import { EvalsPageMessage, EvalsPageNoDeps, LoadEvalRun, LoadEvalRuns } from "./index.ts";
@@ -114,4 +116,15 @@ it("story: the lightbox opens from a render and closes on Escape or a click", ()
     s.send(EvalsPageMessage.ClickedRender({ lightbox }));
     s.send(EvalsPageMessage.ClickedLightbox());
     expect(s.model.lightbox).toBeNull();
+  })));
+
+it("scene: each run row and the open run name their eval run to a screen capture", () =>
+  run(Effect.gen(function* () {
+    const s = yield* HtmlScene.make(EvalsPageNoDeps, { refreshSignal: 0 });
+    s.resolve(LoadEvalRuns, EvalsPageMessage.SucceededLoadEvalRuns({ runs: [summary("run-0042"), summary("run-0043")] }))
+      .resolve(load("run-0042", 0), EvalsPageMessage.SucceededLoadEvalRun({ request: 0, detail: detail("run-0042") }));
+    expect(s.all(Locator.attr("aria-pressed")).map((row) => row.attrs?.id)).toEqual(["eval-run:run-0042", "eval-run:run-0043"]);
+    // The open run's detail pane carries the same place as its row.
+    expect(s.all(Locator.attr("id", "eval-run:run-0042")).length).toBe(2);
+    expect(checkPlaceIds(s.root as PlaceTestElement)).toEqual([]);
   })));

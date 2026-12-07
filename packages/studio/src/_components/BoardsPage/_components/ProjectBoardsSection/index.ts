@@ -1,3 +1,4 @@
+import { placeAttrs } from "@codecaine-ai/design-system/place";
 import { Button } from "@codecaine-ai/canvas/ui/button";
 import { LinkIcon } from "@codecaine-ai/canvas/ui/icons";
 import { Input } from "@codecaine-ai/canvas/ui/input";
@@ -189,6 +190,7 @@ export const ProjectBoardsSectionNoDeps = ProjectBoardsSectionDef.make({
             h.button
               .key(board.src)
               .attr("type", "button")
+              .attrs(board.id === null ? {} : placeAttrs("board", board.id))
               .on("click", ProjectBoardsSectionMessage.ClickedProjectBoard({ src: board.src }))
               .class("group overflow-hidden rounded border border-border bg-card text-left transition-colors hover:bg-muted/50")
               .children(

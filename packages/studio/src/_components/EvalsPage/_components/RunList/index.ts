@@ -1,3 +1,4 @@
+import { placeAttrs } from "@codecaine-ai/design-system/place";
 import { Badge } from "@codecaine-ai/canvas/ui/badge";
 import type { Html } from "@effect/ui/html";
 import type { EvalRunSummary } from "../../types";
@@ -28,6 +29,7 @@ export const RunList = <M>(h: Html.H<M>, { runs, runsState, selectedRunId, onSel
             h.li.key(run.run_id).children(
               h.button
                 .attr("type", "button")
+                .attrs(placeAttrs("eval-run", run.run_id))
                 .on("click", onSelect(run.run_id))
                 .attr("aria-pressed", run.run_id === selectedRunId ? "true" : "false")
                 .class(
