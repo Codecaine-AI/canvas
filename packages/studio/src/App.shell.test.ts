@@ -1,6 +1,7 @@
 /// <reference types="bun" />
 
 import { expect, it, spyOn } from "bun:test";
+import { checkPlaceIds } from "@codecaine-ai/design-system/place";
 import { settle } from "./test-support/mount";
 import { waitFor, withStudioWindow } from "./test-support/browser-window";
 
@@ -23,6 +24,9 @@ it("the board list shows the canvas files in the shell, and New board opens the 
       expect(container.querySelector("h1.ds-topbar-title")?.textContent).toBe("Boards");
       expect(container.querySelector('a.ds-nav-item[aria-current="page"]')?.textContent).toBe("Boards");
       expect(container.querySelector('[aria-label="Delete First board"]')).not.toBeNull();
+      // The card names its board to a screen capture.
+      expect(container.querySelector('[aria-label="Delete First board"]')?.closest("button")?.id).toBe("board:board-1");
+      expect(checkPlaceIds(container)).toEqual([]);
       const newBoard = [...container.querySelectorAll("button")].find((button) => button.textContent === "New board")!;
       newBoard.click();
       expect(await waitFor(() => window.location.pathname === "/canvas/board-2")).toBe(true);

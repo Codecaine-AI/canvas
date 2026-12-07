@@ -1,3 +1,4 @@
+import { placeAttrs } from "@codecaine-ai/design-system/place";
 import { Badge } from "@codecaine-ai/canvas/ui/badge";
 import type { Html } from "@effect/ui/html";
 import type { EvalRunDetail, Lightbox, ScorecardScenario } from "../../types";
@@ -34,7 +35,7 @@ export const RunDetail = <M>(h: Html.H<M>, { detail, pickedStages, onPickStage, 
     if (!seen.has(scenario.id)) scenarioIds.push(scenario.id);
   }
 
-  return h.div.class("flex flex-col gap-5").children(
+  return h.div.attrs(placeAttrs("eval-run", detail.run_id, "group")).class("flex flex-col gap-5").children(
     h.section.class("flex flex-col gap-2 rounded border border-border bg-card p-4").children(
       h.div.class("flex flex-wrap items-center gap-2").children(
         h.h2.class("font-mono text-ui-lg font-semibold text-ink").children(detail.run_id),

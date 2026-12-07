@@ -3,7 +3,9 @@
 import { expect, it } from "bun:test";
 import { Component } from "@effect/ui";
 import { HtmlCommand } from "@effect/ui/html";
-import { Story } from "@effect/ui/testing";
+import { checkPlaceIds, type PlaceTestElement } from "@codecaine-ai/design-system/place";
+import { HtmlScene } from "@effect/ui/html/testing";
+import { Locator, Story } from "@effect/ui/testing";
 import { Effect, type Scope } from "effect";
 
 import {
@@ -61,4 +63,15 @@ it("story: a new origin is normalized, stored and listed; Cancel keeps the old o
     expect(s.model).toMatchObject({ origin: "http://docs.test:9000", editingOrigin: false, state: "loading" });
     s.resolve(StoreProjectOrigin, Component.noop);
     s.resolve(ListProjectBoards, ProjectBoardsSectionMessage.SucceededListProjectBoards({ boards: [] }));
+  })));
+
+it("scene: a project board with an id names its board to a screen capture; one without stays unnamed", () =>
+  run(Effect.gen(function* () {
+    const s = yield* HtmlScene.make(ProjectBoardsSectionNoDeps, {});
+    const unnamed = { ...board, src: "docs/b.canvas.json", canvas_path: "docs/b.canvas.json", id: null, title: "B" };
+    s.resolve(ReadProjectOrigin, ProjectBoardsSectionMessage.CompletedReadProjectOrigin({ origin: "http://localhost:4803" }))
+      .resolve(ListProjectBoards, ProjectBoardsSectionMessage.SucceededListProjectBoards({ boards: [board, unnamed] }));
+    // Only the card of board "a" carries an id: the card with no stored id gets none.
+    expect(s.all(Locator.attr("id")).map((node) => [node.tag, node.attrs?.id])).toEqual([["button", "board:a"]]);
+    expect(checkPlaceIds(s.root as PlaceTestElement)).toEqual([]);
   })));
