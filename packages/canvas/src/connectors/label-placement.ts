@@ -345,7 +345,7 @@ function computePlacements(
   const blocked: string[] = [];
   if (!document.connections.some((connection) => connection.label?.trim())) return { points: result, blocked };
   const routes = new Map<string, RoutedConnection>();
-  const wires: Wire[] = [];
+  const boardWires: Wire[] = [];
   for (const connection of document.connections) {
     const from = entry.byId.get(connection.from.objectId);
     const to = entry.byId.get(connection.to.objectId);
@@ -353,19 +353,28 @@ function computePlacements(
     const routed = cachedRoute(entry, document, connection, from, to, canvasStyle);
     routes.set(connection.id, routed);
     const points = routed.points ?? [routed.start, routed.end];
-    if (points.length >= 2) wires.push({ id: connection.id, points, bounds: boundsOf(points) });
+    if (points.length >= 2) boardWires.push({ id: connection.id, points, bounds: boundsOf(points) });
   }
-  const faces = document.objects
+  const boardFaces = document.objects
     .filter(isBox)
     .map((object) => ({ id: object.id, rects: paintedRects(object, canvasStyle) }));
 
-  const chips: Rect[] = [];
+  const boardChips: Rect[] = [];
   for (const connection of document.connections) {
     const label = connection.label?.trim() ? connection.label : null;
     const routed = routes.get(connection.id);
     if (!label || !routed) continue;
     const { width, height } = connectionLabelChipMetrics(label, canvasStyle);
     const points = routed.points ?? [routed.start, routed.end];
+    const preferred = labelPointFor(routed, connection);
+
+    // Every spot this chip can take is on its wire or at the preferred point,
+    // so only what lies in that reach can touch it. The rest of the board is
+    // left out here, in the same order.
+    const reach = grownBy(boundsOf([...points, preferred]), width / 2 + NEAR_MISS_PX + 1, height / 2 + NEAR_MISS_PX + 1);
+    const faces = boardFaces.filter((face) => face.rects.some((rect) => intersectsInclusive(rect, reach)));
+    const chips = boardChips.filter((chip) => intersectsInclusive(chip, reach));
+    const wires = boardWires.filter((wire) => wire.id !== connection.id && intersectsInclusive(wire.bounds, reach));
 
     const rectAt = (center: CanvasPoint, margin: number): Rect => ({
       x: center.x - width / 2 - margin,
@@ -395,7 +404,6 @@ function computePlacements(
         }
       }
       for (const wire of wires) {
-        if (wire.id === connection.id) continue;
         const run = wireRunInRect(wire, rect);
         if (run > EDGE_RUN_TOLERANCE_PX) {
           count += 1;
@@ -416,7 +424,6 @@ function computePlacements(
       ];
     };
 
-    const preferred = labelPointFor(routed, connection);
     const pinned = connection.labelPosition !== undefined;
     const preferredScore = scoreAt(preferred, bendAt(preferred, points, width, height));
     let best = preferred;
@@ -427,7 +434,6 @@ function computePlacements(
         ...chips,
       ].map((rect) => ({ rect, slack: 0 }));
       for (const other of wires) {
-        if (other.id === connection.id) continue;
         for (const rect of segmentBoxes(other.points)) obstacles.push({ rect, slack: EDGE_RUN_TOLERANCE_PX });
       }
       for (const candidate of candidatesAlong(points, width, height, obstacles)) {
@@ -446,9 +452,13 @@ function computePlacements(
     }
     if (bestScore[0] !== 0) blocked.push(connection.id);
     result.set(connection.id, best);
-    chips.push(rectAt(best, 0));
+    boardChips.push(rectAt(best, 0));
   }
   return { points: result, blocked };
+}
+
+function grownBy(rect: Rect, dx: number, dy: number): Rect {
+  return { x: rect.x - dx, y: rect.y - dy, width: rect.width + dx * 2, height: rect.height + dy * 2 };
 }
 
 /** Each segment's bounding box. */
