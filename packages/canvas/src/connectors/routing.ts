@@ -687,14 +687,18 @@ function isClear(route: RoutedConnection, keepOut: KeepOut): boolean {
   // The tests of routeBlockers, up to the first blocker.
   if (keepOut.captions.some((caption) => polylineLengthInBounds(points, caption.bounds) > CAPTION_CLEAR_PX)) return false;
   const drawn = drawnPolyline(points, keepOut.cornerRadiusPx);
-  const xs = drawn.map((point) => point.x);
-  const ys = drawn.map((point) => point.y);
-  const minX = Math.min(...xs) - 1;
-  const maxX = Math.max(...xs) + 1;
-  const minY = Math.min(...ys) - 1;
-  const maxY = Math.max(...ys) + 1;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const { x, y } of drawn) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
   const crosses = ({ bounds }: KeepOutRect) =>
-    !(bounds.x > maxX || bounds.x + bounds.width < minX || bounds.y > maxY || bounds.y + bounds.height < minY) &&
+    !(bounds.x > maxX + 1 || bounds.x + bounds.width < minX - 1 || bounds.y > maxY + 1 || bounds.y + bounds.height < minY - 1) &&
     polylineCrossesObstacles(drawn, [bounds]);
   return !keepOut.boxes.some(crosses) && !keepOut.selves.some(crosses);
 }
