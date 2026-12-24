@@ -64,14 +64,35 @@ export type OrthogonalConnectorInput = {
   endLanes?: boolean;
 };
 
+/** `value` at 2 decimals. A whole number is already there (`+ 0` turns -0 into 0, as toFixed does). */
+function twoDecimals(value: number): number {
+  return Number.isInteger(value) ? value + 0 : Number(value.toFixed(2));
+}
+
 function downscalePrecision(point: IVec | IVec3): IVec3 {
-  return [Number(point[0].toFixed(2)), Number(point[1].toFixed(2)), point[2] ?? 0];
+  return [twoDecimals(point[0]), twoDecimals(point[1]), point[2] ?? 0];
 }
 
 function filterConnectablePoints<T extends IVec3 | IVec>(points: T[], bound: Bound | null): T[] {
   return points.filter(point => {
     if (!bound) return true;
     return !bound.isPointInBound([point[0], point[1]]);
+  });
+}
+
+/** `filterConnectablePoints` against every bound in one pass (`Bound.isPointInBound` with its 0.01 tolerance). */
+function pointsOutsideAll(points: IVec3[], bounds: Bound[]): IVec3[] {
+  const edges = bounds.map((bound) => ({
+    left: bound.x - 0.01,
+    right: bound.maxX + 0.01,
+    top: bound.y - 0.01,
+    bottom: bound.maxY + 0.01,
+  }));
+  return points.filter(([x, y]) => {
+    for (const { left, right, top, bottom } of edges) {
+      if (x >= left && x <= right && y >= top && y <= bottom) return false;
+    }
+    return true;
   });
 }
 
@@ -214,7 +235,7 @@ function pushGapMidPoint(
 }
 
 function removeDulicatePoints(points: (IVec | IVec3)[]): IVec3[] {
-  let downscaled = points.map(downscalePrecision);
+  const downscaled = points.map(downscalePrecision);
   downscaled.sort((a, b) => a[0] - b[0]);
   for (let i = 1; i < downscaled.length - 1; i++) {
     const cur = downscaled[i]!;
@@ -238,17 +259,17 @@ function removeDulicatePoints(points: (IVec | IVec3)[]): IVec3[] {
     if (a[1] > b[1]) return 1;
     return 0;
   });
-  for (let i = 1; i < downscaled.length; i++) {
-    const cur = downscaled[i]!;
-    const last = downscaled[i - 1]!;
-    if (almostEqual(cur[0], last[0], 0.02) && almostEqual(cur[1], last[1], 0.02)) {
-      if (cur[2] <= last[2]) downscaled.splice(i, 1);
-      else downscaled.splice(i - 1, 1);
-      i--;
-      continue;
+  // Of equal neighbors, the first with the highest priority stays.
+  const kept: IVec3[] = [];
+  for (const cur of downscaled) {
+    const last = kept[kept.length - 1];
+    if (last && almostEqual(cur[0], last[0], 0.02) && almostEqual(cur[1], last[1], 0.02)) {
+      if (cur[2] > last[2]) kept[kept.length - 1] = cur;
+    } else {
+      kept.push(cur);
     }
   }
-  return downscaled;
+  return kept;
 }
 
 function getConnectablePoints(
@@ -397,9 +418,7 @@ function computePoints(
   // ones `pullOutOfObstacles` deliberately placed right on the obstacle's
   // edge — survive as usable A* waypoints; only points strictly inside the
   // obstacle's own interior are excluded.
-  for (const obstacleBound of rawObstacleBounds) {
-    finalPoints = filterConnectablePoints(finalPoints, obstacleBound.expand(-1));
-  }
+  finalPoints = pointsOutsideAll(finalPoints, rawObstacleBounds.map((bound) => bound.expand(-1)));
   return [finalPoints, startPointVec3, endPointVec3, nextStartPointVec3, lastEndPointVec3];
 }
 

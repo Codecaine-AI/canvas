@@ -504,7 +504,7 @@ function routeConnectionPolyline(
 ): RoutedConnection {
   const { startAnchor, endAnchor, start, end } = routeEnds(fromObject, toObject, connection, canvasStyle, board);
 
-  const withSelves = routeKeepOut(fromObject, toObject, start, end, obstacles ?? [], canvasStyle);
+  const withSelves = routeKeepOut(fromObject, toObject, start, end, obstacles ?? [], canvasStyle, board);
   // A row end (./row-endpoints.ts) sits on one side of its card by rule, and
   // two cards in a column often wire from the same side. The plain elbow for
   // that runs under the card, so a route with a row end keeps out of its
@@ -621,6 +621,7 @@ function routeKeepOut(
   end: CanvasPoint,
   obstacles: ReadonlyArray<InteractiveCanvasObject>,
   canvasStyle: CanvasStyle,
+  board?: SidePinBoard,
 ): KeepOut {
   const captions: KeepOutRect[] = [];
   for (const object of fromObject.id === toObject.id ? [fromObject] : [fromObject, toObject]) {
@@ -628,7 +629,7 @@ function routeKeepOut(
     if (bounds) captions.push({ id: object.id, bounds, wings: captionWings(bounds, connectionBoundsForObject(object, canvasStyle)) });
   }
   return {
-    boxes: routingObstacleBounds(fromObject, toObject, start, end, obstacles, canvasStyle),
+    boxes: routingObstacleBounds(fromObject, toObject, start, end, obstacles, canvasStyle, board),
     captions,
     selves: [
       { object: fromObject, point: start },
@@ -682,7 +683,24 @@ function keepsRowStubs(route: RoutedConnection, pinned: RowPinned): boolean {
 
 function isClear(route: RoutedConnection, keepOut: KeepOut): boolean {
   const points = route.points ?? [];
-  return isOrthogonalPolyline(points, WAYPOINT_ORTHOGONAL_EPSILON_PX) && routeBlockers(points, keepOut).length === 0;
+  if (!isOrthogonalPolyline(points, WAYPOINT_ORTHOGONAL_EPSILON_PX)) return false;
+  // The tests of routeBlockers, up to the first blocker.
+  if (keepOut.captions.some((caption) => polylineLengthInBounds(points, caption.bounds) > CAPTION_CLEAR_PX)) return false;
+  const drawn = drawnPolyline(points, keepOut.cornerRadiusPx);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const { x, y } of drawn) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  const crosses = ({ bounds }: KeepOutRect) =>
+    !(bounds.x > maxX + 1 || bounds.x + bounds.width < minX - 1 || bounds.y > maxY + 1 || bounds.y + bounds.height < minY - 1) &&
+    polylineCrossesObstacles(drawn, [bounds]);
+  return !keepOut.boxes.some(crosses) && !keepOut.selves.some(crosses);
 }
 
 function routeBlockers(points: ReadonlyArray<CanvasPoint>, keepOut: KeepOut): RouteBlocker[] {
@@ -881,6 +899,8 @@ function withSidePinRoom(
  * spare spot there clear of the pins placed on that side.
  */
 interface SidePinBoard {
+  /** `hitBoundsForObject` of one of the document's objects, measured once. Read only. */
+  footprint(object: InteractiveCanvasObject): CanvasBounds;
   pin(object: InteractiveCanvasObject, side: Anchor, wireId: string, end: "from" | "to"): SidePinAt | null;
 }
 
@@ -1107,7 +1127,13 @@ function buildSidePinBoard(
     return placed.get(key)!;
   };
   const pointOn = (line: SideLine, at: number): CanvasPoint => (line.alongY ? { x: line.fixed, y: at } : { x: at, y: line.fixed });
+  const footprints = new Map<InteractiveCanvasObject, CanvasBounds>();
   return {
+    footprint(object) {
+      let bounds = footprints.get(object);
+      if (!bounds) footprints.set(object, (bounds = hitBoundsForObject(object, canvasStyle)));
+      return bounds;
+    },
     pin(object, side, wireId, end) {
       const line = lineFor(object, side);
       if (!line) return null;
@@ -1620,6 +1646,7 @@ function routingObstacleBounds(
   end: CanvasPoint,
   obstacles: ReadonlyArray<InteractiveCanvasObject>,
   canvasStyle: CanvasStyle,
+  board?: SidePinBoard,
 ): KeepOutRect[] {
   const excludedIds = new Set<string>([fromObject.id, toObject.id]);
   collectAncestorIds(fromObject.id, excludedIds, obstacles);
@@ -1629,7 +1656,7 @@ function routingObstacleBounds(
     .filter((object) => !excludedIds.has(object.id))
     .map((object) => ({
       id: object.id,
-      bounds: hitBoundsForObject(object, canvasStyle),
+      bounds: board ? board.footprint(object) : hitBoundsForObject(object, canvasStyle),
       section: object.type === "section",
     }))
     .filter(({ bounds }) => !boundsStrictlyContain(bounds, start) && !boundsStrictlyContain(bounds, end));
@@ -1940,13 +1967,19 @@ function collectAncestorIds(
   into: Set<string>,
   objects: ReadonlyArray<InteractiveCanvasObject>,
 ): void {
-  const byId = new Map(objects.map((object) => [object.id, object]));
-  let current = byId.get(objectId)?.parentId ?? null;
+  // The last object with an id wins.
+  const parentOf = (id: string): string | null => {
+    for (let index = objects.length - 1; index >= 0; index -= 1) {
+      if (objects[index]!.id === id) return objects[index]!.parentId ?? null;
+    }
+    return null;
+  };
+  let current = parentOf(objectId);
   const seen = new Set<string>();
   while (current && !seen.has(current)) {
     seen.add(current);
     into.add(current);
-    current = byId.get(current)?.parentId ?? null;
+    current = parentOf(current);
   }
 }
 

@@ -4,9 +4,10 @@
  * Upstream source: packages/affine/blocks/surface/src/utils/graph.ts
  * License: MPL-2.0 (see repo-root PROVENANCE.md for details)
  *
- * No algorithmic edits — only the import specifier below was changed to
- * point at this repo's local, dependency-free `./gfx-types` instead of
- * `@blocksuite/global/gfx`.
+ * Two edits: the import specifier below points at this repo's local,
+ * dependency-free `./gfx-types` instead of `@blocksuite/global/gfx`, and
+ * `_isBlock` skips a block that lies far from the segment (`isFar`) before
+ * the full test. The skip changes no answer, only the time.
  */
 
 import type { Bound, IVec, IVec3 } from "./gfx-types";
@@ -34,17 +35,62 @@ function arrayAlmostEqual(point: IVec | IVec3, point2: IVec | IVec3) {
   return almostEqual(point[0], point2[0]) && almostEqual(point[1], point2[1]);
 }
 
+/** The box of a block, min and max sorted. */
+interface Box {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+function boxOf(block: Bound): Box {
+  return {
+    minX: Math.min(block.x, block.maxX),
+    maxX: Math.max(block.x, block.maxX),
+    minY: Math.min(block.y, block.maxY),
+    maxY: Math.max(block.y, block.maxY),
+  };
+}
+
+/** Wider than every absolute tolerance of the full test (0.02 at most). */
+const FAR_PX = 1;
+/** The full test also has a tolerance of 1e-8 of a segment's length: past this it could reach FAR_PX. */
+const FAR_COORDINATE_LIMIT = 1e7;
+
+/** True only when the segment is too far from `box` for the full test to hit. NaN is never far. */
+function isFar(sp: IVec | IVec3, ep: IVec | IVec3, box: Box): boolean {
+  const minX = Math.min(sp[0], ep[0]);
+  const maxX = Math.max(sp[0], ep[0]);
+  const minY = Math.min(sp[1], ep[1]);
+  const maxY = Math.max(sp[1], ep[1]);
+  return (
+    (minX > box.maxX + FAR_PX || maxX < box.minX - FAR_PX || minY > box.maxY + FAR_PX || maxY < box.minY - FAR_PX) &&
+    Math.min(minX, minY, box.minX, box.minY) > -FAR_COORDINATE_LIMIT &&
+    Math.max(maxX, maxY, box.maxX, box.maxY) < FAR_COORDINATE_LIMIT
+  );
+}
+
 export class Graph<V extends IVec | IVec3 = IVec> {
   private readonly _xMap = new Map<number, V[]>();
 
   private readonly _yMap = new Map<number, V[]>();
 
+  private readonly _blockBoxes: Box[];
+
+  /** Each expanded block pulled in by 0.5, with its box. */
+  private readonly _insetBlocks: { points: IVec[]; box: Box }[];
+
   constructor(
     private readonly points: V[],
     private readonly blocks: Bound[] = [],
-    private readonly expandedBlocks: Bound[] = [],
+    expandedBlocks: Bound[] = [],
     private readonly excludedPoints: V[] = []
   ) {
+    this._blockBoxes = blocks.map(boxOf);
+    this._insetBlocks = expandedBlocks.map(block => {
+      const inset = block.expand(-0.5);
+      return { points: inset.points, box: boxOf(inset) };
+    });
     const xMap = this._xMap;
     const yMap = this._yMap;
     this.points.forEach(point => {
@@ -64,7 +110,8 @@ export class Graph<V extends IVec | IVec3 = IVec> {
 
   private _isBlock(sp: IVec | IVec3, ep: IVec | IVec3) {
     return (
-      this.blocks.some(block => {
+      this.blocks.some((block, index) => {
+        if (isFar(sp, ep, this._blockBoxes[index]!)) return false;
         const rst = linePolygonIntersects(sp as IVec, ep as IVec, block.points);
         return (
           rst?.length === 2 ||
@@ -80,12 +127,9 @@ export class Graph<V extends IVec | IVec3 = IVec> {
           })
         );
       }) ||
-      this.expandedBlocks.some(block => {
-        const result = linePolygonIntersects(
-          sp as IVec,
-          ep as IVec,
-          block.expand(-0.5).points
-        );
+      this._insetBlocks.some(({ points, box }) => {
+        if (isFar(sp, ep, box)) return false;
+        const result = linePolygonIntersects(sp as IVec, ep as IVec, points);
         return result?.length === 2;
       })
     );
