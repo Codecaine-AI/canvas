@@ -92,6 +92,44 @@ it("keeps connection values the editor cannot show through an unrelated rename",
   expect(wire.connections).toMatchObject([foreign]);
 });
 
+/** The board's "node" object (a save adds a page frame around loose objects). */
+const nodeOf = <T extends { id: string }>(board: { objects: T[] }) => board.objects.find(({ id }) => id === "node");
+type SavedNode = { id: string; style?: unknown };
+const setTriangle = { type: "canvas.setObjectType", objectId: "node", objectType: "triangle" } as const;
+const setDashed = { type: "canvas.updateObject", objectId: "node", patch: { style: { strokeStyle: "dashed" } } } as const;
+
+it.each([
+  { edit: "border style", type: "section", action: setDashed, key: "strokeStyle", saved: "dashed" },
+  { edit: "shape swap", type: "process", action: setTriangle, key: "shape", saved: "triangle" },
+] as const)("an undone $edit stays undone after save and reload", ({ type, action, key, saved }) => {
+  const savedBoard = {
+    schemaVersion: 1,
+    id: "project-board",
+    mode: "diagram",
+    objects: [{ id: "node", type, text: "Node", geometry: { x: 0, y: 0, width: 200, height: 120 }, style: { docsOnly: 1 } }],
+    connections: [],
+  };
+  const loaded = adaptProjectCanvasToStudio(savedBoard);
+  if (!loaded.ok) throw new Error(loaded.detail);
+  const edited = reduceInteractiveCanvasState(createInteractiveCanvasState(loaded.document), action);
+  const first = saveAndReload(edited, savedBoard);
+  expect(nodeOf(first.document)?.style?.[key]).toBe(saved);
+  const second = saveAndReload(reduceInteractiveCanvasState(edited, { type: "canvas.undo" }), first.wire);
+  expect(nodeOf(second.document)?.type).toBe(type);
+  expect(nodeOf(second.document)?.style?.[key]).toBeUndefined();
+  expect(nodeOf<SavedNode>(second.wire)?.style).toEqual({ docsOnly: 1 });
+});
+
+it("keeps object style values the editor cannot show through an unrelated rename", () => {
+  const style = { strokeStyle: "wavy", strokeWidth: "thick" };
+  const node = { id: "node", type: "process", text: "Node", geometry: { x: 0, y: 0, width: 200, height: 120 }, style };
+  const savedBoard = { schemaVersion: 1, id: "project-board", mode: "diagram", objects: [node], connections: [] };
+  const loaded = adaptProjectCanvasToStudio(savedBoard);
+  if (!loaded.ok) throw new Error(loaded.detail);
+  const { wire } = saveAndReload(createInteractiveCanvasState({ ...loaded.document, title: "Renamed" }), savedBoard);
+  expect(nodeOf<SavedNode>(wire)?.style).toEqual(style);
+});
+
 it("loads the board's Markdown description from a current project sidecar", () => {
   const loaded = adaptProjectCanvasToStudio({
     schemaVersion: 1,
