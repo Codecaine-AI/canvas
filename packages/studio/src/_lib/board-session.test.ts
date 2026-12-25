@@ -217,6 +217,157 @@ it("Keep mine force-saves over a disk conflict", async () => {
   }
 });
 
+/** A board file that another writer also changes, behind a server that checks If-Match. The test holds and ends each answer. */
+function sharedBoard() {
+  let disk = createStarterCanvasDocument({ id: "history", title: "Original" });
+  let revision = "one";
+  const puts: { title: string; basedOn: string | null }[] = [];
+  const held = new Map<string, Promise<unknown>>();
+  const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
+  const api = spyOn(http, "fetch").mockImplementation(async (_url, init) => {
+    if (init?.method !== "PUT") {
+      await held.get("GET");
+      return Response.json({ canvas: disk, contentHash: revision });
+    }
+    const { canvas } = JSON.parse(String(init.body));
+    const basedOn = new Headers(init.headers).get("If-Match")?.replaceAll('"', "") ?? null;
+    puts.push({ title: canvas.title, basedOn });
+    const answer = held.get(`PUT ${puts.length}`);
+    // A held answer that fails or never comes: nothing was written.
+    const status = await answer;
+    if (typeof status === "number" && status !== 200) return Response.json({ currentHash: revision }, { status });
+    if (basedOn !== null && basedOn !== revision) return Response.json({ currentHash: revision }, { status: 412 });
+    disk = canvas;
+    revision = `put-${puts.length}`;
+    return Response.json({ contentHash: revision });
+  });
+  return {
+    puts,
+    title: () => disk.title,
+    /** Another writer saves the board. */
+    write: (title: string, hash: string) => {
+      disk = { ...disk, title };
+      revision = hash;
+    },
+    /** Holds the answer to a request until the returned function ends it. */
+    hold: (request: string) => {
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      promise.catch(() => {});
+      held.set(request, promise);
+      return { answer: resolve, fail: () => reject(new TypeError("Failed to fetch")) };
+    },
+    release: (request: string) => held.delete(request),
+    restore: () => api.mockRestore(),
+  };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+/** A conflict, then Reload, then Keep mine before the reload has loaded, then an edit of the loaded board. */
+async function keepMineDuringReload(board: ReturnType<typeof sharedBoard>) {
+  const { session, document, run } = await openSession(local);
+  const mine = { ...document, title: "Mine" };
+  board.write("Theirs", "two");
+  await run(session.queueAutosave(mine));
+  expect(await run(session.flush())).toBe(false);
+
+  const load = board.hold("GET");
+  const kept = board.hold("PUT 2");
+  const reload = run(session.reloadLocalCanvas());
+  await settle();
+  const keep = run(session.keepLocalCanvas(mine));
+  await settle();
+  expect(board.puts).toEqual([{ title: "Mine", basedOn: "one" }, { title: "Mine", basedOn: null }]);
+  load.answer(undefined);
+  const loaded = await reload;
+  expect(loaded?.title).toBe("Theirs");
+  await run(session.queueAutosave({ ...loaded!, title: "Theirs, edited" }));
+  return { session, run, kept, keep };
+}
+
+it.each(["200", "412", "503", "a network error"])(
+  "after Keep mine answers %s on a board that has loaded again, the next save names the loaded revision",
+  async (answer) => {
+    const board = sharedBoard();
+    try {
+      const { session, run, kept, keep } = await keepMineDuringReload(board);
+      if (answer === "a network error") kept.fail();
+      else kept.answer(Number(answer));
+      // A 200 wrote the old board first; then the other writer saves again.
+      queueMicrotask(() => board.write("Theirs again", "three"));
+      await keep;
+      expect(await run(session.flush())).toBe(false);
+      expect(board.puts.slice(2).length).toBeGreaterThan(0);
+      for (const put of board.puts.slice(2)) expect(put).toEqual({ title: "Theirs, edited", basedOn: "two" });
+      expect(board.title()).toBe("Theirs again");
+      expect(Array.from(await run(Stream.runCollect(Stream.take(session.issues, 1))))).toEqual([{ diskConflict: true, projectSaveIssue: null }]);
+    } finally {
+      board.restore();
+    }
+  },
+);
+
+it("while Keep mine has no answer, an edit of the loaded board waits, and then names the loaded revision", async () => {
+  const board = sharedBoard();
+  try {
+    const { session, run, kept } = await keepMineDuringReload(board);
+    const next = run(session.flush());
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(board.puts).toHaveLength(2);
+    board.write("Theirs again", "three");
+    // The browser gives up on the request.
+    kept.fail();
+    await next;
+    expect(board.puts.slice(2)[0]).toEqual({ title: "Theirs, edited", basedOn: "two" });
+    expect(board.title()).toBe("Theirs again");
+  } finally {
+    board.restore();
+  }
+});
+
+it("Keep mine saves one time, and an edit behind it names the revision that it wrote", async () => {
+  const board = sharedBoard();
+  try {
+    const { session, document, run } = await openSession(local);
+    const mine = { ...document, title: "Mine" };
+    board.write("Theirs", "two");
+    await run(session.queueAutosave(mine));
+    expect(await run(session.flush())).toBe(false);
+    const kept = board.hold("PUT 2");
+    const keep = run(session.keepLocalCanvas(mine));
+    await settle();
+    await run(session.queueAutosave({ ...mine, title: "Mine, edited" }));
+    kept.answer(200);
+    await keep;
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(board.puts.slice(1)).toEqual([
+      { title: "Mine", basedOn: null },
+      { title: "Mine, edited", basedOn: "put-2" },
+    ]);
+    expect(board.title()).toBe("Mine, edited");
+    expect(Array.from(await run(Stream.runCollect(Stream.take(session.issues, 1))))).toEqual([{ diskConflict: false, projectSaveIssue: null }]);
+  } finally {
+    board.restore();
+  }
+});
+
+it("Keep mine with no reload and no edit behind it saves one time", async () => {
+  const board = sharedBoard();
+  try {
+    const { session, document, run } = await openSession(local);
+    const mine = { ...document, title: "Mine" };
+    board.write("Theirs", "two");
+    await run(session.queueAutosave(mine));
+    await run(session.flush());
+    await run(session.keepLocalCanvas(mine));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(board.puts).toEqual([{ title: "Mine", basedOn: "one" }, { title: "Mine", basedOn: null }]);
+    expect(board.title()).toBe("Mine");
+  } finally {
+    board.restore();
+  }
+});
+
 it("an edit autosaves after a quiet moment, and an unchanged document saves nothing", async () => {
   const server = fakeServer({ project: false, statuses: [] });
   try {

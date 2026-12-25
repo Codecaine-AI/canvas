@@ -189,8 +189,13 @@ export class BoardSession extends Context.Service<BoardSession, {
         );
       };
 
-      const flush = (options: SaveOptions = {}): Effect.Effect<boolean> =>
+      const flush = ({ force = false, ...options }: SaveOptions = {}): Effect.Effect<boolean> =>
         Effect.gen(function* () {
+          // "Keep mine" covers one save, of the board it was chosen on. Every
+          // other save names the revision that the user sees.
+          const chosenOn = generation;
+          let unused = force;
+          const mayOverwrite = () => unused && generation === chosenOn;
           yield* clearSaveTimer;
           while (true) {
             const existingSave = saveInFlight;
@@ -198,7 +203,7 @@ export class BoardSession extends Context.Service<BoardSession, {
               const result = yield* Deferred.await(existingSave);
               if (saveInFlight === existingSave) saveInFlight = null;
               // Let the notice reach the user before a waiting caller retries the draft.
-              if (result === "blocked" && !options.force) return false;
+              if (result === "blocked" && !mayOverwrite()) return false;
               continue;
             }
             const id = activeCanvasId;
@@ -206,11 +211,13 @@ export class BoardSession extends Context.Service<BoardSession, {
             const document = pending;
             if ((!id && !project) || !document) return true;
             pending = null;
+            const saveOptions = { ...options, force: mayOverwrite() };
+            unused = false;
             // The save runs on the session, not on the caller: a caller that
             // goes away (a page change, an unmount) never strands it.
             const save = yield* Deferred.make<SaveResult>();
             saveInFlight = save;
-            runFork(Effect.flatMap(saveOnce(document, options), (result) => Deferred.succeed(save, result)));
+            runFork(Effect.flatMap(saveOnce(document, saveOptions), (result) => Deferred.succeed(save, result)));
             const result = yield* Deferred.await(save);
             if (saveInFlight === save) saveInFlight = null;
             if (result === "blocked" || result === "failed") return false;
