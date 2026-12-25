@@ -24,6 +24,7 @@ import {
 import { SeatTextEditor } from "./features/text-editing/focus-mounts";
 import { CanvasContextMenu, CanvasContextMenuEvents } from "./features/context-menu/CanvasContextMenu";
 import { MarkdownSlotTextEditor, MarkdownSlotTextEditorEvents } from "./features/text-editing/MarkdownSlotTextEditor";
+import { sectionFitGeometry } from "../../state/geometry";
 import { TrackHotkeys } from "./hotkey-input";
 
 // Scenes of the editor core: board input arrives as the stage input mount's
@@ -523,6 +524,69 @@ describe("CanvasEditor", () => {
         s.frame(200);
         expect(changedDocument(drainEvents(s))).toBeUndefined();
         s.expectIgnored();
+      }),
+    ));
+
+  test("scene: an edit during a section fit runs after the whole fit, so undo never lands in the animation", () =>
+    run(
+      Effect.gen(function* () {
+        const waypoints: [number, number][] = [[900, 300]];
+        const first: InteractiveCanvasDocument = {
+          ...board(),
+          objects: [
+            { id: "section", type: "section", text: "Section", geometry: { x: 0, y: 0, width: 800, height: 600 } },
+            { ...processObject("child", 96, 128), parentId: "section" },
+            processObject("d", 1000, 600),
+            processObject("b", 1000, 96),
+          ],
+          connections: [{ id: "c", from: { objectId: "section" }, to: { objectId: "b" }, waypoints }],
+        };
+        const { s } = yield* openEditor({ document: first });
+        let document = first;
+        const drain = () => (document = changedDocument(drainEvents(s)) ?? document);
+        const shown = () => [document.objects[0]!.geometry.width, document.connections[0]?.waypoints];
+        const undo = (shift = false) => {
+          s.mounted(TrackHotkeys, key("z", { meta: true, shift }));
+          drain();
+        };
+        const startFit = () => {
+          s.mounted(TrackStageInput, doubleClick(500, 500, { kind: "none" }, "section")).frame(16);
+          drain();
+          s.frame(60);
+          drain();
+          expect(document.objects[0]!.geometry.width).toBeLessThan(800);
+        };
+        // An edit before the fit: d moves.
+        const hitD: StageDomHit = { kind: "object", objectId: "d", objectType: "process" };
+        for (const [phase, y] of [["down", 620], ["move", 720], ["up", 720]] as const) {
+          s.mounted(TrackStageInput, pointer(phase, 1020, y, hitD));
+          drain();
+        }
+        const moved = document.objects[2]!.geometry;
+
+        startFit();
+        undo();
+        expect(shown()).toEqual([800, waypoints]);
+        expect(document.objects[2]!.geometry).toEqual(moved);
+        undo();
+        expect(document.objects[2]!.geometry).toEqual(first.objects[2]!.geometry);
+
+        // Deleting the section half way: undo brings back the fitted section, then the one before the fit.
+        const hitSection: StageDomHit = { kind: "object", objectId: "section", objectType: "section" };
+        for (const phase of ["down", "up"] as const) {
+          s.mounted(TrackStageInput, pointer(phase, 500, 500, hitSection));
+          drain();
+        }
+        startFit();
+        s.mounted(TrackHotkeys, key("Delete"));
+        drain();
+        expect(document.objects.some((object) => object.id === "section")).toBe(false);
+        undo();
+        expect(document.objects.find((object) => object.id === "section")!.geometry).toEqual(sectionFitGeometry(first, "section")!);
+        undo();
+        expect(shown()).toEqual([800, waypoints]);
+        // The fit is over: the editor asks for no more frames.
+        expect(() => s.frame(200)).toThrow("nothing listens");
       }),
     ));
 
