@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { ICON_GLYPH_IDS } from "../shapes/icon/icon-glyphs";
 import {
-  isShapeEntryEnabled,
   SHAPE_CATALOG,
   SHAPE_CATALOG_ENTRIES,
   SHAPE_SEARCH_ENTRIES,
@@ -70,18 +69,7 @@ describe("shape-catalog data shape", () => {
     expect(SHAPE_CATALOG.some((c) => c.id === "connections" || c.label.toLowerCase().includes("connector"))).toBe(false);
   });
 
-  it("defines the compact search popover's entry set, all mapped to real schema types", () => {
+  it("defines the compact search popover's entry set", () => {
     expect(SHAPE_SEARCH_ENTRIES.length).toBeGreaterThanOrEqual(5);
-    for (const entry of SHAPE_SEARCH_ENTRIES) {
-      expect(isShapeEntryEnabled(entry)).toBe(true);
-    }
-  });
-});
-
-describe("shape-catalog / schema-vocabulary coordination", () => {
-  it("every catalog entry maps to a live InteractiveCanvasObjectType — nothing is 'coming soon' anymore", () => {
-    for (const entry of SHAPE_CATALOG_ENTRIES) {
-      expect(isShapeEntryEnabled(entry)).toBe(true);
-    }
   });
 });

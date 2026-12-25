@@ -99,8 +99,6 @@ export const AnchorDotProps = Schema.Struct({
   /** Screen-space center. */
   x: Schema.Number,
   y: Schema.Number,
-  /** False renders the dot inert (visual only). */
-  interactive: Schema.Boolean,
   /** False hides the dot (and makes it inert): the zoom gate. */
   visible: Schema.Boolean,
   /** This port is the one being pulled: renders pressed. */
@@ -152,7 +150,7 @@ export const AnchorDot = AnchorDotDef.make({
     model.pressed && HtmlSubscription.onDocument("pointercancel", AnchorDotMessage.CancelledPointer()),
   ],
   view: (h, model) => {
-    const { anchor, x, y, interactive, visible, active, accent, surface } = h.props;
+    const { anchor, x, y, visible, active, accent, surface } = h.props;
     const isPressed = model.pressed || active;
     const isHovered = model.hovered || isPressed;
     const size = `${isHovered ? HIT_TARGET_PX : DOT_DIAMETER_PX}px`;
@@ -174,7 +172,7 @@ export const AnchorDot = AnchorDotDef.make({
         justifyContent: "center",
         cursor: "default",
         touchAction: "none",
-        pointerEvents: interactive && visible ? "auto" : "none",
+        pointerEvents: visible ? "auto" : "none",
         opacity: visible ? "1" : "0",
       })
       .children(
@@ -213,8 +211,6 @@ export interface AnchorDotsArgs<M> {
   readonly selectedObjectIds: readonly string[];
   /** Port currently being pulled; renders in the pressed/dragging state. */
   readonly activePort?: ActivePort | null | undefined;
-  /** False renders the dots inert (visual only). */
-  readonly interactive: boolean;
   /** True keeps dots visible regardless of zoom, used by connector-tool hover affordances. */
   readonly bypassZoomGate?: boolean | undefined;
   /** The currently hovered creation port (or null), so preview layers can draw outside this overlay. */
@@ -240,7 +236,7 @@ export interface AnchorDotsArgs<M> {
  * Returns the dots (one keyed AnchorDot child each), or null with no ids.
  */
 export const AnchorDots = <M>(h: Html.H<M>, args: AnchorDotsArgs<M>) => {
-  const { document: doc, viewport, selectedObjectIds, activePort, interactive, style } = args;
+  const { document: doc, viewport, selectedObjectIds, activePort, style } = args;
   if (selectedObjectIds.length === 0) return null;
   const marks = stageMarkColors(style);
   const selected = new Set(selectedObjectIds);
@@ -258,7 +254,6 @@ export const AnchorDots = <M>(h: Html.H<M>, args: AnchorDotsArgs<M>) => {
             anchor: name,
             x: screen.x,
             y: screen.y,
-            interactive,
             visible,
             active: activePort?.objectId === object.id && activePort.anchor === name,
             accent: marks.accent,

@@ -36,29 +36,6 @@ export function objectGeometryMap(
 }
 
 /**
- * Returns descendants (transitively) of `containerId`, not including itself.
- */
-function descendantIds(document: InteractiveCanvasDocument, containerId: string): Set<string> {
-  const children = new Map<string, string[]>();
-  for (const object of document.objects) {
-    if (!object.parentId) continue;
-    const list = children.get(object.parentId) ?? [];
-    list.push(object.id);
-    children.set(object.parentId, list);
-  }
-  const result = new Set<string>();
-  const stack = [...(children.get(containerId) ?? [])];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (id === containerId) continue;
-    if (result.has(id)) continue;
-    result.add(id);
-    stack.push(...(children.get(id) ?? []));
-  }
-  return result;
-}
-
-/**
  * Hit-tests world point against document objects, topmost-first by the same
  * paint order used by CanvasStage.
  *

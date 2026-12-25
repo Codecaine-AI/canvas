@@ -92,6 +92,10 @@ function expandedHitBoundsContainPoint(
   );
 }
 
+/**
+ * The object under the pointer for the connector tool. The previous target
+ * stays while the pointer is inside its anchor-dot halo.
+ */
 export function resolveHoverTarget({
   document,
   worldPoint,
@@ -109,23 +113,6 @@ export function resolveHoverTarget({
   return expandedHitBoundsContainPoint(previous, worldPoint, zoom, canvasStyle)
     ? previous.id
     : null;
-}
-
-/**
- * The hovered object after a stage pointer move at `worldPoint`: null unless
- * the connector tool is armed, else the object under the pointer, with the
- * previous target kept while the pointer stays inside its anchor-dot halo.
- */
-export function hoverTargetAfterMove(args: {
-  document: InteractiveCanvasDocument;
-  tool: CanvasTool;
-  worldPoint: CanvasPoint;
-  zoom: number;
-  canvasStyle?: CanvasStyle;
-  previousHoveredObjectId: string | null;
-}): string | null {
-  if (args.tool !== "connector") return null;
-  return resolveHoverTarget(args);
 }
 
 /**

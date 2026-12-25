@@ -266,7 +266,6 @@ function stepFromIdle(
   if (armedObjectTypeForClick && (event.hit.kind === "object" || event.hit.kind === "connection")) {
     const pending: PlaceGesture = {
       kind: "place",
-      tool: ctx.tool,
       objectType: armedObjectTypeForClick,
       variant: ctx.armedShape,
       startWorld: event.world,
@@ -282,7 +281,6 @@ function stepFromIdle(
       startWorld: event.world,
       hit: event.hit,
       shiftKey: event.shiftKey,
-      clickSelection: { kind: "connection", connectionId },
       deferredShiftToggle: false,
     };
     return {
@@ -295,9 +293,6 @@ function stepFromIdle(
   if (event.hit.kind === "object") {
     const objectId = event.hit.objectId;
     const alreadySelected = isSelected(ctx.selection, objectId);
-    const clickSelection: CanvasSelection = event.shiftKey
-      ? toggleSelection(ctx.selection, objectId)
-      : { kind: "objects", objectIds: [objectId] };
     // Objects that are already part of a multi-selection drag together;
     // otherwise a plain click-drag operates on just this object (selection is
     // finalized on release if the gesture resolves as a click).
@@ -315,7 +310,6 @@ function stepFromIdle(
       startWorld: event.world,
       hit: event.hit,
       shiftKey: event.shiftKey,
-      clickSelection,
       deferredShiftToggle,
     };
     const dispatch: CanvasAction[] = deferredShiftToggle
@@ -331,7 +325,6 @@ function stepFromIdle(
   if (armedObjectType) {
     const pending: PlaceGesture = {
       kind: "place",
-      tool: ctx.tool,
       objectType: armedObjectType,
       variant: ctx.armedShape,
       startWorld: event.world,
@@ -347,7 +340,6 @@ function stepFromIdle(
       startWorld: event.world,
       hit: { kind: "canvas" },
       shiftKey: event.shiftKey,
-      clickSelection: { kind: "none" },
       deferredShiftToggle: false,
     };
     return { state: pending, dispatch: [], overlay: emptyOverlay() };
@@ -365,24 +357,22 @@ function stepFromPressing(
 
   if (event.type === "up") {
     // Sub-threshold release: resolve as a click.
-    if (state.clickSelection) {
-      if (state.hit.kind === "object" && state.deferredShiftToggle) {
-        // Deferred shift-toggle (see stepFromIdle) for already-selected objects.
-        return {
-          state: IDLE_INTERACTION_STATE,
-          dispatch: [
-            { type: "canvas.select", selection: toggleSelection(ctx.selection, state.hit.objectId) },
-          ],
-          overlay: emptyOverlay(),
-        };
-      }
-      if (state.hit.kind === "canvas") {
-        return {
-          state: IDLE_INTERACTION_STATE,
-          dispatch: [{ type: "canvas.select", selection: { kind: "none" } }],
-          overlay: emptyOverlay(),
-        };
-      }
+    if (state.hit.kind === "object" && state.deferredShiftToggle) {
+      // Deferred shift-toggle (see stepFromIdle) for already-selected objects.
+      return {
+        state: IDLE_INTERACTION_STATE,
+        dispatch: [
+          { type: "canvas.select", selection: toggleSelection(ctx.selection, state.hit.objectId) },
+        ],
+        overlay: emptyOverlay(),
+      };
+    }
+    if (state.hit.kind === "canvas") {
+      return {
+        state: IDLE_INTERACTION_STATE,
+        dispatch: [{ type: "canvas.select", selection: { kind: "none" } }],
+        overlay: emptyOverlay(),
+      };
     }
     return toIdle();
   }
@@ -424,7 +414,7 @@ function stepFromPressing(
       currentWorld: event.world,
       additive: state.shiftKey,
     };
-    return stepFromDragSelect(dragSelectState, event, ctx, /* alreadyEntered */ true);
+    return stepFromDragSelect(dragSelectState, event, ctx);
   }
 
   return toIdle();

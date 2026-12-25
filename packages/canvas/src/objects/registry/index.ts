@@ -56,11 +56,6 @@ const BY_NAME = new Map<string, ObjectPreference>(
 
 invariant(BY_NAME.size === OBJECT_PREFERENCES.length, "object-preferences.json holds duplicate names — every name is one entry.");
 
-/** The registry entry for a placeable name, or undefined for a name outside it. */
-function objectPreferenceFor(name: string): ObjectPreference | undefined {
-  return BY_NAME.get(name);
-}
-
 /**
  * The registry's preferred color for a placeable name — what a creation flow
  * stamps when the caller carries no pick of its own. Undefined for names the

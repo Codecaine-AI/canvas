@@ -88,22 +88,12 @@ export const ICON_GLYPH_CATEGORIES = [
 
 type IconGlyphCategory = (typeof ICON_GLYPH_CATEGORIES)[number]["id"];
 
-/**
- * Recommended default stroke width, in viewBox units, for a glyph drawn at its
- * native (18x18 Nucleo) viewBox. 1/18 is a deliberately lighter weight than
- * Nucleo's native 1/12. No renderer draws with this constant anymore (the
- * picker previews now stroke with `iconGlyphStrokeWidthForSize()` at the icon
- * default placed size, same as on-canvas); it remains the documented
- * reference weight the canvas stroke is tuned against.
- */
-const ICON_GLYPH_STROKE_WIDTH = 1.0;
-
 export const ICON_GLYPH_REFERENCE_SIZE_PX = 130;
 
 /**
  * Base stroke width (viewBox units) for ON-CANVAS glyphs at the 130px
- * reference size — deliberately lighter than ICON_GLYPH_STROKE_WIDTH, which
- * the small panel/search previews keep for legibility at ~20px.
+ * reference size, tuned against a reference weight of 1.0 (1/18 of the 18x18
+ * viewBox, itself lighter than Nucleo's native 1/12).
  */
 export const ICON_GLYPH_CANVAS_STROKE_WIDTH = 0.65;
 

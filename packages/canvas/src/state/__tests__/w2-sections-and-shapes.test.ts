@@ -7,7 +7,7 @@ import {
   type InteractionState,
 } from "../../stage/editor/pipeline/state";
 import type { CanvasPointerEvent } from "../../interaction/interaction";
-import { renderOrderedObjects } from "../../stage/CanvasStage";
+import { paintOrderedObjects } from "../z-order";
 import {
   SECTION_CAPTURE_OVERLAP_THRESHOLD,
   SECTION_TITLE_CLEARANCE_PX,
@@ -638,14 +638,14 @@ describe("interaction: dragging a section carries its recorded parentId members"
   });
 });
 
-describe("CanvasStage: renderOrderedObjects (z-order)", () => {
+describe("paintOrderedObjects (z-order)", () => {
   it("renders sections below every non-section object regardless of schema order", () => {
     const objects: InteractiveCanvasObject[] = [
       { ...makeObject({ id: "shape-a" }), type: "process" },
       { ...makeObject({ id: "section-a" }), type: "section", text: "A", color: "gray" },
       { ...makeObject({ id: "shape-b" }), type: "process" },
     ];
-    const ordered = renderOrderedObjects(objects);
+    const ordered = paintOrderedObjects(objects);
     const sectionIndex = ordered.findIndex((object) => object.id === "section-a");
     const shapeAIndex = ordered.findIndex((object) => object.id === "shape-a");
     const shapeBIndex = ordered.findIndex((object) => object.id === "shape-b");
@@ -659,7 +659,7 @@ describe("CanvasStage: renderOrderedObjects (z-order)", () => {
       { ...makeObject({ id: "innermost" }), type: "section", text: "Innermost", color: "green", parentId: "inner", geometry: { x: 60, y: 60, width: 40, height: 40 } },
       { ...makeObject({ id: "outer" }), type: "section", text: "Outer", color: "gray", geometry: { x: 0, y: 0, width: 400, height: 400 } },
     ];
-    const ordered = renderOrderedObjects(objects);
+    const ordered = paintOrderedObjects(objects);
     const outerIndex = ordered.findIndex((object) => object.id === "outer");
     const innerIndex = ordered.findIndex((object) => object.id === "inner");
     const innermostIndex = ordered.findIndex((object) => object.id === "innermost");
@@ -674,7 +674,7 @@ describe("CanvasStage: renderOrderedObjects (z-order)", () => {
       { ...makeObject({ id: "large" }), type: "section", text: "Large", color: "gray", geometry: { x: 0, y: 0, width: 300, height: 200 } },
       { ...makeObject({ id: "medium-b" }), type: "section", text: "Medium B", color: "yellow", geometry: { x: 60, y: 60, width: 150, height: 100 } },
     ];
-    expect(renderOrderedObjects(objects).map((object) => object.id)).toEqual([
+    expect(paintOrderedObjects(objects).map((object) => object.id)).toEqual([
       "large",
       "medium-a",
       "medium-b",
@@ -687,7 +687,7 @@ describe("CanvasStage: renderOrderedObjects (z-order)", () => {
       { ...makeObject({ id: "small" }), type: "section", text: "Small", color: "blue", geometry: { x: 50, y: 50, width: 100, height: 100 } },
       { ...makeObject({ id: "large" }), type: "section", text: "Large", color: "gray", geometry: { x: 0, y: 0, width: 300, height: 300 } },
     ];
-    expect(renderOrderedObjects(objects).map((object) => object.id)).toEqual(["large", "small"]);
+    expect(paintOrderedObjects(objects).map((object) => object.id)).toEqual(["large", "small"]);
   });
 
   it("ignores geometric containment for section depth when no parentId is recorded", () => {
@@ -698,7 +698,7 @@ describe("CanvasStage: renderOrderedObjects (z-order)", () => {
       { ...makeObject({ id: "inner" }), type: "section", text: "Inner", color: "blue", geometry: { x: 50, y: 50, width: 100, height: 100 } },
       { ...makeObject({ id: "outer" }), type: "section", text: "Outer", color: "gray", geometry: { x: 0, y: 0, width: 400, height: 400 } },
     ];
-    const ordered = renderOrderedObjects(objects);
+    const ordered = paintOrderedObjects(objects);
     expect(ordered.map((object) => object.id)).toEqual(["outer", "inner"]);
   });
 
@@ -709,7 +709,7 @@ describe("CanvasStage: renderOrderedObjects (z-order)", () => {
       { ...makeObject({ id: "section-b" }), type: "section", text: "B", color: "blue", geometry: { x: 200, y: 0, width: 100, height: 100 } },
       { ...makeObject({ id: "shape-b" }), type: "process" },
     ];
-    expect(renderOrderedObjects(objects).map((object) => object.id)).toEqual([
+    expect(paintOrderedObjects(objects).map((object) => object.id)).toEqual([
       "section-a",
       "section-b",
       "shape-a",
@@ -719,6 +719,6 @@ describe("CanvasStage: renderOrderedObjects (z-order)", () => {
 
   it("returns the original array reference-order unchanged when there are no sections", () => {
     const objects: InteractiveCanvasObject[] = [makeObject({ id: "only" })];
-    expect(renderOrderedObjects(objects)).toEqual(objects);
+    expect(paintOrderedObjects(objects)).toEqual(objects);
   });
 });

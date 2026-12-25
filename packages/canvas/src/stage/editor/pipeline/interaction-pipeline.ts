@@ -52,7 +52,7 @@ import {
   type ArmedShapeVariant,
 } from "../features/place/place";
 import { cancelInteraction, stepInteraction } from "./core";
-import { hoverTargetAfterMove, reconcileHoverTarget } from "./hover-target";
+import { reconcileHoverTarget, resolveHoverTarget } from "./hover-target";
 import {
   IDLE_INTERACTION_STATE,
   type InteractionContext,
@@ -396,9 +396,8 @@ export function pipelineHoverMove(
   if (state.interaction.kind !== "idle") return state;
   const world = screenToWorld(context.viewport, sample.screen);
   if (context.tool === "connector") {
-    const hoveredObjectId = hoverTargetAfterMove({
+    const hoveredObjectId = resolveHoverTarget({
       document: context.document,
-      tool: context.tool,
       worldPoint: world,
       zoom: context.viewport.zoom,
       canvasStyle: context.canvasStyle,

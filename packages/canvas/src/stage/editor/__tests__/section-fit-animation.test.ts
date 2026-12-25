@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { CanvasAction } from "../../../state/actions";
+import { createInteractiveCanvasState, reduceInteractiveCanvasState, type CanvasAction } from "../../../state/actions";
 import { sectionFitGeometry } from "../../../state/geometry";
 import type { InteractiveCanvasDocument } from "../../../state/schema";
 import { advanceSectionFits, startSectionFit } from "../section-fit-animation";
@@ -64,6 +64,25 @@ describe("section fit animation", () => {
 
     expect(step.fits).toEqual([]);
     expect(step.actions).toEqual([{ type: "canvas.fitSectionToChildren", sectionId: "section" }]);
+  });
+
+  it.each([
+    ["a full run", [16, 90, 90]],
+    ["a run restarted midway", [16, 90, "restart", 16, 90, 90]],
+  ] as const)("%s leaves one history entry, and undo restores the exact geometry", (_name, steps) => {
+    let state = createInteractiveCanvasState(board());
+    let fits = startSectionFit([], state.document, "section", { animate: true }).fits;
+    for (const step of steps) {
+      const next =
+        step === "restart"
+          ? startSectionFit(fits, state.document, "section", { animate: true })
+          : advanceSectionFits(fits, step);
+      fits = next.fits;
+      state = next.actions.reduce(reduceInteractiveCanvasState, state);
+    }
+    expect(state.document.objects[0]?.geometry).toEqual(sectionFitGeometry(board(), "section")!);
+    expect(state.history.past).toHaveLength(1);
+    expect(reduceInteractiveCanvasState(state, { type: "canvas.undo" }).document.objects[0]?.geometry).toEqual(original);
   });
 
   it("starts nothing for a fitted section, a missing section or an object that is no section", () => {

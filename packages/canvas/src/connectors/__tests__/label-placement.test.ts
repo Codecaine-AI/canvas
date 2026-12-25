@@ -248,7 +248,6 @@ describe("placed label parity", () => {
             connection,
             fromObject: A,
             toObject: B,
-            zoom: 1,
             style: resolveCanvasStyle(),
             markerScope: document.id,
           }),

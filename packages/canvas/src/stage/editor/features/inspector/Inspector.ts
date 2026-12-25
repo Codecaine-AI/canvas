@@ -14,7 +14,7 @@
  * - events (React prop -> event):
  *   | `dispatch(action)`               | `RequestedAction { action }`        |
  *   | `applyColorToSelection(color)`   | `RequestedColor { color }`          |
- *   | `animateSectionFitToChildren({ document, dispatch, sectionId })` (called in place) | `RequestedSectionFit { sectionId }`: the editor runs the fit animation (section-fit/animate-section-fit.ts) |
+ *   | the section fit call (called in place) | `RequestedSectionFit { sectionId }`: the editor runs the fit animation (section-fit/animate-section-fit.ts) |
  * - Key presses inside the panel do not reach the canvas hotkeys (focus-mounts.ts
  *   `StopKeyPropagation`): Backspace or an arrow on a just-used button must not
  *   delete or nudge the selection being edited.

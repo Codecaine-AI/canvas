@@ -7,23 +7,8 @@ import { BBOX_OUTLINE } from "../geometry";
 import { px, resolveObjectBorderWidth } from "../object-shell";
 import { sectionDepthOf, type ObjectDef, type ObjectNode, type ObjectRenderArgs } from "../object-def";
 import { TITLE_CHIP, TITLE_CHIP_TEXT_SLOT } from "../text-slots";
-import { DEFAULT_CANVAS_STYLE } from "../../theme/canvas-style";
 import { canvasStyleCssVar } from "../../theme/canvas-style-context";
 import { SECTION_TOOLBAR } from "./toolbar";
-
-/**
- * DEFAULT section frame geometry (back-compat export). The live radius and
- * border width come from the workspace canvas style
- * (`CanvasStyle.sectionCornerRadiusPx` / `sectionBorderWidthPx`, read via
- * ObjectRenderArgs.style). The title CHIP's geometry/typography/scale live on the
- * "title-chip" text-slot preset (objects/text-slots.ts TITLE_CHIP) — the
- * single source the at-rest chip, the in-place title editor, and this def's
- * CSS all consume.
- */
-const SECTION_GEOMETRY = {
-  cornerRadiusPx: DEFAULT_CANVAS_STYLE.sectionCornerRadiusPx,
-  borderWidthPx: DEFAULT_CANVAS_STYLE.sectionBorderWidthPx,
-} as const;
 
 /**
  * FigJam section (W2) — a large tinted backdrop with a title chip in the

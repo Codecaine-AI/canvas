@@ -1,18 +1,9 @@
 "use client";
 
-import { resolveTextSlot, TITLE_CHIP_TEXT_SLOT } from "../text-slots";
 import type { CanvasBounds } from "../../state/geometry";
 import type { InteractiveCanvasObject } from "../../state/schema";
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../../theme/canvas-style";
 import { titleChipLayout } from "./title-chip-layout";
-
-function resolveSectionTitleChipSlot(
-  section: InteractiveCanvasObject,
-  zoom = 1,
-  canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
-) {
-  return resolveTextSlot(TITLE_CHIP_TEXT_SLOT, section, zoom, { canvasStyle });
-}
 
 /**
  * The title chip's world rect at `zoom` — hit-testing, hover, painted extents,
