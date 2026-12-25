@@ -180,6 +180,35 @@ test("typing and a second composition after a confirmed one land where the caret
   }
 }, 30_000);
 
+test.each([["End", "abc한글이"], ["Control+a", "한글이"]] as const)("compositions that follow each other before the page can draw all land in order (%s)", async (caret, expected) => {
+  const tab = await browser.newPage();
+  tab.setDefaultTimeout(5_000);
+  try {
+    await tab.goto(`${address}?text=abc`);
+    await tab.waitForFunction(() => "__t" in globalThis);
+    await tab.dblclick('[data-canvas-object-id="note"]');
+    await tab.click("[role=textbox]");
+    await tab.keyboard.press(caret);
+    const input = await tab.context().newCDPSession(tab);
+    // The page is busy while the keys arrive.
+    const busy = tab.evaluate(() => {
+      const end = performance.now() + 250;
+      while (performance.now() < end);
+    });
+    const keys: Array<Promise<unknown>> = [];
+    for (const text of ["한", "글", "이"]) {
+      keys.push(input.send("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 }));
+      keys.push(input.send("Input.insertText", { text }));
+    }
+    await Promise.all([busy, ...keys]);
+    await tab.click("#outside");
+    await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
+    expect(await saved(tab)).toEqual([expected]);
+  } finally {
+    await tab.close();
+  }
+}, 30_000);
+
 test("composed text replaces a selection inside and across formatting and lines as a typed key does", async () => {
   const cases = ["one **two** three", "one\ntwo\nthree", "- a1\n- b2\n\nend"].flatMap((text) =>
     ([[0, 3], [1, 3], [2, 1], [2, 9], [5, 1], [5, 6]] as const).map(([start, length]) => ({ text, start, length })));

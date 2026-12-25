@@ -219,4 +219,17 @@ describe("a composition in a sticky", () => {
       await unmountEditors();
     }
   });
+
+  // Safari sends no update for the text that the user picks: only the end names it.
+  it.each(["abc", "one\ntwo"])("saves the text that the end names over the whole note %j, not the letters typed for it", async (text) => {
+    const { editor, texts } = await openNote(text);
+    const report = (type: string, data: string) => editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
+    fireEvent.compositionStart(editor);
+    report("compositionupdate", "ni hao");
+    report("compositionend", "你好");
+    await settle();
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["你好"]);
+  });
 });
