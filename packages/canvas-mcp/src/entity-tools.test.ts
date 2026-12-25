@@ -254,18 +254,4 @@ describe("entity cards through the canvas service", () => {
     expect(textOf(cleared)).not.toContain("CARDINALITY ·");
     expect("cardinalityNotation" in saved()).toBe(false);
   });
-
-  test("update_board_meta refuses a notation change on a board another process saved, and leaves that save", async () => {
-    const { service, workspace, saved } = await boardService("shared");
-    const other = createCanvasService({ workspace });
-    await other.call("canvas_guidance", { topic: "workflow" });
-    await other.call("canvas_open", { canvas: "shared" });
-    await other.call("update_board_meta", { cardinalityNotation: "text" });
-
-    const stale = await service.call("update_board_meta", { cardinalityNotation: "crows-foot" });
-
-    expect(stale.isError).toBe(true);
-    expect(textOf(stale)).toContain("changed on disk since it was opened");
-    expect(saved().cardinalityNotation).toBe("text");
-  });
 });

@@ -11,7 +11,6 @@ import {
   FAMILY_GUIDE_MAX_BYTES,
   GUIDE_TOPIC_IDS,
   LOOKUP_TOPIC_IDS,
-  getCanvasAuthoringGuidance,
 } from "@codecaine-ai/canvas/authoring";
 import { createCanvasService } from "./service";
 import { CAPABILITIES, UNGATED, WORKFLOW_GATE } from "./guidance-manifest";
@@ -36,6 +35,7 @@ describe("canvas_capabilities and canvas_guidance", () => {
       const index = JSON.parse(textOf(await service.call("canvas_capabilities", {})));
       expect(index).toMatchObject({
         protocol_version: CAPABILITIES.protocol_version,
+        guidance_snapshot: expect.stringMatching(/^sha256:/),
         guidance_tool: "canvas_guidance",
         entry_tool: "canvas_open",
         completion_tools: ["canvas_check"],
@@ -110,11 +110,5 @@ describe("canvas_capabilities and canvas_guidance", () => {
     } finally {
       cleanup();
     }
-  });
-
-  test("getCanvasAuthoringGuidance snapshotId and topic list stay in sync", () => {
-    const guidance = getCanvasAuthoringGuidance();
-    expect(guidance.topics.map((t) => t.id)).toEqual(EXPECTED_TOPICS);
-    expect(guidance.snapshotId).toStartWith("sha256:");
   });
 });
