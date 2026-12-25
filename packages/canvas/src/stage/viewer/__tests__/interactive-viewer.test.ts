@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 
-import type { InteractiveCanvasDocument } from "../../../state/schema";
+import { entityCollapsePatch } from "../../../objects/entity/layout";
+import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../../state/schema";
 import { mountView, settle, unmountViews } from "../../__tests__/canvas-stage-test-utils";
 import { CanvasViewer } from "../CanvasViewer";
 
@@ -60,6 +61,26 @@ async function withMeasuredStage(run: () => Promise<void>) {
   }
 }
 
+/** Runs `run` with every stage laid out at 960x540. */
+async function withLaidOutStage(run: () => Promise<void>) {
+  const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get() { return isStage(this) ? 960 : 0; },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get() { return isStage(this) ? 540 : 0; },
+  });
+  try {
+    await run();
+  } finally {
+    if (originalWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalWidth);
+    if (originalHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", originalHeight);
+  }
+}
+
 function zoomLabel(container: HTMLElement) {
   return within(container).getByRole("button", { name: /^Zoom level/ }).getAttribute("aria-label");
 }
@@ -89,34 +110,52 @@ describe("CanvasViewer navigation", () => {
     }));
 });
 
+describe("CanvasViewer fit control", () => {
+  it("fits a card the viewer expanded, as a board that stores it expanded", () =>
+    withLaidOutStage(async () => {
+      const card: InteractiveCanvasObject = {
+        id: "runs",
+        type: "entity",
+        text: "agent_runs",
+        geometry: { x: 0, y: 0, width: 240, height: 32 },
+        rows: Array.from({ length: 40 }, (_, index) => ({ id: `r${index}`, name: `column_${index}`, type: "text" })),
+        collapsed: true,
+      };
+      const collapsed: InteractiveCanvasDocument = { ...board, id: "tall-card", objects: [card] };
+      const viewer = await mountView(CanvasViewer, { document: collapsed, interactive: true, bare: true });
+      const toggle = viewer.container.querySelector("[data-canvas-entity-toggle]")!;
+      fireEvent.pointerDown(toggle, { button: 0, pointerId: 1 });
+      fireEvent.pointerUp(toggle, { button: 0, pointerId: 1 });
+      fireEvent.click(toggle, { button: 0 });
+      await settle();
+      fireEvent.click(within(viewer.container).getByRole("button", { name: "Fit canvas" }));
+      await settle();
+
+      const expanded = { ...collapsed, id: "expanded", objects: [{ ...card, ...entityCollapsePatch(card) }] };
+      const fresh = await mountView(CanvasViewer, { document: expanded, interactive: true, bare: true });
+      const transformOf = (container: HTMLElement) =>
+        container.querySelector<HTMLElement>(".interactive-canvas-world-layer")!.style.transform;
+      expect(zoomLabel(fresh.container)).not.toBe("Zoom level 100%");
+      expect(transformOf(viewer.container)).toBe(transformOf(fresh.container));
+    }));
+});
+
 describe("CanvasViewer fit on open", () => {
-  it("fits to the stage's layout size while a host animation scales it down", async () => {
+  it("fits to the stage's layout size while a host animation scales it down", () => withLaidOutStage(async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
-    const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
     // Mid-animation the stage's rect is a tenth of its laid-out size.
     HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
       if (!isStage(this)) return originalRect.call(this);
       return { x: 0, y: 0, left: 0, top: 0, width: 96, height: 54, right: 96, bottom: 54, toJSON: () => ({}) } as DOMRect;
     };
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-      configurable: true,
-      get() { return isStage(this) ? 960 : 0; },
-    });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
-      configurable: true,
-      get() { return isStage(this) ? 540 : 0; },
-    });
     try {
       const { container } = await mountView(CanvasViewer, { document: board, interactive: true, bare: true });
       // 540 / (600 + 2 * 48 padding) at 960x540; the scaled rect bottoms out at 10%.
       expect(zoomLabel(container)).toBe("Zoom level 78%");
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalRect;
-      if (originalWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalWidth);
-      if (originalHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", originalHeight);
     }
-  });
+  }));
 });
 
 describe("CanvasViewer wheel zoom", () => {
