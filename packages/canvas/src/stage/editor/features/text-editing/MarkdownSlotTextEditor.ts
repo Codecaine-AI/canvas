@@ -374,14 +374,23 @@ export const TrackMarkdownEditing = Mount.makeStream(
           shown = rendered;
         };
 
+        /**
+         * Puts the caret on screen where the last edit left it, as near as the
+         * drawn text allows. Until the next draw the browser still holds the
+         * selection from before the edit, and a composition that starts then
+         * would delete the view's own nodes with it.
+         */
+        const placeCaret = () => {
+          const at = Math.min(selection.start, rendered.length);
+          restoreDomSelection(node, renderedDocument, pending() ? { start: at, end: at } : selection);
+        };
+
         /** A typed edit: the source takes it, so the view needs its own nodes for the next draw. */
         const applyTyped = (edit: (selection: StickyMarkdownSelection) => { source: string; selection: StickyMarkdownSelection }) => {
           const result = edit(readSelection());
-          const wasDrawn = drawn === null;
           restoreDrawn();
           applyEditResult(result);
-          // An edit that brings the drawn source back draws nothing.
-          if (!wasDrawn && !pending()) restoreDomSelection(node, renderedDocument, selection);
+          placeCaret();
         };
 
         const applyEdit = (edit: StickyMarkdownEdit) => {
@@ -484,8 +493,8 @@ export const TrackMarkdownEditing = Mount.makeStream(
           const wrong = acrossLines && replacing?.text !== null && (event as CompositionEvent).data?.includes("\n");
           if (!wrong) onCompositionUpdate(event);
           finishComposition(true);
-          // A cancelled composition renders nothing new: put the caret back now.
-          if (!pending()) restoreDomSelection(node, renderedDocument, selection);
+          // The browser's caret is right in its own text, when that stays.
+          if (shown !== source || !pending()) placeCaret();
         };
         const onBlur = () => {
           if (composing) {

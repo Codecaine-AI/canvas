@@ -295,3 +295,14 @@ describe("a composition in a sticky", () => {
     expect(texts()).toEqual(["abcXY"]);
   });
 });
+
+it("a key typed after the same letter replaced a selection goes behind it", async () => {
+  const { editor, texts } = await openNote("a");
+  for (const data of ["a", "b"]) {
+    editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data }));
+    await settle();
+  }
+  fireEvent.blur(editor);
+  await settle(30);
+  expect(texts()).toEqual(["ab"]);
+});

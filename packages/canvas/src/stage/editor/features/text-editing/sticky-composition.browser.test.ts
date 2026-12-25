@@ -256,6 +256,36 @@ test("Korean typed at speed keeps every syllable when the page draws in the midd
   }));
 }, 60_000);
 
+test("a composition right after a key replaced formatted text does not break the note", async () => {
+  const tab = await browser.newPage();
+  tab.setDefaultTimeout(5_000);
+  try {
+    await tab.goto(`${address}?text=${encodeURIComponent("# head")}`);
+    await tab.waitForFunction(() => "__t" in globalThis);
+    await tab.dblclick('[data-canvas-object-id="note"]');
+    await tab.click("[role=textbox]");
+    await tab.keyboard.press("End");
+    for (let i = 0; i < 3; i += 1) await tab.keyboard.press("ArrowLeft");
+    for (let i = 0; i < 3; i += 1) await tab.keyboard.press("Shift+ArrowLeft");
+    const input = await tab.context().newCDPSession(tab);
+    // The page draws the typed key only while the composition is open.
+    const sent: Array<Promise<unknown>> = [tab.evaluate(() => {
+      const end = performance.now() + 150;
+      while (performance.now() < end);
+    })];
+    sent.push(tab.keyboard.type("x"), input.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 }));
+    await Promise.all(sent);
+    await tab.waitForTimeout(80);
+    await input.send("Input.imeSetComposition", { text: "日本", selectionStart: 2, selectionEnd: 2 });
+    await input.send("Input.insertText", { text: "日本" });
+    await tab.click("#outside");
+    await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
+    expect(await saved(tab)).toEqual(["x日本ead"]);
+  } finally {
+    await tab.close();
+  }
+}, 30_000);
+
 test("composed text replaces a selection inside and across formatting and lines as a typed key does", async () => {
   const cases = ["one **two** three", "one\ntwo\nthree", "- a1\n- b2\n\nend"].flatMap((text) =>
     ([[0, 3], [1, 3], [2, 1], [2, 9], [5, 1], [5, 6]] as const).map(([start, length]) => ({ text, start, length })));
