@@ -1806,6 +1806,50 @@ describe("interactive canvas: quickConnect action (3.3.2)", () => {
     expect(undone.document.connections.length).toBe(initialState.document.connections.length);
   });
 
+  // A box named "Connection 1" takes the id connection-1, which a connector can hold too.
+  it.each([
+    ["a quick connect to a new object", { text: "Connection 1" }, () => ({
+      type: "canvas.quickConnect", fromObjectId: "a", fromAnchor: "right", drop: { point: { x: 400, y: 300 } },
+    })],
+    ["a new connector", { objectId: "connection-1" }, () => ({
+      type: "canvas.addConnection", fromObjectId: "a", toObjectId: "connection-1",
+    })],
+    ["a new object", { connectorId: "connection-1" }, () => ({
+      type: "canvas.addObject", objectType: "process", text: "Connection 1",
+    })],
+    ["a duplicate", { text: "Connection 2", connectorId: "connection-1" }, () => ({
+      type: "canvas.duplicateSelection",
+    })],
+    ["a paste", { text: "Connection 2", connectorId: "connection-1" }, (document) => ({
+      type: "canvas.addObjects",
+      ...buildPastePayload(copySelection(document, { kind: "objects", objectIds: ["a", "b"] })!),
+    })],
+  ] as [
+    string,
+    { text?: string; objectId?: string; connectorId?: string },
+    (document: InteractiveCanvasDocument) => CanvasAction,
+  ][])("%s never takes an id the other kind holds", (_name, { text = "A", objectId = "b", connectorId }, action) => {
+    const document: InteractiveCanvasDocument = {
+      schemaVersion: 1,
+      id: "shared-ids",
+      mode: "diagram",
+      objects: [
+        { id: "a", type: "process", text, geometry: { x: 0, y: 0, width: 160, height: 96 } },
+        { id: objectId, type: "process", text: "B", geometry: { x: 400, y: 0, width: 160, height: 96 } },
+      ],
+      connections: connectorId ? [{ id: connectorId, from: { objectId: "a" }, to: { objectId } }] : [],
+    };
+    const selected = reduceInteractiveCanvasState(createInteractiveCanvasState(document), {
+      type: "canvas.select",
+      selection: { kind: "objects", objectIds: ["a", objectId] },
+    });
+
+    const state = reduceInteractiveCanvasState(selected, action(document));
+
+    expect(state.history.past).toHaveLength(1);
+    expect(validateInteractiveCanvasDocument(state.document)).toMatchObject({ ok: true });
+  });
+
   it("dropping on empty canvas duplicates the source object's kind, size, color, and style with empty text", () => {
     const initialState = createInteractiveCanvasState({
       schemaVersion: 1,

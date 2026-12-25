@@ -76,14 +76,16 @@ function duplicateSourceObjectForQuickConnect(
   };
 }
 
+/** A free connector id. Objects and connectors share one id space, so an object's id is taken too. */
+function nextConnectionId(document: InteractiveCanvasDocument): string {
+  return nextId("connection", [...document.objects, ...document.connections].map((entry) => entry.id));
+}
+
 export function handleAddConnection(
   state: InteractiveCanvasState,
   action: Extract<CanvasAction, { type: "canvas.addConnection" }>,
 ): InteractiveCanvasState {
-  const id = nextId(
-    "connection",
-    state.document.connections.map((connection) => connection.id),
-  );
+  const id = nextConnectionId(state.document);
   const connection: InteractiveCanvasConnection = {
     id,
     from: { objectId: action.fromObjectId, anchor: action.fromAnchor },
@@ -123,17 +125,13 @@ export function handleQuickConnect(
   const fromObject = state.document.objects.find((object) => object.id === action.fromObjectId);
   if (!fromObject) return state;
 
-  const connectionId = nextId(
-    "connection",
-    state.document.connections.map((connection) => connection.id),
-  );
-
   const drop = action.drop;
   if ("objectId" in drop) {
     // Connect to an existing object. A drop on the source object makes a
     // self-loop (connectors/self-loop.ts).
     const toObject = state.document.objects.find((object) => object.id === drop.objectId);
     if (!toObject) return state;
+    const connectionId = nextConnectionId(state.document);
     const connection: InteractiveCanvasConnection = {
       id: connectionId,
       from: { objectId: action.fromObjectId, anchor: action.fromAnchor },
@@ -163,6 +161,8 @@ export function handleQuickConnect(
     fromObject.text.trim() || objectTypeLabel(fromObject.type),
   );
   const newObject = duplicateSourceObjectForQuickConnect(fromObject, newObjectId, point);
+  const objects = [...state.document.objects, newObject];
+  const connectionId = nextConnectionId({ ...state.document, objects });
   const connection: InteractiveCanvasConnection = {
     id: connectionId,
     from: { objectId: action.fromObjectId, anchor: action.fromAnchor },
@@ -175,7 +175,7 @@ export function handleQuickConnect(
     { ...state, selection: { kind: "objects", objectIds: [newObjectId] } },
     {
       ...state.document,
-      objects: [...state.document.objects, newObject],
+      objects,
       connections: [...state.document.connections, connection],
     },
     {

@@ -711,6 +711,7 @@ export function sectionDescendantIds(
   return descendants;
 }
 
+/** A free object id for `base`. Objects and connectors share one id space, so a connector's id is taken too. */
 export function createObjectId(document: InteractiveCanvasDocument, base: string): string {
   const normalized =
     base
@@ -718,7 +719,7 @@ export function createObjectId(document: InteractiveCanvasDocument, base: string
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 48) || "canvas-object";
-  const ids = new Set(document.objects.map((object) => object.id));
+  const ids = new Set([...document.objects, ...document.connections].map((entry) => entry.id));
   if (!ids.has(normalized)) return normalized;
   let index = 2;
   while (ids.has(`${normalized}-${index}`)) index += 1;

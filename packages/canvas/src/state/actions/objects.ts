@@ -188,7 +188,8 @@ export function handleDuplicateSelection(
     };
   });
 
-  const connectionIds = new Set(document.connections.map((connection) => connection.id));
+  // Objects and connectors share one id space; `document` holds the new objects too.
+  const connectionIds = new Set([...document.objects, ...document.connections].map((entry) => entry.id));
   const newConnections: InteractiveCanvasConnection[] = [];
   for (const connection of state.document.connections) {
     if (!selectedIds.has(connection.from.objectId) || !selectedIds.has(connection.to.objectId)) {
@@ -247,7 +248,8 @@ export function handleAddObjects(
   const newObjects: InteractiveCanvasObject[] = [];
 
   for (const object of action.objects) {
-    const collides = objectDocument.objects.some((candidate) => candidate.id === object.id);
+    const collides = [...objectDocument.objects, ...objectDocument.connections]
+      .some((candidate) => candidate.id === object.id);
     const id = collides
       ? createObjectId(objectDocument, object.text.trim() || objectTypeLabel(object.type))
       : object.id;
@@ -262,7 +264,9 @@ export function handleAddObjects(
     parentId: oldIdToNewId.get(object.parentId ?? "") ?? object.parentId ?? null,
   }));
 
-  const connectionIds = new Set(state.document.connections.map((connection) => connection.id));
+  const connectionIds = new Set(
+    [...objectDocument.objects, ...objectDocument.connections].map((entry) => entry.id),
+  );
   const newConnections: InteractiveCanvasConnection[] = [];
   for (const connection of action.connections ?? []) {
     const id = connectionIds.has(connection.id)
