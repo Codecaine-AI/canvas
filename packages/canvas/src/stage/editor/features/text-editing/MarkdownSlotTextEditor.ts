@@ -310,7 +310,11 @@ export const TrackMarkdownEditing = Mount.makeStream(
         let composing = false;
         /** Puts back the nodes the view rendered, as they were when the composition started. */
         let restoreRendered = () => {};
-        /** The selected text that the composition replaces, and the text composed so far. Null when nothing was selected. */
+        /**
+         * Where the composed text goes in the source, and the text so far. Null
+         * when the text on screen is read instead: the caret stands in text
+         * that is drawn, and the input method can take that text up again.
+         */
         let replacing: { readonly source: string; readonly selection: StickyMarkdownSelection; text: string | null } | null = null;
 
         const pending = () => source !== rendered;
@@ -387,7 +391,8 @@ export const TrackMarkdownEditing = Mount.makeStream(
           if (!composing) {
             restoreRendered = keepRenderedNodes(node);
             const selected = readSelection();
-            replacing = selected.start === selected.end ? null : { source, selection: selected, text: null };
+            // An edit that is not drawn yet is not on screen, so it cannot be read there.
+            replacing = selected.start === selected.end && !pending() ? null : { source, selection: selected, text: null };
           }
           composing = true;
         };
@@ -415,10 +420,13 @@ export const TrackMarkdownEditing = Mount.makeStream(
           restoreRendered = () => {};
         };
         const onCompositionEnd = (event: Event) => {
-          // Over a selection that crosses a line, Chromium can lose track of its
-          // own text and report the wrong one here: the last update was right.
+          // The end names the text that the user confirmed. But over a selection
+          // that crosses a line, Chromium can lose track of its own text and
+          // report a line break or nothing: the last update was right then.
           const acrossLines = replacing !== null && source.slice(replacing.selection.start, replacing.selection.end).includes("\n");
-          if (!acrossLines || replacing?.text === null) onCompositionUpdate(event);
+          const ended = (event as CompositionEvent).data;
+          const lost = acrossLines && replacing?.text !== null && (!ended || ended.includes("\n"));
+          if (!lost) onCompositionUpdate(event);
           finishComposition();
           // A cancelled composition renders nothing new: put the caret back now.
           if (!pending()) restoreDomSelection(node, renderedDocument, selection);
