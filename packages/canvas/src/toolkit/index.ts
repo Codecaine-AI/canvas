@@ -34,7 +34,7 @@ import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
 import { validateToolArguments, type TSchema } from "@mariozechner/pi-ai";
-import { Cause, Data, Effect, Schema } from "effect";
+import { Cause, Data, Effect, Schema, Semaphore } from "effect";
 import { runPromiseFacade, runSyncFacade } from "../lib/facade";
 import { invariant } from "../lib/invariant";
 import {
@@ -773,6 +773,22 @@ function runToolkitTool(
   });
 }
 
+const callQueues = new WeakMap<CanvasFileSession, Semaphore.Semaphore>();
+
+/**
+ * One call at a time on a file session, from its edit to its save or rollback.
+ * A failed save puts the session back to where the call found it, so an edit
+ * that another call made in between would be lost and still report APPLIED.
+ */
+function callQueue(file: CanvasFileSession): Semaphore.Semaphore {
+  let queue = callQueues.get(file);
+  if (queue === undefined) {
+    queue = Semaphore.makeUnsafe(1);
+    callQueues.set(file, queue);
+  }
+  return queue;
+}
+
 export const callToolkitToolEffect = Effect.fn("canvas.toolkit.callToolkitTool")(function* (
   file: CanvasFileSession,
   name: string,
@@ -819,7 +835,7 @@ export const callToolkitToolEffect = Effect.fn("canvas.toolkit.callToolkitTool")
       text: `${result.text}\n\nSAVE FAILED · ${errorMessage(Cause.squash(cause))}`,
     })),
   );
-});
+}, (call, file) => callQueue(file).withPermit(call));
 
 /** Promise facade of `callToolkitToolEffect`, for canvas-mcp. A workflow tool's rejection rejects it. */
 export function callToolkitTool(

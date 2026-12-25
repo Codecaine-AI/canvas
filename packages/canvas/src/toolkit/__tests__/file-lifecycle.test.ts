@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Effect, Exit } from "effect";
 import {
   CanvasDocumentInvalidError,
@@ -127,6 +127,21 @@ describe("toolkit file lifecycle", () => {
     expect(move.isError).toBeUndefined();
     expect(saved().objects.find((object) => object.id === "a")?.geometry.y).toBe(300);
     expect(saved().connections).toEqual([]);
+  });
+
+  it("two calls sent together do not lose an edit silently when the first save fails", async () => {
+    const { path, file, saved } = openTwoBoxes("together");
+    // The board can still be read, but no save can write beside it.
+    chmodSync(dirname(path), 0o555);
+    const [first, second] = await Promise.all([
+      callToolkitTool(file, "annotate", { objectId: "a", body: "First" }),
+      callToolkitTool(file, "annotate", { objectId: "b", body: "Second" }),
+    ]);
+    chmodSync(dirname(path), 0o755);
+    expect(first.text).toContain("SAVE FAILED");
+    expect(second.text).toContain("SAVE FAILED");
+    expect([first.isError, second.isError]).toEqual([true, true]);
+    expect(saved().annotations?.map((annotation) => annotation.body)).toEqual(["Rename this"]);
   });
 
   it.each([
