@@ -44,6 +44,8 @@ export const TextEditingStateSchema = Schema.Struct({
   /** Object whose text is being edited in place, or null when closed. */
   objectTextEditId: Schema.NullOr(Schema.String),
   objectTextEditValue: Schema.String,
+  /** The value is still a copy of the object's old text, so a commit writes nothing. */
+  objectTextUntouched: Schema.Boolean,
 });
 export type TextEditingState = typeof TextEditingStateSchema.Type;
 
@@ -52,6 +54,7 @@ export const initialTextEditingState: TextEditingState = {
   labelEditValue: "",
   objectTextEditId: null,
   objectTextEditValue: "",
+  objectTextUntouched: false,
 };
 
 /** The next state and the canvas actions a commit dispatches. */
@@ -63,6 +66,36 @@ export interface TextEditingStep {
 /** Whether an inline editor (object text or connector label) is open. */
 export function isInlineEditorOpen(state: TextEditingState): boolean {
   return state.labelEditConnectionId !== null || state.objectTextEditId !== null;
+}
+
+/**
+ * The editors after `loaded` replaced `before` in place. A draft the user
+ * changed stays open while its target is still there, and commits later. An
+ * untouched draft is only a copy of the old text, so it closes, as does an
+ * editor whose target is gone. An untouched sticky stays open too: an input
+ * method can hold text there that the draft does not have yet. If no text
+ * comes, its commit writes nothing. On another board every editor closes: the
+ * same id there names another object.
+ */
+export function textEditingAfterReload(
+  state: TextEditingState,
+  before: InteractiveCanvasDocument,
+  loaded: InteractiveCanvasDocument,
+): TextEditingState {
+  if (loaded.id !== before.id) return initialTextEditingState;
+  const objectIn = (document: InteractiveCanvasDocument) => objectTextEditTarget(state, document);
+  const connectionIn = (document: InteractiveCanvasDocument) =>
+    document.connections.find((item) => item.id === state.labelEditConnectionId);
+  const target = objectIn(loaded);
+  const editing = target && objectDefFor(target)?.textEditing;
+  const objectTextUntouched = state.objectTextUntouched || state.objectTextEditValue === (objectIn(before)?.text ?? "");
+  const keepsText =
+    target !== undefined &&
+    editing?.editable !== false &&
+    (editing?.markdown === true || !objectTextUntouched);
+  const keepsLabel = connectionIn(loaded) && state.labelEditValue !== (connectionIn(before)?.label ?? "");
+  const labelled = keepsLabel ? state : cancelConnectionLabelEdit(state);
+  return keepsText ? { ...labelled, objectTextUntouched } : cancelObjectTextEdit(labelled);
 }
 
 // --- Connector labels ----------------------------------------------------------
@@ -144,7 +177,7 @@ export function openObjectTextEditor(
 ): TextEditingState {
   const object = document.objects.find((item) => item.id === objectId);
   if (object && objectDefFor(object)?.textEditing.editable === false) return state;
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "" };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextUntouched: true };
 }
 
 /**
@@ -153,11 +186,11 @@ export function openObjectTextEditor(
  * object before it is in the rendered document (typing starts at once).
  */
 export function seedObjectTextEditor(state: TextEditingState, objectId: string, value: string): TextEditingState {
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: value };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextUntouched: false };
 }
 
 export function changedObjectText(state: TextEditingState, value: string): TextEditingState {
-  return { ...state, objectTextEditValue: value };
+  return { ...state, objectTextEditValue: value, objectTextUntouched: false };
 }
 
 export function commitObjectText(
@@ -167,8 +200,10 @@ export function commitObjectText(
 ): TextEditingStep {
   const objectId = state.objectTextEditId;
   if (!objectId) return { state, actions: [] };
-  const closed: TextEditingState = { ...state, objectTextEditId: null, objectTextEditValue: "" };
+  const closed = cancelObjectTextEdit(state);
   const value = state.objectTextEditValue;
+  // An untouched draft writes nothing, also when a reload changed the text under it.
+  if (state.objectTextUntouched) return { state: closed, actions: [] };
   const target = document.objects.find((object) => object.id === objectId);
   // Sections keep their previous title when the editor is committed empty —
   // a section chip with no text at all is unreadable (legacy behavior).
@@ -186,5 +221,5 @@ export function commitObjectText(
 }
 
 export function cancelObjectTextEdit(state: TextEditingState): TextEditingState {
-  return { ...state, objectTextEditId: null, objectTextEditValue: "" };
+  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextUntouched: false };
 }
