@@ -13,7 +13,6 @@ import type {
   AgentSessionAnnotation,
   AgentSessionEvent,
   AgentSessionStatus,
-  AgentSessionViewport,
 } from "./protocol";
 
 import type { CanvasStyle } from "./canvas-style";
@@ -45,7 +44,6 @@ export interface LayoutSession {
   canvasId: string;
   canvasPath: string;
   baseline: InteractiveCanvasDocument;
-  baselineHash: string;
   /** Baseline scope geometry and membership, frozen for rebase checks. */
   scopeResolution: ScopeResolution;
   /** Resolved Ring-0 ids (baseline scope; draft-created ids never join). */
@@ -55,9 +53,7 @@ export interface LayoutSession {
   proposal: AgentProposal | null;
   status: AgentSessionStatus;
   error: string | null;
-  instruction: string;
   annotations: AgentSessionAnnotation[];
-  viewport: AgentSessionViewport | undefined;
   containerId: string;
   sessionDir: string;
   events: AgentSessionEvent[];

@@ -32,28 +32,16 @@ function requestedIds(view: LookRequest["view"]): string[] {
 }
 
 /** Read and shape the session's deliberate close-up perception result. */
-function readSessionLook(
+export function toolLook(
   session: LayoutSession,
   request: LookRequest = {},
-  onRender?: (png: Buffer) => void,
 ): LayoutToolRenderResult {
   const ids = requestedIds(request.view);
   if (ids.length === 0) {
     return { isError: true, text: LOOK_NO_IDS_REFUSAL };
   }
-  const { diagnostics: _diagnostics, ...result } = lookPerception(
-    session,
-    { view: ids, onRender },
-  );
+  const { diagnostics: _diagnostics, ...result } = lookPerception(session, { view: ids });
   return result;
-}
-
-export function toolLook(
-  session: LayoutSession,
-  request: LookRequest = {},
-  onRender?: (png: Buffer) => void,
-): LayoutToolRenderResult {
-  return readSessionLook(session, request, onRender);
 }
 
 // `invoke` is async only for the WorkflowTool contract; the runtime call is sync, so there is no I/O to port.

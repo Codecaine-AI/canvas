@@ -316,64 +316,6 @@ const LabelPosition = Type.Object(
 );
 type LabelPosition = Static<typeof LabelPosition>;
 
-const SectionPayload = Type.Object(
-  {
-    id: Id,
-    text: Type.String(),
-    color: Type.Optional(Color),
-    geometry: Geometry,
-    icon: Type.Optional(Glyph),
-  },
-  Seal,
-);
-type SectionPayload = Static<typeof SectionPayload>;
-
-const SectionPatch = Type.Object(
-  {
-    text: Type.Optional(Type.String()),
-    color: Type.Optional(Color),
-    geometry: Type.Optional(Geometry),
-    icon: Type.Optional(Glyph),
-  },
-  Patch,
-);
-type SectionPatch = Static<typeof SectionPatch>;
-
-const StickyPayload = Type.Object(
-  {
-    id: Id,
-    text: Type.String(),
-    color: Type.Optional(Color),
-    geometry: Geometry,
-  },
-  Seal,
-);
-type StickyPayload = Static<typeof StickyPayload>;
-
-const StickyPatch = Type.Object(
-  {
-    text: Type.Optional(Type.String()),
-    color: Type.Optional(Color),
-    geometry: Type.Optional(Geometry),
-  },
-  Patch,
-);
-type StickyPatch = Static<typeof StickyPatch>;
-
-const ObjectPayload = Type.Object(
-  {
-    id: Id,
-    type: ShapeType,
-    text: Type.Optional(Type.String()),
-    color: Type.Optional(Color),
-    geometry: Geometry,
-    direction: Type.Optional(Direction),
-    icon: Type.Optional(Glyph),
-  },
-  Seal,
-);
-type ObjectPayload = Static<typeof ObjectPayload>;
-
 export const ObjectPatch = Type.Object(
   {
     type: Type.Optional(ShapeType),
@@ -386,23 +328,6 @@ export const ObjectPatch = Type.Object(
   Patch,
 );
 export type ObjectPatch = Static<typeof ObjectPatch>;
-
-const ConnectionPayload = Type.Object(
-  {
-    id: Id,
-    from: Endpoint,
-    to: Endpoint,
-    label: Type.Optional(Type.String()),
-    style: Type.Optional(LineStyle),
-    arrow: Type.Optional(Arrow),
-    cardinality: Type.Optional(Cardinality),
-    color: Type.Optional(Color),
-    waypoints: Type.Optional(Type.Array(Point)),
-    labelPosition: Type.Optional(LabelPosition),
-  },
-  Seal,
-);
-type ConnectionPayload = Static<typeof ConnectionPayload>;
 
 export const ConnectionPatch = Type.Object(
   {
@@ -438,9 +363,8 @@ export type ConnectionPatch = Static<typeof ConnectionPatch>;
 // (session/tools/grid.ts, AGENT_GRID = 20) before it is lowered onto a
 // document patch. Section membership is reconciled from geometry afterwards.
 //
-// The payload/patch shapes above are not a second tool surface: they are the
-// internal vocabulary a gesture lowers onto, and nothing above this line except
-// the SectionIcon field is offered to the model directly.
+// ObjectPatch and ConnectionPatch above are not a second tool surface: they are
+// the internal vocabulary an edit gesture lowers onto.
 
 /**
  * `place_section` — drawing a frame. Titling it is part of the gesture, so

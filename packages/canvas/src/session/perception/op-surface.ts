@@ -8,8 +8,8 @@
  * diff cannot recover a gesture: `move` and `arrange` (in any mode) all land
  * in the document as the same geometry change, so asking
  * a diff to name the tool would mean guessing. What a diff CAN say is what
- * this file says — added / changed / removed, per entity kind, plus the one
- * section-fit shape the resolver produces — and that is the whole vocabulary.
+ * this file says — added / changed / removed, per entity kind — and that is the
+ * whole vocabulary.
  *
  * The gesture tools carry the gesture verbs, this file carries the delta verbs, and the two disagreeing
  * is the signal, not a bug: `<ops>` says what was attempted, `<diff>` says what
@@ -25,12 +25,11 @@ import { OBJECT_TYPE_DEFAULTS } from "../../state/schema/object-defaults";
 import type { AgentPatchOperation } from "../protocol";
 
 /**
- * The thirteen delta verbs, in reference order: add / change / remove for each
- * of the four entity kinds, plus `fitSection`, the one delta a resolver
- * produces that has no plain add/change/remove reading.
+ * The twelve delta verbs, in reference order: add / change / remove for each
+ * of the four entity kinds. A section fit reads as `updateSection`.
  */
 export const DELTA_KINDS = [
-  "addSection", "updateSection", "removeSection", "fitSection",
+  "addSection", "updateSection", "removeSection",
   "addSticky", "updateSticky", "removeSticky",
   "addObject", "updateObject", "removeObject",
   "addConnection", "updateConnection", "removeConnection",
@@ -44,7 +43,6 @@ export type BoardDelta =
   | { type: "addSection"; section: Record<string, unknown> }
   | { type: "updateSection"; sectionId: string; patch: Record<string, unknown> }
   | { type: "removeSection"; sectionId: string }
-  | { type: "fitSection"; sectionId: string }
   | { type: "addSticky"; sticky: Record<string, unknown> }
   | { type: "updateSticky"; stickyId: string; patch: Record<string, unknown> }
   | { type: "removeSticky"; stickyId: string }
@@ -132,8 +130,7 @@ export function deltaTargetId(delta: BoardDelta): string {
   switch (delta.type) {
     case "addSection": return String(delta.section.id);
     case "updateSection":
-    case "removeSection":
-    case "fitSection": return delta.sectionId;
+    case "removeSection": return delta.sectionId;
     case "addSticky": return String(delta.sticky.id);
     case "updateSticky":
     case "removeSticky": return delta.stickyId;

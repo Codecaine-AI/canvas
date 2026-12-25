@@ -8,7 +8,6 @@ export {
   boardStateSnapshot,
   draftWithPageFrame,
   syncSessionRequests,
-  userRequestsSnapshot,
   wreckedDocumentError,
 } from "./snapshots/context";
 

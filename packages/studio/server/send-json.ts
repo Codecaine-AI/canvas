@@ -2,12 +2,6 @@ import { createReadStream } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { Cause, Effect } from "effect";
 
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
-  res.statusCode = statusCode;
-  res.setHeader("content-type", "application/json; charset=utf-8");
-  res.end(`${JSON.stringify(payload)}\n`);
-}
-
 type HeaderList = ReadonlyArray<readonly [name: string, value: string | number]>;
 
 /**
@@ -19,7 +13,7 @@ export type HttpReply =
   | { readonly status: number; readonly headers: HeaderList; readonly body?: string }
   | { readonly status: number; readonly headers: HeaderList; readonly file: string; readonly onError: HttpReply };
 
-/** sendJson as a reply: `headers` go first, then the JSON content type. */
+/** A JSON reply: `headers` go first, then the JSON content type. */
 export function jsonReply(status: number, payload: unknown, headers: HeaderList = []): HttpReply {
   return {
     status,

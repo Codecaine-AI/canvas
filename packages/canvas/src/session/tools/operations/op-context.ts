@@ -110,9 +110,10 @@ export interface OpContext {
   /**
    * Require a shape — the gate for `change_shape` alone, since a section is not
    * a diamond and a sticky is not a cylinder. The redirects name what those two
-   * kinds CAN be restyled with. (`change_shape` answers a section itself before
-   * reaching this gate: a frame's header glyph and border are the two things it
-   * changes on a section — operations/content.ts `requireSwapTarget`.)
+   * kinds CAN be restyled with. The caller handles a section itself before
+   * reaching this gate, so there is no section answer here: a frame's header
+   * glyph and border are the two things `change_shape` changes on a section
+   * (operations/content.ts `requireSwapTarget`).
    */
   requireShape(id: string): string[];
   requireConnection(id: string): string[];
@@ -365,12 +366,6 @@ export function createOpContext(
         ];
       }
       if (kind === "shape") return [];
-      if (kind === "section") {
-        return [
-          `id "${id}" is a section — a frame is not a shape; restroke it with`
-          + " change_shape patch.border, or re-size it with resize.",
-        ];
-      }
       return [
         `id "${id}" is a sticky — a note is always a note; recolor it with change_color`
         + " or rewrite it with update_text.",

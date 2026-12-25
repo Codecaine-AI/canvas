@@ -266,19 +266,14 @@ function readCanvasStyleFile(
   );
 }
 
-const canvasStyleStateOf = (canvasesDir: string): Effect.Effect<CanvasStyleState> =>
-  readCanvasStyleFile(canvasesDir).pipe(Effect.map(({ settings, hash }) => canvasStyleState(settings, hash)));
-
 /**
  * Reads `<canvasesDir>/canvas-style.json`. A missing, unreadable, or
  * malformed file resolves to the defaults (schematic-light, no overrides); unknown keys
  * are dropped and values clamped, so a hand edit can never break rendering.
  * A pre-theme file (a flat bag of overrides) reads as figjam's overrides.
- * The Promise facade for callers outside the server; the handlers use the Effect.
  */
-function readCanvasStyleState(canvasesDir: string): Promise<CanvasStyleState> {
-  return Effect.runPromise(canvasStyleStateOf(canvasesDir));
-}
+const canvasStyleStateOf = (canvasesDir: string): Effect.Effect<CanvasStyleState> =>
+  readCanvasStyleFile(canvasesDir).pipe(Effect.map(({ settings, hash }) => canvasStyleState(settings, hash)));
 
 const decodeStyleBody = decodeBody(StyleBody, "Expected body { settings } or { overrides }.");
 const decodeStyleBaseHash = decodeBody(StyleBaseHash, "baseHash must be a string or null.");

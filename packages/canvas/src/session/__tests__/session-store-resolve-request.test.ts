@@ -8,10 +8,9 @@ import {
   toolAnnotate,
   toolFinalize,
   toolResolveRequest,
-  userRequestsSnapshot,
   type LayoutSession,
 } from "..";
-import { USER_REQUESTS_EMPTY } from "../snapshots/user-requests";
+import { formatRequestsBlock } from "../snapshots/user-requests";
 import type { AgentSessionAnnotation } from "../protocol";
 import { makeTestSession, runOp } from "./helpers";
 import { box, makeDocument } from "./synthetic";
@@ -61,18 +60,6 @@ describe("request queue lifecycle", () => {
     expect(session.requests[0]!.body).toBe("Split this into two steps");
   });
 
-  test("boot block renders compact status-bearing lines and an empty marker", () => {
-    const session = sessionWithQueue();
-
-    const snapshot = userRequestsSnapshot(session);
-    expect(snapshot).toContain('R1 open  object:task  human — "Split this into two steps"');
-    expect(snapshot).toContain('R2 open  object:other  human — "Recolor the other box"');
-
-    const empty = makeTestSession(makeDocument([box("solo", 0, 0)]), ["solo"]);
-    syncSessionRequests(empty);
-    expect(userRequestsSnapshot(empty)).toBe(USER_REQUESTS_EMPTY);
-  });
-
   test("re-sync preserves statuses and appends new requests with the next alias", () => {
     const session = sessionWithQueue();
     session.requests[0]!.status = "done";
@@ -89,7 +76,7 @@ describe("request queue lifecycle", () => {
       ["R2", "open"],
       ["R3", "open"],
     ]);
-    expect(userRequestsSnapshot(session)).toContain('R1 done "split it"');
+    expect(formatRequestsBlock(session.requests)).toContain('R1 done "split it"');
   });
 });
 

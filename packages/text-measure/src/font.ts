@@ -17,8 +17,6 @@ export interface ResolvedFont {
   readonly ligatures: boolean;
   /** The first family named a bundled family. */
   readonly knownFamily: boolean;
-  /** The requested weight is not a bundled weight of the family (CSS font matching picks `face`). */
-  readonly snapped: boolean;
   /** The browser paints `face` as is for the requested weight (see faces.ts paintsAsIs): no synthetic bold, a valid CSS weight. */
   readonly weightPaintsAsIs: boolean;
   /** Font string handed to Pretext (and back to our measuring context). */
@@ -104,7 +102,6 @@ function buildFont(spec: FontSpec, size: number, weight: number, letterSpacing: 
     letterSpacing,
     ligatures,
     knownFamily: named !== null,
-    snapped: face.weight !== weight,
     weightPaintsAsIs: paintsAsIs(weight, face),
     key: `${face.weight} ${size}px ${familyCss(family)}${ligatures ? "" : `, ${NO_LIGATURES_FAMILY}`}`,
   };

@@ -1,11 +1,10 @@
 /**
  * Session-context building blocks: crop/geometry guards, the wrecked-document
  * gate, draft-only page-frame injection (every frameless board gets a
- * base root section at session start), and the spawn snapshots —
- * <board_state> (description + digest + lint report), <editor_state> (scope frame,
- * selection, viewport), and <user_requests> (document + invoke annotations
- * merged into the session's status-bearing request queue; document wins on
- * id collision).
+ * base root section at session start), the <board_state> snapshot
+ * (description + digest + lint report), and the sync of document + invoke
+ * annotations into the session's status-bearing request queue (document wins
+ * on id collision).
  */
 import type {
   CanvasGeometry,
@@ -20,14 +19,8 @@ import { rectIntersectionArea } from "../../board/measure";
 
 import { sessionCanvasStyle } from "../canvas-style";
 import { formatBoardDescription } from "./board-state";
-import type { EditorStateSnapshot } from "./editor-state";
-import {
-  formatRequestQueue,
-  type RequestAuthor,
-  type RequestQueueEntry,
-} from "./user-requests";
+import type { RequestAuthor, RequestQueueEntry } from "./user-requests";
 import type { AgentSessionAnnotation } from "../protocol";
-import { fromDocumentFields } from "../tools/placeable-types";
 import type { LayoutSession } from "../session";
 
 /** A generous world-space bound that rejects overflow/memory-bomb crops. */
@@ -261,29 +254,6 @@ export function boardStateSnapshot(session: LayoutSession): string {
   ].join("\n\n");
 }
 
-function editorSnapshot(session: LayoutSession): EditorStateSnapshot {
-  const byId = new Map(session.baseline.objects.map((object) => [object.id, object]));
-  return {
-    canvasId: session.canvasId,
-    instruction: session.instruction,
-    baselineHash: session.baselineHash,
-    frame: session.scopeResolution.frame,
-    selection: session.scopeResolution.scopeObjectIds.map((id) => {
-      const object = byId.get(id);
-      // The FOLDED name (./placeable-types.ts): the selection list names the
-      // same types the gestures accept, so a glyph reads `memory` rather than
-      // the document's `icon` carrier.
-      return {
-        id,
-        type: object ? fromDocumentFields(object) : "unknown",
-        text: object?.text ?? "",
-      };
-    }),
-    boundaryArrowCount: session.scopeResolution.boundaryArrowCount,
-    viewport: session.viewport,
-  };
-}
-
 function requestAuthor(value: unknown): RequestAuthor {
   return value === "agent" || value === "system" ? value : "human";
 }
@@ -329,11 +299,6 @@ export function syncSessionRequests(session: LayoutSession): void {
     session.requests.push(entry);
     byId.set(annotation.id, entry);
   }
-}
-
-/** The <user_requests> boot block: the status-bearing request queue. */
-export function userRequestsSnapshot(session: LayoutSession): string {
-  return formatRequestQueue(session.requests);
 }
 
 /** Scope ids for lint filtering: baseline scope + draft-created objects. */

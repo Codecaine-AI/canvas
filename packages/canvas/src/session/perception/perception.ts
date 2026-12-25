@@ -668,8 +668,6 @@ interface RenderOptions {
   view?: string | undefined;
   /** Ad-hoc world-rect crops, rendered after the close-up. */
   crops?: readonly CropRequest[] | undefined;
-  /** Sink for every rendered png (the CLI writes these to disk). */
-  onRender?: ((png: Buffer) => void) | undefined;
 }
 
 /**
@@ -694,7 +692,6 @@ function renderPerception(
       const { png } = rasterizeSvgToPng(rendered.svg);
       pngs.push(png);
       recordSessionView(session, "section", options.view, png);
-      options.onRender?.(png);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       notes.push(`render failed: view "${options.view}" — ${message}`);
@@ -720,7 +717,6 @@ function renderPerception(
       const { png } = rasterizeSvgToPng(rendered.svg);
       pngs.push(png);
       recordSessionView(session, "crop", null, png, crop.rect);
-      options.onRender?.(png);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       notes.push(`render failed: framed ${crop.label} — ${message}`);
@@ -781,8 +777,6 @@ export function operationPerception(
 export interface LookPerceptionOptions {
   /** What to frame: one or more section, object, or connection ids. */
   view?: string | readonly string[] | undefined;
-  /** Sink for every rendered png (the CLI writes these to disk). */
-  onRender?: ((png: Buffer) => void) | undefined;
   /** Leading line for the result text. */
   headline?: string | undefined;
   /** Structured detail passthrough for the tool result. */
@@ -957,7 +951,6 @@ export function lookPerception(
   const perception = renderPerception(session, {
     view: framed.sectionView,
     crops: framed.crops,
-    onRender: options?.onRender,
   });
   const measures = framed.regions.map((region) => formatRegionMeasures(
     region.label,
