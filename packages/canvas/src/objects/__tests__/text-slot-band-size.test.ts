@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { useHarfBuzz } from "@codecaine-ai/text-measure/headless";
+import { setBackend } from "../../../../text-measure/src/backend";
+import { tableBackend } from "../../../../text-measure/src/table-backend";
 import { OBJECT_DEFS, objectDefFor } from "../object-def";
 import {
   BELOW_BAND_GAP_PX,
@@ -246,6 +249,21 @@ describe("text slot below band sizing", () => {
       height: tile.height + BELOW_BAND_GAP_PX + band.heightPx,
     });
     expect(belowExtendedBoundsPx({ ...object, text: "" })).toEqual(tile);
+  });
+
+  it("sizes the same caption again after the measuring backend switches", async () => {
+    const icon = makeObject({ id: "agent", type: "icon", icon: "agent", text: "Operator" });
+    try {
+      setBackend(tableBackend);
+      const narrow = belowBandSize(icon.text, icon).widthPx;
+      setBackend({
+        ...tableBackend,
+        measureRun: (text, face, size, ligatures) => 2 * tableBackend.measureRun(text, face, size, ligatures),
+      });
+      expect(belowBandSize(icon.text, icon).widthPx).toBeCloseTo(2 * narrow, 1);
+    } finally {
+      await useHarfBuzz();
+    }
   });
 
   it("keeps the object def below-slot table in sync with schema below types", () => {
