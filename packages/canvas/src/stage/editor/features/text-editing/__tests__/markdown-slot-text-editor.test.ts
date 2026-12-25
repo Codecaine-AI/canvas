@@ -461,4 +461,23 @@ describe("MarkdownSlotTextEditor", () => {
     expect(source(editor)).toBe("Xabc");
     expect(view.commits()).toEqual([]);
   });
+
+  it("commits the composed text when the blur comes right after the composition", async () => {
+    const view = await renderHarness("abc");
+    const editor = textbox();
+    await setSourceCaret(editor, 0);
+    fireEvent.compositionStart(editor);
+    await settle();
+    const text = leafForSourceOffset(editor, 0).firstChild as Text;
+    text.data = "Xabc";
+    setCollapsedDomSelection(editor, text, 1);
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    await settle();
+
+    fireEvent.compositionEnd(editor);
+    fireEvent.blur(editor);
+    await settle(30);
+
+    expect(view.commits()).toEqual(["Xabc"]);
+  });
 });

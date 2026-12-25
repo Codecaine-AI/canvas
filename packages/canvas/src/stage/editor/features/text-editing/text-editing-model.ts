@@ -44,6 +44,8 @@ export const TextEditingStateSchema = Schema.Struct({
   /** Object whose text is being edited in place, or null when closed. */
   objectTextEditId: Schema.NullOr(Schema.String),
   objectTextEditValue: Schema.String,
+  /** The text the editor opened with: a draft equal to it is untouched. Null for a new object. */
+  objectTextEditStart: Schema.NullOr(Schema.String),
   /** An input method composes in the object text editor: the value lags behind the text on screen. */
   objectTextComposing: Schema.Boolean,
 });
@@ -54,6 +56,7 @@ export const initialTextEditingState: TextEditingState = {
   labelEditValue: "",
   objectTextEditId: null,
   objectTextEditValue: "",
+  objectTextEditStart: null,
   objectTextComposing: false,
 };
 
@@ -84,11 +87,17 @@ export function textEditingAfterReload(
   const objectIn = (document: InteractiveCanvasDocument) => objectTextEditTarget(state, document);
   const connectionIn = (document: InteractiveCanvasDocument) =>
     document.connections.find((item) => item.id === state.labelEditConnectionId);
+  const target = objectIn(loaded);
+  const editing = target && objectDefFor(target)?.textEditing;
+  // A composition lives in the sticky editor: it ends when that editor goes.
+  const objectTextComposing = state.objectTextComposing && editing?.markdown === true;
   const keepsText =
-    objectIn(loaded) && (state.objectTextComposing || state.objectTextEditValue !== (objectIn(before)?.text ?? ""));
+    target !== undefined &&
+    editing?.editable !== false &&
+    (objectTextComposing || state.objectTextEditValue !== (state.objectTextEditStart ?? objectIn(before)?.text ?? ""));
   const keepsLabel = connectionIn(loaded) && state.labelEditValue !== (connectionIn(before)?.label ?? "");
   const labelled = keepsLabel ? state : cancelConnectionLabelEdit(state);
-  return keepsText ? labelled : cancelObjectTextEdit(labelled);
+  return keepsText ? { ...labelled, objectTextComposing } : cancelObjectTextEdit(labelled);
 }
 
 // --- Connector labels ----------------------------------------------------------
@@ -170,7 +179,7 @@ export function openObjectTextEditor(
 ): TextEditingState {
   const object = document.objects.find((item) => item.id === objectId);
   if (object && objectDefFor(object)?.textEditing.editable === false) return state;
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextComposing: false };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextEditStart: object?.text ?? "", objectTextComposing: false };
 }
 
 /**
@@ -179,7 +188,7 @@ export function openObjectTextEditor(
  * object before it is in the rendered document (typing starts at once).
  */
 export function seedObjectTextEditor(state: TextEditingState, objectId: string, value: string): TextEditingState {
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextComposing: false };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextEditStart: null, objectTextComposing: false };
 }
 
 export function changedObjectText(state: TextEditingState, value: string): TextEditingState {
@@ -200,6 +209,8 @@ export function commitObjectText(
   if (!objectId) return { state, actions: [] };
   const closed = cancelObjectTextEdit(state);
   const value = state.objectTextEditValue;
+  // An untouched draft writes nothing, also when a reload changed the text under it.
+  if (value === state.objectTextEditStart) return { state: closed, actions: [] };
   const target = document.objects.find((object) => object.id === objectId);
   // Sections keep their previous title when the editor is committed empty —
   // a section chip with no text at all is unreadable (legacy behavior).
@@ -217,5 +228,5 @@ export function commitObjectText(
 }
 
 export function cancelObjectTextEdit(state: TextEditingState): TextEditingState {
-  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextComposing: false };
+  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextEditStart: null, objectTextComposing: false };
 }

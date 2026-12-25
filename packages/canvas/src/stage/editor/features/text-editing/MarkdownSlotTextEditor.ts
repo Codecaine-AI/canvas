@@ -449,7 +449,11 @@ const MarkdownSlotTextEditorProps = Schema.Struct({
   style: CanvasStyleSchema,
 });
 
-const MarkdownSlotTextEditorModel = Schema.Struct({ selection: SelectionSchema });
+const MarkdownSlotTextEditorModel = Schema.Struct({
+  selection: SelectionSchema,
+  /** `blurred`: the focus left during a composition, and its text is still on its way. */
+  composition: Schema.Literals(["none", "open", "blurred"]),
+});
 
 const MarkdownSlotTextEditorMessage = UiSchema.TaggedEnum({
   EditedSource: { source: Schema.String, selection: SelectionSchema },
@@ -647,16 +651,25 @@ const markdownSlotTextEditorView = MarkdownSlotTextEditorDef.view((h, model) => 
 });
 
 export const MarkdownSlotTextEditor = MarkdownSlotTextEditorDef.make({
-  init: () => ({ selection: { start: 0, end: 0 } }),
+  init: () => ({ selection: { start: 0, end: 0 }, composition: "none" as const }),
   update: {
     EditedSource: ($, { source, selection }) => {
       const step = $.evolve({ selection });
       return source === $.props.value ? step : step.emit(MarkdownSlotTextEditorEvents.Changed({ value: source }));
     },
     MovedSelection: ($, { selection }) => $.evolve({ selection }),
-    ChangedComposition: ($, { composing }) => $.emit(MarkdownSlotTextEditorEvents.ChangedComposition({ composing })),
+    ChangedComposition: ($, { composing }) => {
+      const step = $.evolve({ composition: composing ? "open" : "none" }).emit(
+        MarkdownSlotTextEditorEvents.ChangedComposition({ composing }),
+      );
+      return !composing && $.model.composition === "blurred" ? step.emit(MarkdownSlotTextEditorEvents.RequestedCommit()) : step;
+    },
     PressedEscape: ($) => $.emit(MarkdownSlotTextEditorEvents.RequestedCommit()),
-    BlurredEditor: ($) => $.emit(MarkdownSlotTextEditorEvents.RequestedCommit()),
+    // The blur can overtake the composed text, so the commit waits for it.
+    BlurredEditor: ($) =>
+      $.model.composition === "none"
+        ? $.emit(MarkdownSlotTextEditorEvents.RequestedCommit())
+        : $.evolve({ composition: "blurred" }),
   },
   view: markdownSlotTextEditorView,
 });

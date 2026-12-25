@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { Effect, type Scope } from "effect";
 import { setClipboardMemory } from "../../interaction/clipboard";
+import { sectionFitGeometry } from "../../state/geometry";
 import type { InteractiveCanvasDocument, InteractiveCanvasObject } from "../../state/schema";
 import { StageInputResult, TrackStageInput, type StageDomHit } from "../stage-input";
 import {
@@ -448,7 +449,7 @@ describe("CanvasEditor", () => {
       }),
     ));
 
-  test("scene: undo during a section fit takes back the fit only, and redo during a fit writes no older values", () =>
+  test("scene: an edit during a section fit runs after the whole fit, so undo never lands in the animation", () =>
     run(
       Effect.gen(function* () {
         const waypoints: [number, number][] = [[900, 300]];
@@ -492,12 +493,54 @@ describe("CanvasEditor", () => {
         undo();
         expect(document.objects[2]!.geometry).toEqual(first.objects[2]!.geometry);
 
+        // Deleting the section half way: undo brings back the fitted section, then the one before the fit.
+        const hitSection: StageDomHit = { kind: "object", objectId: "section", objectType: "section" };
+        for (const phase of ["down", "up"] as const) {
+          s.mounted(TrackStageInput, pointer(phase, 500, 500, hitSection));
+          drain();
+        }
         startFit();
-        undo(true);
-        expect(document.objects[2]!.geometry).toEqual(moved);
+        s.mounted(TrackHotkeys, key("Delete"));
+        drain();
+        expect(document.objects.some((object) => object.id === "section")).toBe(false);
+        undo();
+        expect(document.objects.find((object) => object.id === "section")!.geometry).toEqual(sectionFitGeometry(first, "section")!);
+        undo();
         expect(shown()).toEqual([800, waypoints]);
         // The fit is over: the editor asks for no more frames.
         expect(() => s.frame(200)).toThrow("nothing listens");
+      }),
+    ));
+
+  test("scene: a cancelled composition after a reload leaves the reloaded text", () =>
+    run(
+      Effect.gen(function* () {
+        const withNote = (text: string): InteractiveCanvasDocument => ({
+          ...board(),
+          objects: [{ ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" }, text }],
+        });
+        const { s } = yield* openEditor({ document: withNote("old"), documentRevision: "1" });
+        s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: true }));
+        drainEvents(s);
+        reload(s, withNote("agent"));
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: false }));
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.RequestedCommit());
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+      }),
+    ));
+
+  test("scene: a reload that replaces a composing sticky with another kind gives the keyboard back", () =>
+    run(
+      Effect.gen(function* () {
+        const note: InteractiveCanvasObject = { ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" } };
+        const { s } = yield* openEditor({ document: { ...board(), objects: [note] }, documentRevision: "1" });
+        s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: true }));
+        drainEvents(s);
+        reload(s, { ...board(), objects: [{ ...processObject("note", 700, 400), type: "entity", rows: [{ id: "r", name: "Row" }] }] });
+        s.mounted(TrackHotkeys, key("f"));
+        expect(drainEvents(s)).toMatchObject([{ tool: "hand" }]);
       }),
     ));
 

@@ -78,6 +78,18 @@ function reconcileSectionActions(actions: CanvasAction[]) {
 }
 
 describe("interaction: resize snapping", () => {
+  it("shows no guide for an edge that the aspect lock moved off its line", () => {
+    const context = makeContext(makeDocument([
+      makeObject({ id: "a", type: "octagon", geometry: { x: 100, y: 100, width: 200, height: 200 } }),
+      makeObject({ id: "b", geometry: { x: 100, y: 600, width: 202, height: 50 } }),
+    ]));
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 300, y: 300 }, { kind: "handle", objectId: "a", handle: "se" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 301, y: 350 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]?.width).toBe(250);
+    expect(moved.overlay.guides).toEqual([]);
+  });
+
   const start = { x: 100, y: 100, width: 300, height: 150 };
 
   // Each other box lines up with an edge or a center the handle does not move.

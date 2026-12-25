@@ -39,7 +39,7 @@ export const SectionFitAnimationSchema = Schema.Struct({
 });
 type SectionFitAnimation = typeof SectionFitAnimationSchema.Type;
 
-type SectionFitStep = {
+export type SectionFitStep = {
   readonly fits: ReadonlyArray<SectionFitAnimation>;
   /** Canvas actions to run through the reducer, in order. */
   readonly actions: ReadonlyArray<CanvasAction>;
@@ -166,9 +166,13 @@ export function startSectionFit(
   };
 }
 
-/** Ends every running fit with no commit: each section is back as it was before its fit. */
-export function cancelSectionFits(fits: ReadonlyArray<SectionFitAnimation>): SectionFitStep {
-  return { fits: [], actions: fits.flatMap(restoreActions) };
+/**
+ * Ends every running fit now: the original geometry and bends come back and
+ * the fit commits. An edit made during a fit runs after it, so history never
+ * holds a half-animated section.
+ */
+export function finishSectionFits(fits: ReadonlyArray<SectionFitAnimation>): SectionFitStep {
+  return { fits: [], actions: fits.flatMap((fit) => [...restoreActions(fit), fitCommit(fit.sectionId, fit.padding)]) };
 }
 
 /**
