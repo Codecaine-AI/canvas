@@ -583,17 +583,16 @@ function applyShift(ctx: OpContext, id: string, shift: RouteShift): OpOutcome {
  *    keep steering the "auto" route and are the usual cause of the diagonal
  *    stub a `shift` refuses to touch.
  *
- * What it deliberately KEEPS is `from.anchor` / `to.anchor`: choosing which
- * side of a box an edge leaves is a stated intent, not routing debris, and the
- * spec says explicit anchors survive a reset.
+ * What it deliberately KEEPS is `from.anchor` / `to.anchor` and the entity row
+ * an end is on: choosing which side of a box or which row an edge leaves is a
+ * stated intent, not routing debris, and the spec says explicit anchors
+ * survive a reset.
  */
 function withoutPositionPin(
   endpoint: InteractiveCanvasConnection["from"],
 ): InteractiveCanvasConnection["from"] {
-  return {
-    objectId: endpoint.objectId,
-    ...(endpoint.anchor !== undefined ? { anchor: endpoint.anchor } : {}),
-  };
+  const { position: _position, ...kept } = endpoint;
+  return kept;
 }
 
 /** The `reset` mode: hand the edge back to the auto-router. */
