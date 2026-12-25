@@ -192,6 +192,13 @@ function applyOperation(
         (connection) => connection.id === operation.connectionId,
       );
       if (!existing) return `no connection "${operation.connectionId}" on the board`;
+      const { from, to } = operation.patch;
+      if (from && !hasValidEndpoint(document, from)) {
+        return `connection "${existing.id}" would start on "${from.objectId}", which is not on the board`;
+      }
+      if (to && !hasValidEndpoint(document, to)) {
+        return `connection "${existing.id}" would end on "${to.objectId}", which is not on the board`;
+      }
       // Waypoints apply verbatim — they are part of the agent's routing
       // steering surface; post-reduce reconcile still clears them when an
       // endpoint object later moves asymmetrically.
