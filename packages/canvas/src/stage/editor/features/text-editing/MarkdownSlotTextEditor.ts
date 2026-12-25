@@ -375,13 +375,14 @@ export const TrackMarkdownEditing = Mount.makeStream(
         };
 
         /**
-         * Puts the caret on screen where the last edit left it, as near as the
-         * drawn text allows. Until the next draw the browser still holds the
-         * selection from before the edit, and a composition that starts then
-         * would delete the view's own nodes with it.
+         * Puts the caret on screen where the last edit left it. Before the next
+         * draw that is where the drawn text and the source part. Until then the
+         * browser still holds the selection from before the edit, and a
+         * composition that starts then would delete the view's own nodes with it.
          */
         const placeCaret = () => {
-          const at = Math.min(selection.start, rendered.length);
+          let at = 0;
+          while (at < rendered.length && rendered[at] === source[at]) at += 1;
           restoreDomSelection(node, renderedDocument, pending() ? { start: at, end: at } : selection);
         };
 
@@ -419,7 +420,9 @@ export const TrackMarkdownEditing = Mount.makeStream(
 
         const onBeforeInput = (event: Event) => {
           const input = event as InputEvent;
-          if (!input.isComposing && dropped()) finishComposition();
+          // Text from outside the composition, such as a typed key or the text
+          // of a composition that a draw made the browser drop.
+          if (!input.isComposing) finishComposition();
           if (composing || input.isComposing) return;
           let edit: StickyMarkdownEdit | null = null;
           if (input.inputType === "insertText") {
@@ -433,7 +436,13 @@ export const TrackMarkdownEditing = Mount.makeStream(
           } else if (input.inputType === "insertFromPaste") {
             edit = { type: "insertText", text: input.dataTransfer?.getData("text/plain") ?? input.data ?? "" };
           }
-          if (!edit) return;
+          if (!edit) {
+            // The browser makes this edit itself, such as Control+K on macOS,
+            // and the text is then read from the screen. While the screen does
+            // not show the last edit yet, that would lose it.
+            if (shown !== source) event.preventDefault();
+            return;
+          }
           event.preventDefault();
           applyEdit(edit);
         };
@@ -486,6 +495,8 @@ export const TrackMarkdownEditing = Mount.makeStream(
           if (!pending()) drawn = null;
         };
         const onCompositionEnd = (event: Event) => {
+          // A blur or other text already took this one.
+          if (!composing) return;
           // The end names the text that the user confirmed. But over a selection
           // that crosses a line, Chromium can lose track of its own text and
           // report a line break: the last update was right then.

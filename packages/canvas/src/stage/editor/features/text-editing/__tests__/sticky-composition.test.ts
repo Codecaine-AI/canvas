@@ -296,6 +296,35 @@ describe("a composition in a sticky", () => {
   });
 });
 
+it("an end that comes after the blur leaves the focus where the user went", async () => {
+  const { editor, texts } = await openNote("**abc**");
+  const other = document.createElement("input");
+  document.body.append(other);
+  const report = (type: string, data: string) => editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
+  fireEvent.compositionStart(editor);
+  report("compositionupdate", "に");
+  other.focus();
+  fireEvent.blur(editor);
+  const before = document.getSelection()!.anchorNode;
+  report("compositionend", "に");
+  expect(document.getSelection()!.anchorNode).toBe(before);
+  await settle(30);
+  expect(document.activeElement).toBe(other);
+  expect(texts()).toEqual(["に"]);
+});
+
+it("text from outside an open composition comes after it", async () => {
+  const { editor, texts } = await openNote("abc");
+  const report = (type: string, data: string) => editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
+  fireEvent.compositionStart(editor);
+  report("compositionupdate", "日本");
+  editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "y" }));
+  await settle();
+  fireEvent.blur(editor);
+  await settle(30);
+  expect(texts()).toEqual(["日本y"]);
+});
+
 it("a key typed after the same letter replaced a selection goes behind it", async () => {
   const { editor, texts } = await openNote("a");
   for (const data of ["a", "b"]) {
