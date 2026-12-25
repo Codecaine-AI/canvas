@@ -132,6 +132,15 @@ describe("studio main process", () => {
     });
     expect(await get(`${studioUrl}/missing.js`)).toMatchObject({ status: 404, text: "Not found.\n" });
 
+    // A board id can hold a dot, so its page is not a file name.
+    for (const path of ["/canvas/my.board", "/view/my.board", "/embed/my.board/"]) {
+      expect(await get(`${studioUrl}${path}`)).toEqual(page);
+    }
+    writeFileSync(join(root, "studio", "secret.txt"), "secret");
+    for (const path of ["/canvas/..%2f..%2fsecret.txt", "/canvas/my.board/..%2f..%2f..%2fsecret.txt", "/other/my.board"]) {
+      expect(await get(`${studioUrl}${path}`)).toMatchObject({ status: 404, text: "Not found.\n" });
+    }
+
     const list = await get(`${studioUrl}/api/canvases`);
     expect(list.status).toBe(200);
     expect(JSON.parse(list.text)).toEqual({ canvases: [] });
