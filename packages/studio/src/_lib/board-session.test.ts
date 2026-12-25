@@ -164,6 +164,45 @@ it("a held draft keeps its revision while the same board loads again", async () 
   }
 });
 
+it.each([412, 503, 200])("a save answered %i after the same board loaded again changes nothing on the loaded board", async (status) => {
+  let theirs = createStarterCanvasDocument({ id: "history", title: "Original" });
+  let revision = "one";
+  const puts: { title: string; basedOn: string | null }[] = [];
+  let answerSave: () => void = () => {};
+  const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
+  const api = spyOn(http, "fetch").mockImplementation(async (_url, init) => {
+    if (init?.method !== "PUT") return Response.json({ canvas: theirs, contentHash: revision });
+    puts.push({ title: JSON.parse(String(init.body)).canvas.title, basedOn: new Headers(init.headers).get("If-Match") });
+    if (puts.length === 1) {
+      await new Promise<void>((resolve) => (answerSave = resolve));
+      return Response.json(status === 200 ? { contentHash: "mine" } : {}, { status });
+    }
+    return Response.json({ contentHash: "three" });
+  });
+  try {
+    const { session, document, run } = await openSession(local);
+    await run(session.queueAutosave({ ...document, title: "Mine" }));
+    const leaving = run(session.canLeaveBoard);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    theirs = { ...theirs, title: "Theirs" };
+    revision = "two";
+    await run(session.enterRoute(local));
+    expect(await run(session.load(local))).toMatchObject({ _tag: "Loaded", document: { title: "Theirs" } });
+    answerSave();
+    expect(await leaving).toBe(true);
+
+    // The old draft is gone, no notice stands, and an edit builds on the loaded revision.
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    expect(Array.from(await run(Stream.runCollect(Stream.take(session.issues, 1))))).toEqual([{ diskConflict: false, projectSaveIssue: null }]);
+    await run(session.queueAutosave({ ...theirs, title: "Theirs, edited" }));
+    expect(await run(session.flush())).toBe(true);
+    expect(puts.map((put) => put.title)).toEqual(["Mine", "Theirs, edited"]);
+    expect(puts[1]?.basedOn).toContain("two");
+  } finally {
+    api.mockRestore();
+  }
+});
+
 it("Keep mine force-saves over a disk conflict", async () => {
   const server = fakeServer({ project: false, statuses: [412] });
   try {

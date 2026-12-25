@@ -48,7 +48,8 @@ type SaveOptions = {
   force?: boolean | undefined;
 };
 
-type SaveResult = "saved" | "blocked" | "failed";
+/** `replaced`: a newer load took the board over while the save ran, so its draft no longer counts. */
+type SaveResult = "saved" | "replaced" | "blocked" | "failed";
 
 /** Which editable board a route opens: two routes with the same key share one draft. Null for a route that saves nothing. */
 const draftKey = (route: Route): string | null => {
@@ -114,6 +115,8 @@ export class BoardSession extends Context.Service<BoardSession, {
       let saveInFlight: Deferred.Deferred<SaveResult> | null = null;
       let saveTimer: Fiber.Fiber<boolean> | null = null;
       let savedSnapshot: string | null = null;
+      /** Counts the documents the session took over: a save that began under an older one must not change this one's state. */
+      let generation = 0;
 
       const publish = Effect.suspend(() => SubscriptionRef.set(issues, { diskConflict, projectSaveIssue }));
       const setDiskConflict = (value: boolean) =>
@@ -156,17 +159,21 @@ export class BoardSession extends Context.Service<BoardSession, {
           }
           const id = activeCanvasId;
           if (!id) return;
+          const startedAt = generation;
           const contentHash = yield* putCanvas(id, document, { ...options, baseHash: canvasHash });
-          if (activeCanvasId === id) canvasHash = contentHash;
+          if (generation === startedAt) canvasHash = contentHash;
         });
 
-      const saveOnce = (document: InteractiveCanvasDocument, options: SaveOptions): Effect.Effect<SaveResult> =>
-        saveDocument(document, options).pipe(
+      const saveOnce = (document: InteractiveCanvasDocument, options: SaveOptions): Effect.Effect<SaveResult> => {
+        const startedAt = generation;
+        return saveDocument(document, options).pipe(
           Effect.flatMap(() => {
+            if (generation !== startedAt) return Effect.succeed("replaced" as const);
             savedSnapshot = JSON.stringify(document);
             return options.force ? Effect.as(setDiskConflict(false), "saved" as const) : Effect.succeed("saved" as const);
           }),
           Effect.catch((error) => {
+            if (generation !== startedAt) return Effect.succeed("replaced" as const);
             if (!pending) pending = document;
             switch (error._tag) {
               case "CanvasSaveConflictError":
@@ -180,6 +187,7 @@ export class BoardSession extends Context.Service<BoardSession, {
             }
           }),
         );
+      };
 
       const flush = (options: SaveOptions = {}): Effect.Effect<boolean> =>
         Effect.gen(function* () {
@@ -205,7 +213,7 @@ export class BoardSession extends Context.Service<BoardSession, {
             runFork(Effect.flatMap(saveOnce(document, options), (result) => Deferred.succeed(save, result)));
             const result = yield* Deferred.await(save);
             if (saveInFlight === save) saveInFlight = null;
-            if (result !== "saved") return false;
+            if (result === "blocked" || result === "failed") return false;
           }
         });
 
@@ -253,6 +261,7 @@ export class BoardSession extends Context.Service<BoardSession, {
             yield* clearSaveTimer;
             pending = null;
             savedSnapshot = null;
+            generation += 1;
             canvasHash = null;
             yield* setDiskConflict(false);
           }
@@ -261,6 +270,7 @@ export class BoardSession extends Context.Service<BoardSession, {
 
       const applyLoaded = (document: InteractiveCanvasDocument): BoardLoad => {
         pending = null;
+        generation += 1;
         savedSnapshot = JSON.stringify(document);
         return { _tag: "Loaded", document };
       };
@@ -316,6 +326,7 @@ export class BoardSession extends Context.Service<BoardSession, {
           }
           yield* clearSaveTimer;
           pending = null;
+          generation += 1;
           canvasHash = result.contentHash;
           const document = clone(result.canvas);
           savedSnapshot = JSON.stringify(document);
