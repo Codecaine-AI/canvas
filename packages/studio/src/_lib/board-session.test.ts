@@ -19,6 +19,7 @@ afterEach(async () => {
 function fakeServer(options: { project: boolean; statuses: number[]; other?: number }) {
   let disk = createStarterCanvasDocument({ id: "history", title: "Original" });
   const attempted: string[] = [];
+  const basedOn: (string | null)[] = [];
   const writtenToOther: string[] = [];
   const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
   const api = spyOn(http, "fetch").mockImplementation(async (url, init) => {
@@ -27,6 +28,7 @@ function fakeServer(options: { project: boolean; statuses: number[]; other?: num
       if (init?.method === "PUT") {
         const { canvas } = JSON.parse(String(init.body));
         attempted.push(canvas.title);
+        basedOn.push(new Headers(init.headers).get("If-Match"));
         const status = options.statuses.shift() ?? 200;
         if (status !== 200) return Response.json({}, { status });
         disk = canvas;
@@ -40,7 +42,7 @@ function fakeServer(options: { project: boolean; statuses: number[]; other?: num
     }
     return new Response(null, { status: 404 });
   });
-  return { attempted, writtenToOther, disk: () => disk, restore: () => api.mockRestore() };
+  return { attempted, basedOn, writtenToOther, disk: () => disk, restore: () => api.mockRestore() };
 }
 
 async function openSession(route: Route) {
@@ -138,6 +140,25 @@ it("a move that stays on the board keeps its held draft", async () => {
     await run(session.enterRoute(local));
     expect(await run(session.canLeaveBoard)).toBe(true);
     expect(server.disk().title).toBe("Revised");
+  } finally {
+    server.restore();
+  }
+});
+
+it("a held draft keeps its revision while the same board loads again", async () => {
+  const server = fakeServer({ project: false, statuses: [412, 412] });
+  try {
+    const { session, document, run } = await openSession(local);
+    await run(session.queueAutosave({ ...document, title: "Revised" }));
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    // Back to the same board with another fragment, then Forward before it has loaded.
+    await run(session.enterRoute(local));
+    const loading = Effect.runFork(session.load(local));
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    await run(Fiber.join(loading));
+    expect(server.basedOn).toEqual([server.basedOn[0]!, server.basedOn[0]!]);
+    expect(server.basedOn[0]).toContain("revision");
+    expect(server.disk().title).toBe("Original");
   } finally {
     server.restore();
   }

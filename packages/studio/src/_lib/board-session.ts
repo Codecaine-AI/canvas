@@ -246,10 +246,6 @@ export class BoardSession extends Context.Service<BoardSession, {
             projectBoard = null;
             yield* setProjectSaveIssue(null);
           }
-          if (route.name !== "canvas") {
-            canvasHash = null;
-            yield* setDiskConflict(false);
-          }
           // A draft held by a conflict or lock never follows to another board:
           // the next save would write it there.
           const board = draftKey(route);
@@ -257,6 +253,8 @@ export class BoardSession extends Context.Service<BoardSession, {
             yield* clearSaveTimer;
             pending = null;
             savedSnapshot = null;
+            canvasHash = null;
+            yield* setDiskConflict(false);
           }
           draftBoard = board;
         });
@@ -289,13 +287,13 @@ export class BoardSession extends Context.Service<BoardSession, {
             );
           }
           if (!isDocumentRoute(route)) return { _tag: "Failed", detail: null } satisfies BoardLoad;
-          canvasHash = null;
-          yield* setDiskConflict(false);
+          // The revision and the conflict stand until the loaded board replaces
+          // them: a draft saved before that must not overwrite another writer.
           return yield* fetchCanvas(route.id).pipe(
-            Effect.map((result): BoardLoad => {
-              if (!result) return { _tag: "NotFound" };
+            Effect.flatMap((result): Effect.Effect<BoardLoad> => {
+              if (!result) return Effect.succeed({ _tag: "NotFound" });
               canvasHash = result.contentHash;
-              return applyLoaded(clone(result.canvas));
+              return Effect.as(setDiskConflict(false), applyLoaded(clone(result.canvas)));
             }),
             Effect.orElseSucceed((): BoardLoad => ({ _tag: "Failed", detail: null })),
           );
