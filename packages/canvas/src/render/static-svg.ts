@@ -1010,8 +1010,8 @@ function renderShapeBody(
 
   if (spec.kind === "polygon") {
     const points = outlinePolygonForSpec(spec, geometry, object);
-    // The arrow-shape silhouette uses round joins in the app.
-    const roundJoin = object.type === "arrow-shape";
+    // These silhouettes use round joins in the app.
+    const roundJoin = object.type === "arrow-shape" || object.type === "triangle" || object.type === "octagon";
     return tag("polygon", {
       points: polygonPointsAttribute(points),
       fill: colors.fill,
