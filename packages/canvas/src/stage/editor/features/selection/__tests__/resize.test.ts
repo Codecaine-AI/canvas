@@ -1,3 +1,4 @@
+import { hitBoundsForObject } from "../../../../../objects/geometry";
 import { describe, expect, it } from "bun:test";
 import { IDLE_INTERACTION_STATE, MIN_DIRECT_RESIZE_SIZE, RESIZE_HANDLES, applyResizeHandle, cancelInteraction, stepInteraction, type CanvasAction, type CanvasPointerEvent, type InteractionContext, type InteractiveCanvasConnection, type InteractiveCanvasDocument, type InteractiveCanvasObject, type ResizeHandle } from "../../../../../index";
 import { canvasThemePreset } from "../../../../../theme/canvas-style";
@@ -76,6 +77,95 @@ function reconcileSectionActions(actions: CanvasAction[]) {
       action.type === "canvas.reconcileSectionMembership",
   );
 }
+
+describe("interaction: resize snapping", () => {
+  it("shows no guide for an edge that the aspect lock moved off its line", () => {
+    const context = makeContext(makeDocument([
+      makeObject({ id: "a", type: "octagon", geometry: { x: 100, y: 100, width: 200, height: 200 } }),
+      makeObject({ id: "b", geometry: { x: 100, y: 600, width: 202, height: 50 } }),
+    ]));
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 300, y: 300 }, { kind: "handle", objectId: "a", handle: "se" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 301, y: 350 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]?.width).toBe(250);
+    expect(moved.overlay.guides).toEqual([]);
+  });
+
+  it("shows no guide when the aspect lock moved the edge off its line by a fraction of a pixel", () => {
+    const context = {
+      ...makeContext(makeDocument([
+        makeObject({ id: "a", type: "octagon", geometry: { x: 100, y: 100, width: 200, height: 200 } }),
+        makeObject({ id: "b", geometry: { x: 302, y: 600, width: 900, height: 50 } }),
+      ])),
+      viewport: { x: 0, y: 0, zoom: 4 },
+    };
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 300, y: 300 }, { kind: "handle", objectId: "a", handle: "se" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 301, y: 302.25 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]?.width).toBe(202.25);
+    expect(moved.overlay.guides).toEqual([]);
+  });
+
+  it("leaves a captioned icon at the pointer when its drawn edge cannot reach the line", () => {
+    const icon = makeObject({ id: "a", type: "icon", icon: "agent", text: "My process worker", style: { shape: "icon" }, geometry: { x: 100, y: 100, width: 160, height: 72 } });
+    const raw = { ...icon.geometry, height: 73 };
+    const drawn = hitBoundsForObject({ ...icon, geometry: raw });
+    const context = {
+      ...makeContext(makeDocument([icon, makeObject({ id: "b", geometry: { x: 700, y: drawn.y, width: 60, height: drawn.height + 1 } })])),
+      viewport: { x: 0, y: 0, zoom: 4 },
+    };
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 180, y: 172 }, { kind: "handle", objectId: "a", handle: "s" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 180, y: 173 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]).toEqual(raw);
+    expect(moved.overlay.guides).toEqual([]);
+  });
+
+  it("keeps the stored width of a box that is narrower than the minimum when only its height changes", () => {
+    const narrow = { x: 100, y: 100, width: 40, height: 100 };
+    const context = makeContext(makeDocument([makeObject({ id: "a", geometry: narrow }), makeObject({ id: "b", geometry: { x: 500, y: 100, width: 50, height: 152 } })]));
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 120, y: 200 }, { kind: "handle", objectId: "a", handle: "s" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 120, y: 251 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]).toEqual({ ...narrow, height: 152 });
+    expect(moved.overlay.guides?.map((guide) => guide.position)).toEqual([252]);
+  });
+
+  const start = { x: 100, y: 100, width: 300, height: 150 };
+
+  // Each other box lines up with an edge or a center the handle does not move.
+  it.each([
+    ["ignores a line near the fixed edge", "e", { x: 105, y: 600, width: 900, height: 50 }, { x: 401, y: 175 }, { ...start, width: 301 }, []],
+    ["ignores a line near the center", "e", { x: 253, y: 600, width: 900, height: 50 }, { x: 401, y: 175 }, { ...start, width: 301 }, []],
+    ["snaps the moving edge although the fixed edge is aligned", "e", { x: 100, y: 600, width: 302, height: 50 }, { x: 401, y: 175 }, { ...start, width: 302 }, [402]],
+    ["snaps a north-west corner by its own two edges", "nw", { x: 98, y: 98, width: 900, height: 900 }, { x: 99, y: 99 }, { x: 98, y: 98, width: 302, height: 152 }, [98, 98]],
+    ["leaves out a west snap below the minimum width", "w", { x: 355, y: 600, width: 900, height: 50 }, { x: 352, y: 175 }, { ...start, x: 352, width: 48 }, []],
+    ["leaves out a north snap below the minimum height", "n", { x: 600, y: 205, width: 50, height: 900 }, { x: 250, y: 202 }, { ...start, y: 202, height: 48 }, []],
+  ] as const)("%s", (_name, handle, other, to, geometry, guides) => {
+    const context = makeContext(makeDocument([makeObject({ id: "a", geometry: start }), makeObject({ id: "b", geometry: other })]));
+    const from = { e: { x: 400, y: 175 }, w: { x: 100, y: 175 }, n: { x: 250, y: 100 }, nw: { x: 100, y: 100 } }[handle];
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down(from, { kind: "handle", objectId: "a", handle }), context);
+    const moved = stepInteraction(pressed.state, move(to), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]).toEqual(geometry);
+    expect(moved.overlay.guides?.map((guide) => guide.position)).toEqual([...guides]);
+  });
+
+  it("shows no guide for a snap that the minimum width refused, although the edge is almost on the line", () => {
+    const context = {
+      ...makeContext(makeDocument([
+        makeObject({ id: "a", geometry: start }),
+        makeObject({ id: "b", geometry: { x: 352.4, y: 600, width: 900, height: 50 } }),
+      ])),
+      viewport: { x: 0, y: 0, zoom: 4 },
+    };
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 100, y: 175 }, { kind: "handle", objectId: "a", handle: "w" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 352, y: 175 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]).toEqual({ ...start, x: 352, width: 48 });
+    expect(moved.overlay.guides).toEqual([]);
+  });
+});
 
 describe("interaction: applyResizeHandle", () => {
   const start = { x: 100, y: 100, width: 200, height: 150 };

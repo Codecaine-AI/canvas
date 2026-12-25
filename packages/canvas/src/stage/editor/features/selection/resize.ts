@@ -47,6 +47,8 @@ type ResizeResult = {
 
 /** Minimum object size enforced by direct (handle) resize. */
 export const MIN_DIRECT_RESIZE_SIZE = 48;
+/** How far a box edge can be from a guide line and still count as on it. */
+const GUIDE_EPSILON_PX = 0.01;
 
 /**
  * Applies a resize handle drag to a start geometry, anchoring the opposite edge/
@@ -187,47 +189,61 @@ export function stepFromResize(
   // already clamps it, so we correct just the moving edge(s) toward alignment).
   const candidates = gatherSnapCandidates(ctx.document, [state.objectId], ctx.canvasStyle);
   const threshold = SNAP_THRESHOLD_SCREEN_PX / ctx.viewport.zoom;
-  const snap = computeSnapGuides(snapBounds, candidates, threshold);
-
   const affectsWest = state.handle === "w" || state.handle === "nw" || state.handle === "sw";
   const affectsEast = state.handle === "e" || state.handle === "ne" || state.handle === "se";
   const affectsNorth = state.handle === "n" || state.handle === "nw" || state.handle === "ne";
   const affectsSouth = state.handle === "s" || state.handle === "sw" || state.handle === "se";
-
-  let geometry = rawGeometry;
-  if (snap.dx !== 0 && (affectsWest || affectsEast)) {
-    geometry = affectsWest
-      ? { ...geometry, x: geometry.x + snap.dx, width: geometry.width - snap.dx }
-      : { ...geometry, width: geometry.width + snap.dx };
-  }
-  if (snap.dy !== 0 && (affectsNorth || affectsSouth)) {
-    geometry = affectsNorth
-      ? { ...geometry, y: geometry.y + snap.dy, height: geometry.height - snap.dy }
-      : { ...geometry, height: geometry.height + snap.dy };
-  }
-  geometry = {
-    ...geometry,
-    width: Math.max(MIN_DIRECT_RESIZE_SIZE, geometry.width),
-    height: Math.max(MIN_DIRECT_RESIZE_SIZE, geometry.height),
-  };
-
-  // A card note is never shorter than its text needs at the dragged width
-  // (objects/sticky/note-fit.ts): a north handle holds the bottom edge.
-  const needed = target ? noteNeededHeight({ ...target, geometry }, ctx.canvasStyle ?? DEFAULT_CANVAS_STYLE) : undefined;
-  if (needed !== undefined && geometry.height < needed) {
-    geometry = affectsNorth
-      ? { ...geometry, y: geometry.y + geometry.height - needed, height: needed }
-      : { ...geometry, height: needed };
-  }
-
-  // A fixed-aspect shape keeps its ratio under every handle.
-  const aspect = target ? naturalAspectOf(target) : null;
-  if (aspect !== null) geometry = lockResizeAspect(geometry, state.startGeometry, state.handle, aspect);
-
-  const guides = snap.guides.filter((guide) => {
-    if (guide.axis === "x") return affectsWest || affectsEast;
-    return affectsNorth || affectsSouth;
+  const snap = computeSnapGuides(snapBounds, candidates, threshold, {
+    x: affectsWest ? "start" : affectsEast ? "end" : undefined,
+    y: affectsNorth ? "start" : affectsSouth ? "end" : undefined,
   });
+
+  // A snap is taken only when the box it gives ends on the line. The minimum
+  // size, a card note's text height, the aspect lock or a caption can put the
+  // edge elsewhere: the box then follows the pointer, and shows no guide.
+  const guideX = snap.guides.find((guide) => guide.axis === "x");
+  const guideY = snap.guides.find((guide) => guide.axis === "y");
+  const place = (snapX: boolean, snapY: boolean) => {
+    const byX = snapX ? snap.dx : 0;
+    const byY = snapY ? snap.dy : 0;
+    let geometry: CanvasGeometry = {
+      x: affectsWest ? rawGeometry.x + byX : rawGeometry.x,
+      y: affectsNorth ? rawGeometry.y + byY : rawGeometry.y,
+      width: rawGeometry.width + (affectsWest ? -byX : affectsEast ? byX : 0),
+      height: rawGeometry.height + (affectsNorth ? -byY : affectsSouth ? byY : 0),
+    };
+    const fits = (!snapX || geometry.width >= MIN_DIRECT_RESIZE_SIZE) && (!snapY || geometry.height >= MIN_DIRECT_RESIZE_SIZE);
+
+    // A card note is never shorter than its text needs at the dragged width
+    // (objects/sticky/note-fit.ts): a north handle holds the bottom edge.
+    const needed = target ? noteNeededHeight({ ...target, geometry }, ctx.canvasStyle ?? DEFAULT_CANVAS_STYLE) : undefined;
+    if (needed !== undefined && geometry.height < needed) {
+      geometry = affectsNorth
+        ? { ...geometry, y: geometry.y + geometry.height - needed, height: needed }
+        : { ...geometry, height: needed };
+    }
+
+    // A fixed-aspect shape keeps its ratio under every handle.
+    const aspect = target ? naturalAspectOf(target) : null;
+    if (aspect !== null) geometry = lockResizeAspect(geometry, state.startGeometry, state.handle, aspect);
+
+    const drawn = target ? hitBoundsForObject({ ...target, geometry }, ctx.canvasStyle) : geometry;
+    const edgeX = affectsWest ? drawn.x : drawn.x + drawn.width;
+    const edgeY = affectsNorth ? drawn.y : drawn.y + drawn.height;
+    const guides = [
+      ...(snapX && guideX && Math.abs(edgeX - guideX.position) < GUIDE_EPSILON_PX ? [guideX] : []),
+      ...(snapY && guideY && Math.abs(edgeY - guideY.position) < GUIDE_EPSILON_PX ? [guideY] : []),
+    ];
+    return { geometry, guides, onLines: fits && guides.length === Number(snapX) + Number(snapY) };
+  };
+  const snapsX = guideX !== undefined && (affectsWest || affectsEast);
+  const snapsY = guideY !== undefined && (affectsNorth || affectsSouth);
+  // Both snaps, else one of them, else none.
+  const { geometry, guides } =
+    [[true, true], [true, false], [false, true]]
+      .filter(([x, y]) => (!x || snapsX) && (!y || snapsY))
+      .map(([x, y]) => place(x!, y!))
+      .find((placed) => placed.onLines) ?? place(false, false);
 
   const nextState: ResizeGesture = { ...state, hasEmitted: true };
   return {

@@ -590,6 +590,21 @@ describe("CanvasEditor", () => {
       }),
     ));
 
+  test("scene: the context menu deletes the right-clicked object after a hotkey moved the selection", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        const { client, screen, world, button, modifiers } = pointer("down", 150, 140);
+        s.mounted(TrackStageInput, StageInputResult.ContextMenu({ client, screen, world, button, modifiers, hit: HIT_A }));
+        drainEvents(s);
+        // The copy is selected, and the menu of a stays open.
+        s.mounted(TrackHotkeys, key("d", { meta: true }));
+        const copy = changedDocument(drainEvents(s))?.objects.at(-1)?.id;
+        s.childEmit(CanvasContextMenu, "object:a:150:140", CanvasContextMenuEvents.RequestedDelete());
+        expect(changedDocument(drainEvents(s))?.objects.map((object) => object.id)).toEqual(["b", copy!]);
+      }),
+    ));
+
   test("scene: a new documentRevision loads the document in place and reports no document change", () =>
     run(
       Effect.gen(function* () {
