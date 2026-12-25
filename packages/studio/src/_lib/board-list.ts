@@ -26,13 +26,26 @@ export function nextBoardId(canvases: ReadonlyArray<CanvasListItem>): string {
   return `board-${index}`;
 }
 
-/** Writes an empty board under `id`. */
-export const createBoard = (id: string): Effect.Effect<void, StudioHttpError> =>
-  Effect.asVoid(
-    fetchJson<{ id: string }>("/api/canvases", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, canvas: createStarterCanvasDocument({ id, title: "Untitled board" }) }),
+/** Files the list leaves out (they do not parse) that New board steps over before it gives up. */
+const MAX_TAKEN_IDS = 100;
+
+/**
+ * Writes an empty board under `id` (a `board-N`), or under the next number whose file
+ * does not exist: the list has no entry for a file that does not parse, or
+ * that was written since it loaded. Succeeds with the id it wrote.
+ */
+export const createBoard = (id: string, triesLeft = MAX_TAKEN_IDS): Effect.Effect<string, StudioHttpError> =>
+  fetchJson<{ id: string }>("/api/canvases", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, canvas: createStarterCanvasDocument({ id, title: "Untitled board" }) }),
+  }).pipe(
+    Effect.as(id),
+    Effect.catch((error) => {
+      const index = id.match(/^board-(\d+)$/)?.[1];
+      return error.status === 409 && index !== undefined && triesLeft > 0
+        ? createBoard(`board-${Number(index) + 1}`, triesLeft - 1)
+        : Effect.fail(error);
     }),
   );
 

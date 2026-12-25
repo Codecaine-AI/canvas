@@ -324,7 +324,7 @@ export class LoadBoards extends Command.Service<LoadBoards>()("studio/LoadBoards
   ));
 }
 
-/** Writes the next `board-N` as an empty board. */
+/** Writes the next free `board-N`, from `id` up, as an empty board. */
 export class CreateBoard extends Command.Service<CreateBoard>()("studio/CreateBoard", {
   args: { id: Schema.String },
   success: AppMessage,
@@ -332,7 +332,7 @@ export class CreateBoard extends Command.Service<CreateBoard>()("studio/CreateBo
   static readonly layer = this.toLayer(Effect.succeed(({ id }: { readonly id: string }) =>
     createBoard(id).pipe(
       Effect.match({
-        onSuccess: () => AppMessage.SucceededCreateBoard({ id }),
+        onSuccess: (created) => AppMessage.SucceededCreateBoard({ id: created }),
         onFailure: () => AppMessage.FailedCreateBoard(),
       }),
     )
