@@ -260,6 +260,15 @@ export function canvasContextMenuOutcome(
       if (contextObject?.type !== "section") return IGNORED;
       return { actions: [{ type: "canvas.reconcileSectionMembership" }], close: true };
     case "RequestedDelete":
-      return { actions: [{ type: "canvas.deleteSelection" }], close: true };
+      // The right-clicked object, not the selection: a hotkey or a pin click
+      // can select something else while the menu is open.
+      if (!contextObject) return { actions: [], close: true };
+      return {
+        actions: [
+          { type: "canvas.select", selection: { kind: "objects", objectIds: [contextObject.id] } },
+          { type: "canvas.deleteSelection" },
+        ],
+        close: true,
+      };
   }
 }
