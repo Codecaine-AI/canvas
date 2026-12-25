@@ -104,7 +104,11 @@ function openThread(
 
   const annotations = session.draft.annotations ?? [];
   const annotation: InteractiveCanvasAnnotation = {
-    id: nextId("annotation", annotations.map((candidate) => candidate.id)),
+    // A deleted thread keeps its queue entry, so its id is not free again.
+    id: nextId("annotation", [
+      ...annotations.map((candidate) => candidate.id),
+      ...session.requests.map((entry) => entry.annotationId),
+    ]),
     target: { kind: "object", objectId: target },
     intent: "agent-request",
     body: body.trim(),
