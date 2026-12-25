@@ -26,6 +26,7 @@ export type {
 } from "@codecaine-ai/text-measure";
 export {
   activeBackend,
+  backendSwitches,
   fitText,
   measureWidth,
   onBackendChange,

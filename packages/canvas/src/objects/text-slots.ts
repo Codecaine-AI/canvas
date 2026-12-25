@@ -11,7 +11,7 @@ import {
 } from "../theme/canvas-style";
 import { withAlpha } from "../theme/color-math";
 import { CANVAS_SANS_FONT_STACK } from "../theme/fonts";
-import { wrapText, type FontSpec } from "../theme/text-measure";
+import { backendSwitches, wrapText, type FontSpec } from "../theme/text-measure";
 import { resolveIconPaint, resolveShapePaint, resolveStickyPaint } from "../theme/palette";
 import { TITLE_CHIP, titleChipLayout, titleChipScale } from "./section/title-chip-layout";
 
@@ -237,13 +237,38 @@ export function belowBandSize(
   const maxWidth = belowBandMaxWidthPx(object);
   const typography = resolveSlotTypography(slot, object, canvasStyle);
   const lineHeightPx = slotLineHeightPx(typography);
-  const wrapped = wrapText(text, slotFontSpec(typography), { maxWidth, lineHeight: lineHeightPx, whiteSpace: "pre-wrap" });
-  return {
-    lines: wrapped.lineCount,
-    widthPx: Math.min(maxWidth, wrapped.maxLineWidth),
-    heightPx: wrapped.lineCount * lineHeightPx,
-  };
+  const font = slotFontSpec(typography);
+  // Another measuring backend (fonts loaded, HarfBuzz ready) gives other widths.
+  if (bandSizesBackend !== backendSwitches()) {
+    bandSizes.clear();
+    bandSizesBackend = backendSwitches();
+  }
+  const key = `${maxWidth}|${lineHeightPx}|${font.size}|${font.weight}|${font.family}|${text}`;
+  let size = bandSizes.get(key);
+  if (!size) {
+    const wrapped = wrapText(text, font, { maxWidth, lineHeight: lineHeightPx, whiteSpace: "pre-wrap" });
+    size = {
+      lines: wrapped.lineCount,
+      widthPx: Math.min(maxWidth, wrapped.maxLineWidth),
+      heightPx: wrapped.lineCount * lineHeightPx,
+    };
+    if (text.length <= BAND_TEXT_MAX) {
+      if (bandSizes.size >= BAND_SIZES_MAX) bandSizes.clear();
+      bandSizes.set(key, size);
+    }
+  }
+  return { ...size };
 }
+
+/**
+ * Band sizes by every value they depend on. Routing, pins and bounds ask for
+ * the same caption many times per drag step, and each wrap is a full text layout.
+ */
+const bandSizes = new Map<string, BelowBandSize>();
+const BAND_SIZES_MAX = 500;
+/** Longer captions are sized each time: typing in one would store the whole text again per key. */
+const BAND_TEXT_MAX = 1000;
+let bandSizesBackend = -1;
 
 function belowTextSlotForType(_type: BelowTextType): TextSlot {
   return BELOW_TEXT_SLOT;
