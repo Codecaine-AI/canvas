@@ -86,9 +86,11 @@ describe("interaction: resize snapping", () => {
     ["ignores a line near the center", "e", { x: 253, y: 600, width: 900, height: 50 }, { x: 401, y: 175 }, { ...start, width: 301 }, []],
     ["snaps the moving edge although the fixed edge is aligned", "e", { x: 100, y: 600, width: 302, height: 50 }, { x: 401, y: 175 }, { ...start, width: 302 }, [402]],
     ["snaps a north-west corner by its own two edges", "nw", { x: 98, y: 98, width: 900, height: 900 }, { x: 99, y: 99 }, { x: 98, y: 98, width: 302, height: 152 }, [98, 98]],
+    ["leaves out a west snap below the minimum width", "w", { x: 355, y: 600, width: 900, height: 50 }, { x: 352, y: 175 }, { ...start, x: 352, width: 48 }, []],
+    ["leaves out a north snap below the minimum height", "n", { x: 600, y: 205, width: 50, height: 900 }, { x: 250, y: 202 }, { ...start, y: 202, height: 48 }, []],
   ] as const)("%s", (_name, handle, other, to, geometry, guides) => {
     const context = makeContext(makeDocument([makeObject({ id: "a", geometry: start }), makeObject({ id: "b", geometry: other })]));
-    const from = handle === "e" ? { x: 400, y: 175 } : { x: 100, y: 100 };
+    const from = { e: { x: 400, y: 175 }, w: { x: 100, y: 175 }, n: { x: 250, y: 100 }, nw: { x: 100, y: 100 } }[handle];
     const pressed = stepInteraction(IDLE_INTERACTION_STATE, down(from, { kind: "handle", objectId: "a", handle }), context);
     const moved = stepInteraction(pressed.state, move(to), context);
 

@@ -44,6 +44,8 @@ export const TextEditingStateSchema = Schema.Struct({
   /** Object whose text is being edited in place, or null when closed. */
   objectTextEditId: Schema.NullOr(Schema.String),
   objectTextEditValue: Schema.String,
+  /** An input method composes in the object text editor: the value lags behind the text on screen. */
+  objectTextComposing: Schema.Boolean,
 });
 export type TextEditingState = typeof TextEditingStateSchema.Type;
 
@@ -52,6 +54,7 @@ export const initialTextEditingState: TextEditingState = {
   labelEditValue: "",
   objectTextEditId: null,
   objectTextEditValue: "",
+  objectTextComposing: false,
 };
 
 /** The next state and the canvas actions a commit dispatches. */
@@ -67,7 +70,7 @@ export function isInlineEditorOpen(state: TextEditingState): boolean {
 
 /**
  * The editors after `loaded` replaced `before` in place. A draft the user
- * changed stays open while its target is still there, and commits later. An
+ * changed or composes in stays open while its target is still there, and commits later. An
  * untouched draft is only a copy of the old text, so it closes, as does an
  * editor whose target is gone. On another board every editor closes: the same
  * id there names another object.
@@ -81,7 +84,8 @@ export function textEditingAfterReload(
   const objectIn = (document: InteractiveCanvasDocument) => objectTextEditTarget(state, document);
   const connectionIn = (document: InteractiveCanvasDocument) =>
     document.connections.find((item) => item.id === state.labelEditConnectionId);
-  const keepsText = objectIn(loaded) && state.objectTextEditValue !== (objectIn(before)?.text ?? "");
+  const keepsText =
+    objectIn(loaded) && (state.objectTextComposing || state.objectTextEditValue !== (objectIn(before)?.text ?? ""));
   const keepsLabel = connectionIn(loaded) && state.labelEditValue !== (connectionIn(before)?.label ?? "");
   const labelled = keepsLabel ? state : cancelConnectionLabelEdit(state);
   return keepsText ? labelled : cancelObjectTextEdit(labelled);
@@ -166,7 +170,7 @@ export function openObjectTextEditor(
 ): TextEditingState {
   const object = document.objects.find((item) => item.id === objectId);
   if (object && objectDefFor(object)?.textEditing.editable === false) return state;
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "" };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextComposing: false };
 }
 
 /**
@@ -175,11 +179,16 @@ export function openObjectTextEditor(
  * object before it is in the rendered document (typing starts at once).
  */
 export function seedObjectTextEditor(state: TextEditingState, objectId: string, value: string): TextEditingState {
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: value };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextComposing: false };
 }
 
 export function changedObjectText(state: TextEditingState, value: string): TextEditingState {
   return { ...state, objectTextEditValue: value };
+}
+
+/** An input method started or ended a composition in the object text editor. */
+export function changedObjectTextComposition(state: TextEditingState, composing: boolean): TextEditingState {
+  return { ...state, objectTextComposing: composing };
 }
 
 export function commitObjectText(
@@ -189,7 +198,7 @@ export function commitObjectText(
 ): TextEditingStep {
   const objectId = state.objectTextEditId;
   if (!objectId) return { state, actions: [] };
-  const closed: TextEditingState = { ...state, objectTextEditId: null, objectTextEditValue: "" };
+  const closed = cancelObjectTextEdit(state);
   const value = state.objectTextEditValue;
   const target = document.objects.find((object) => object.id === objectId);
   // Sections keep their previous title when the editor is committed empty —
@@ -208,5 +217,5 @@ export function commitObjectText(
 }
 
 export function cancelObjectTextEdit(state: TextEditingState): TextEditingState {
-  return { ...state, objectTextEditId: null, objectTextEditValue: "" };
+  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextComposing: false };
 }

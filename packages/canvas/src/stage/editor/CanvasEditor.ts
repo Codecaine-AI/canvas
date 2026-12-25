@@ -157,6 +157,7 @@ import {
   cancelObjectTextEdit,
   changedConnectionLabel,
   changedObjectText,
+  changedObjectTextComposition,
   commitConnectionLabel,
   commitObjectText,
   initialTextEditingState,
@@ -191,7 +192,7 @@ import {
   type PipelineContext,
   type PipelineStep,
 } from "./pipeline/interaction-pipeline";
-import { advanceSectionFits, SectionFitAnimationSchema, startSectionFit } from "./section-fit-animation";
+import { advanceSectionFits, cancelSectionFits, SectionFitAnimationSchema, startSectionFit } from "./section-fit-animation";
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -374,6 +375,7 @@ export const CanvasEditorMessage = UiSchema.TaggedEnum({
   // Overlays.
   ChangedHoveredAnchor: { port: Schema.NullOr(ActivePortSchema) },
   UpdatedObjectText: { value: Schema.String },
+  ChangedObjectTextComposition: { composing: Schema.Boolean },
   CommittedObjectText: {},
   CancelledObjectText: {},
   UpdatedConnectionLabel: { value: Schema.String },
@@ -787,12 +789,21 @@ const applyHotkey = (turn: Turn, intent: CanvasHotkeyIntent): void => {
       return;
     }
     case "action": {
+      const { type } = intent.action;
+      if ((type === "canvas.undo" || type === "canvas.redo") && turn.model.sectionFits.length > 0) {
+        // A running fit is the newest edit. Undo and redo end it and put the
+        // section and its bends back, so its last frame never writes values
+        // that undo already took away.
+        const step = cancelSectionFits(turn.model.sectionFits);
+        turn.set({ sectionFits: step.fits }).dispatch(step.actions);
+        if (type === "canvas.undo") return;
+      }
       const before = turn.document;
       turn.dispatch([intent.action]);
       // An undo (or redo) took the document from under a drag or a resize.
       // The gesture ends with it: a later move would write the old gesture
       // back with no undo entry of its own.
-      const undid = intent.action.type === "canvas.undo" || intent.action.type === "canvas.redo";
+      const undid = type === "canvas.undo" || type === "canvas.redo";
       if (undid && turn.document !== before) turn.set({ pipeline: pipelineAfterUndo(turn.model.pipeline) });
       return;
     }
@@ -867,8 +878,10 @@ const transition = (turn: Turn, message: Message): void =>
     PressedStage: ({ pointerId, point }) => {
       if (turn.cameraOnly) return;
       // A press on the canvas commits an open editor. Its own blur does the
-      // same, but an editor that never took the focus sends none.
-      turn.commitObjectText().commitConnectionLabel();
+      // same, but an editor that never took the focus sends none. A
+      // composition ends with that blur, and its text arrives before it.
+      if (!turn.model.textEditing.objectTextComposing) turn.commitObjectText();
+      turn.commitConnectionLabel();
       if (turn.annotateActive) {
         turn.set({ contextMenu: null });
         const step = annotatePointerDown(turn.model.annotate, {
@@ -996,6 +1009,8 @@ const transition = (turn: Turn, message: Message): void =>
         pipeline: initialPipelineState,
         textEditing: textEditingAfterReload(turn.model.textEditing, turn.document, turn.props.document),
         sectionFits: [],
+        // On another board the menu's object id names another object.
+        contextMenu: turn.props.document.id === turn.document.id ? turn.model.contextMenu : null,
       });
       turn.dispatchUngated([{ type: "canvas.reset", document: turn.props.document }]);
     },
@@ -1051,6 +1066,9 @@ const transition = (turn: Turn, message: Message): void =>
     },
     UpdatedObjectText: ({ value }) => {
       turn.set({ textEditing: changedObjectText(turn.model.textEditing, value) });
+    },
+    ChangedObjectTextComposition: ({ composing }) => {
+      turn.set({ textEditing: changedObjectTextComposition(turn.model.textEditing, composing) });
     },
     CommittedObjectText: () => {
       turn.commitObjectText();
@@ -1417,6 +1435,7 @@ const canvasEditorView = CanvasEditorDef.view((h, model) => {
                 style,
                 sectionDepths: stageSectionDepths(board),
                 onChangeObjectText: (value) => Message.UpdatedObjectText({ value }),
+                onChangeObjectTextComposition: (composing) => Message.ChangedObjectTextComposition({ composing }),
                 onCommitObjectText: () => Message.CommittedObjectText(),
                 onCancelObjectText: () => Message.CancelledObjectText(),
                 onChangeLabel: (value) => Message.UpdatedConnectionLabel({ value }),

@@ -196,21 +196,17 @@ export function stepFromResize(
     y: affectsNorth ? "start" : affectsSouth ? "end" : undefined,
   });
 
-  let geometry = rawGeometry;
-  if (snap.dx !== 0 && (affectsWest || affectsEast)) {
-    geometry = affectsWest
-      ? { ...geometry, x: geometry.x + snap.dx, width: geometry.width - snap.dx }
-      : { ...geometry, width: geometry.width + snap.dx };
-  }
-  if (snap.dy !== 0 && (affectsNorth || affectsSouth)) {
-    geometry = affectsNorth
-      ? { ...geometry, y: geometry.y + snap.dy, height: geometry.height - snap.dy }
-      : { ...geometry, height: geometry.height + snap.dy };
-  }
-  geometry = {
-    ...geometry,
-    width: Math.max(MIN_DIRECT_RESIZE_SIZE, geometry.width),
-    height: Math.max(MIN_DIRECT_RESIZE_SIZE, geometry.height),
+  // A snap that would make the box smaller than the minimum is left out: the
+  // minimum would then push the fixed edge away.
+  const snappedWidth = rawGeometry.width + (affectsWest ? -snap.dx : affectsEast ? snap.dx : 0);
+  const snappedHeight = rawGeometry.height + (affectsNorth ? -snap.dy : affectsSouth ? snap.dy : 0);
+  const snapsX = (affectsWest || affectsEast) && snappedWidth >= MIN_DIRECT_RESIZE_SIZE;
+  const snapsY = (affectsNorth || affectsSouth) && snappedHeight >= MIN_DIRECT_RESIZE_SIZE;
+  let geometry: CanvasGeometry = {
+    x: snapsX && affectsWest ? rawGeometry.x + snap.dx : rawGeometry.x,
+    y: snapsY && affectsNorth ? rawGeometry.y + snap.dy : rawGeometry.y,
+    width: snapsX ? snappedWidth : rawGeometry.width,
+    height: snapsY ? snappedHeight : rawGeometry.height,
   };
 
   // A card note is never shorter than its text needs at the dragged width
@@ -226,10 +222,7 @@ export function stepFromResize(
   const aspect = target ? naturalAspectOf(target) : null;
   if (aspect !== null) geometry = lockResizeAspect(geometry, state.startGeometry, state.handle, aspect);
 
-  const guides = snap.guides.filter((guide) => {
-    if (guide.axis === "x") return affectsWest || affectsEast;
-    return affectsNorth || affectsSouth;
-  });
+  const guides = snap.guides.filter((guide) => (guide.axis === "x" ? snapsX : snapsY));
 
   const nextState: ResizeGesture = { ...state, hasEmitted: true };
   return {

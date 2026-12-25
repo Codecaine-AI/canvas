@@ -166,6 +166,11 @@ export function startSectionFit(
   };
 }
 
+/** Ends every running fit with no commit: each section is back as it was before its fit. */
+export function cancelSectionFits(fits: ReadonlyArray<SectionFitAnimation>): SectionFitStep {
+  return { fits: [], actions: fits.flatMap(restoreActions) };
+}
+
 /**
  * One animation frame, `deltaMs` after the previous one. Each running fit
  * moves its section to the eased in-between geometry. A fit that reached its

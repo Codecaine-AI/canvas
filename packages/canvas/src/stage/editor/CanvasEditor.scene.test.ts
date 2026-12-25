@@ -408,6 +408,99 @@ describe("CanvasEditor", () => {
       }),
     ));
 
+  test.each(["a press on the canvas", "a reload"])("scene: %s during a composition keeps the sticky editor open for the composed text", (event) =>
+    run(
+      Effect.gen(function* () {
+        const withNote = (text: string): InteractiveCanvasDocument => ({
+          ...board(),
+          objects: [{ ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" }, text }],
+          connections: [],
+        });
+        const { s } = yield* openEditor({ document: withNote("old"), documentRevision: "1" });
+        s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: true }));
+        drainEvents(s);
+
+        if (event === "a reload") reload(s, withNote("agent"));
+        else s.mounted(TrackStageInput, pointer("down", 150, 140));
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+
+        // The browser ends the composition, then the editor loses the focus.
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.Changed({ value: "composed" }));
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: false }));
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.RequestedCommit());
+        expect(changedDocument(drainEvents(s))?.objects[0]?.text).toBe("composed");
+      }),
+    ));
+
+  test("scene: loading another board closes the context menu, and a reload of the same board keeps it", () =>
+    run(
+      Effect.gen(function* () {
+        for (const [id, open] of [["another-board", false], [board().id, true]] as const) {
+          const { s } = yield* openEditor({ document: board(), documentRevision: "1" });
+          const { client, screen, world, button, modifiers } = pointer("down", 150, 140);
+          s.mounted(TrackStageInput, StageInputResult.ContextMenu({ client, screen, world, button, modifiers, hit: HIT_A }));
+          drainEvents(s);
+          reload(s, { ...board(), id });
+          const menus = [...View.nodes(s.view)].filter((node) => node._tag === "Child" && node.component === CanvasContextMenu);
+          expect(menus.length > 0).toBe(open);
+        }
+      }),
+    ));
+
+  test("scene: undo during a section fit takes back the fit only, and redo during a fit writes no older values", () =>
+    run(
+      Effect.gen(function* () {
+        const waypoints: [number, number][] = [[900, 300]];
+        const first: InteractiveCanvasDocument = {
+          ...board(),
+          objects: [
+            { id: "section", type: "section", text: "Section", geometry: { x: 0, y: 0, width: 800, height: 600 } },
+            { ...processObject("child", 96, 128), parentId: "section" },
+            processObject("d", 1000, 600),
+            processObject("b", 1000, 96),
+          ],
+          connections: [{ id: "c", from: { objectId: "section" }, to: { objectId: "b" }, waypoints }],
+        };
+        const { s } = yield* openEditor({ document: first });
+        let document = first;
+        const drain = () => (document = changedDocument(drainEvents(s)) ?? document);
+        const shown = () => [document.objects[0]!.geometry.width, document.connections[0]?.waypoints];
+        const undo = (shift = false) => {
+          s.mounted(TrackHotkeys, key("z", { meta: true, shift }));
+          drain();
+        };
+        const startFit = () => {
+          s.mounted(TrackStageInput, doubleClick(500, 500, { kind: "none" }, "section")).frame(16);
+          drain();
+          s.frame(60);
+          drain();
+          expect(document.objects[0]!.geometry.width).toBeLessThan(800);
+        };
+        // An edit before the fit: d moves.
+        const hitD: StageDomHit = { kind: "object", objectId: "d", objectType: "process" };
+        for (const [phase, y] of [["down", 620], ["move", 720], ["up", 720]] as const) {
+          s.mounted(TrackStageInput, pointer(phase, 1020, y, hitD));
+          drain();
+        }
+        const moved = document.objects[2]!.geometry;
+
+        startFit();
+        undo();
+        expect(shown()).toEqual([800, waypoints]);
+        expect(document.objects[2]!.geometry).toEqual(moved);
+        undo();
+        expect(document.objects[2]!.geometry).toEqual(first.objects[2]!.geometry);
+
+        startFit();
+        undo(true);
+        expect(document.objects[2]!.geometry).toEqual(moved);
+        expect(shown()).toEqual([800, waypoints]);
+        // The fit is over: the editor asks for no more frames.
+        expect(() => s.frame(200)).toThrow("nothing listens");
+      }),
+    ));
+
   test("scene: a new documentRevision loads the document in place and reports no document change", () =>
     run(
       Effect.gen(function* () {
