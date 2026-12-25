@@ -5,7 +5,7 @@ import { Schema, Stream } from "effect";
 import { ResolvedStyle } from "@/shared/schemas";
 import "./styles.css";
 import { OBJECT_TYPES } from "./constants";
-import { backendSwitches } from "./text-measure-version";
+import { backendSwitchesSince } from "./text-measure-version";
 import type { GalleryGroup } from "./types";
 import { buildGalleryGroups } from "./utils";
 import { GalleryCard } from "./_components/GalleryCard";
@@ -53,7 +53,7 @@ export const GalleryPage = Html.component({
   subscriptions: () => [
     Subscription.make(
       "text-measure-backend",
-      backendSwitches.pipe(Stream.map(() => GalleryPageMessage.SwitchedTextMeasureBackend())),
+      backendSwitchesSince(() => built?.version ?? switchCount()).pipe(Stream.map(() => GalleryPageMessage.SwitchedTextMeasureBackend())),
     ),
   ],
   view: (h) =>
