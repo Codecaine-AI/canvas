@@ -1,3 +1,4 @@
+import { backendSwitches as switchCount } from "@codecaine-ai/text-measure";
 import { Subscription, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema, Stream } from "effect";
@@ -25,6 +26,7 @@ export const GalleryPageMessage = UiSchema.TaggedEnum({
   SwitchedTextMeasureBackend: {},
 });
 
+/** The tiles, and the backend switch count they were built at. The page can be closed when a switch comes. */
 let built: { readonly version: number; readonly groups: ReadonlyArray<GalleryGroup> } | undefined;
 
 /**
@@ -32,7 +34,8 @@ let built: { readonly version: number; readonly groups: ReadonlyArray<GalleryGro
  * (belowExtendedBoundsPx): build them again when the measuring backend
  * switches (the bundled fonts finished loading).
  */
-const groupsFor = (version: number): ReadonlyArray<GalleryGroup> => {
+const currentGroups = (): ReadonlyArray<GalleryGroup> => {
+  const version = switchCount();
   if (built === undefined || built.version !== version) built = { version, groups: buildGalleryGroups() };
   return built.groups;
 };
@@ -53,7 +56,7 @@ export const GalleryPage = Html.component({
       backendSwitches.pipe(Stream.map(() => GalleryPageMessage.SwitchedTextMeasureBackend())),
     ),
   ],
-  view: (h, model) =>
+  view: (h) =>
     h.div.class("flex flex-col gap-6").children(
       h.p.class("text-ui-lg text-muted-foreground").children(
         `${OBJECT_TYPES.length} object types rendered through the real canvas viewer`,
@@ -63,7 +66,7 @@ export const GalleryPage = Html.component({
         // A track never wider than the lane, so a narrow window does not scroll sideways.
         .style({ gridTemplateColumns: "repeat(auto-fill, minmax(min(320px, 100%), 1fr))" })
         .children(
-          groupsFor(model.measureVersion).map((group) =>
+          currentGroups().map((group) =>
             GalleryCard(h, { group, canvasStyle: h.props.canvasStyle }).key(group.id)
           ),
         ),
