@@ -237,24 +237,49 @@ function readMarkdownSource(root: HTMLElement): {
   };
 }
 
-/**
- * Remembers the nodes the view rendered below `root`. The returned function
- * puts them back, the same nodes with the same text, so that the next render
- * updates the tree it knows and not what the browser made of it.
- */
-function keepRenderedNodes(root: Node): () => void {
-  const children = Array.from(root.childNodes);
-  const data = root.nodeType === TEXT_NODE ? (root as Text).data : null;
-  const restores = children.map(keepRenderedNodes);
-  return () => {
-    if (data !== null) {
-      if ((root as Text).data !== data) (root as Text).data = data;
-      return;
-    }
-    const unchanged = root.childNodes.length === children.length && children.every((child, index) => root.childNodes.item(index) === child);
-    if (!unchanged) (root as Element).replaceChildren(...children);
-    for (const restore of restores) restore();
+/** The nodes the view drew below an editor, kept while the browser writes over them. */
+interface DrawnNodes {
+  /** The browser changed text only: each element still has the children the view gave it. */
+  readonly intact: () => boolean;
+  /** Puts the view's nodes back, with the text of `markdown`, so the next draw updates the tree it knows. */
+  readonly restore: (markdown: StickyMarkdownDocument) => void;
+}
+
+function keepDrawnNodes(root: HTMLElement): DrawnNodes {
+  const kept: Array<readonly [Element, ReadonlyArray<ChildNode>]> = [];
+  const keep = (element: Element) => {
+    let texts = 0;
+    // The view writes text into leaves only, one node each. Other text is the
+    // browser's, from a composition that was open when the view drew.
+    const children = Array.from(element.childNodes).filter((child) =>
+      child.nodeType !== TEXT_NODE || (child as Text).data === "" || (isLeaf(element) && (texts += 1) === 1));
+    kept.push([element, children]);
+    for (const child of children) if (child.nodeType === ELEMENT_NODE) keep(child as Element);
   };
+  keep(root);
+  const intact = ([element, children]: (typeof kept)[number]) =>
+    element.childNodes.length === children.length && children.every((child, index) => element.childNodes.item(index) === child);
+  return {
+    intact: () => kept.every(intact),
+    restore: (markdown) => {
+      for (const entry of kept) if (!intact(entry)) entry[0].replaceChildren(...entry[1]);
+      for (const leaf of markdown.leaves) {
+        const text = leafElementForKey(root, leaf.key)?.firstChild;
+        if (text?.nodeType === TEXT_NODE && (text as Text).data !== leaf.text) (text as Text).data = leaf.text;
+      }
+    },
+  };
+}
+
+/** Whether the leaves on screen are the ones the view draws for `markdown`, with the same text. */
+function showsMarkdown(root: HTMLElement, markdown: StickyMarkdownDocument): boolean {
+  const leaves = root.querySelectorAll<HTMLElement>(`[${LEAF_KEY_ATTR}]`);
+  return leaves.length === markdown.leaves.length &&
+    markdown.leaves.every((leaf, index) => {
+      const element = leaves.item(index);
+      return element.getAttribute(LEAF_KEY_ATTR) === leaf.key && element.textContent === leaf.text;
+    }) &&
+    readMarkdownSource(root).source === markdown.source;
 }
 
 function normalizeCollapsedSelection(
@@ -308,12 +333,16 @@ export const TrackMarkdownEditing = Mount.makeStream(
         let selection: StickyMarkdownSelection = { start: 0, end: 0 };
         let desired: StickyMarkdownSelection | null = null;
         let composing = false;
-        /** Puts back the nodes the view rendered, as they were when the composition started. */
-        let restoreRendered = () => {};
+        /** The view's nodes since a composition wrote over them, until the next draw. */
+        let drawn: DrawnNodes | null = null;
+        /** The source the screen shows: `rendered`, or a composition's own text that the next draw keeps. */
+        let shown = rendered;
+        /** The view drew while the composition was open. */
+        let redrawn = false;
         /**
          * Where the composed text goes in the source, and the text so far. Null
          * when the text on screen is read instead: the caret stands in text
-         * that is drawn, and the input method can take that text up again.
+         * that is on screen, and the input method can take that text up again.
          */
         let replacing: { readonly source: string; readonly selection: StickyMarkdownSelection; text: string | null } | null = null;
 
@@ -339,12 +368,28 @@ export const TrackMarkdownEditing = Mount.makeStream(
           return normalizeCollapsedSelection(renderedDocument, currentDomSelection(node, selection), 0);
         };
 
+        const restoreDrawn = () => {
+          drawn?.restore(renderedDocument);
+          drawn = null;
+          shown = rendered;
+        };
+
+        /** A typed edit: the source takes it, so the view needs its own nodes for the next draw. */
+        const applyTyped = (edit: (selection: StickyMarkdownSelection) => { source: string; selection: StickyMarkdownSelection }) => {
+          const result = edit(readSelection());
+          const wasDrawn = drawn === null;
+          restoreDrawn();
+          applyEditResult(result);
+          // An edit that brings the drawn source back draws nothing.
+          if (!wasDrawn && !pending()) restoreDomSelection(node, renderedDocument, selection);
+        };
+
         const applyEdit = (edit: StickyMarkdownEdit) => {
-          applyEditResult(applyStickyMarkdownEdit(source, readSelection(), edit));
+          applyTyped((at) => applyStickyMarkdownEdit(source, at, edit));
         };
 
         const applyIndent = (delta: 1 | -1) => {
-          applyEditResult(applyStickyMarkdownIndent(source, readSelection(), delta));
+          applyTyped((at) => applyStickyMarkdownIndent(source, at, delta));
         };
 
         const reconcileDomMutation = () => {
@@ -354,7 +399,7 @@ export const TrackMarkdownEditing = Mount.makeStream(
           const read = readMarkdownSource(node);
           // Nothing changed on screen, such as an `input` after the
           // composition was already read.
-          if (read.source === rendered) return;
+          if (read.source === shown) return;
           const range = documentSelection(node);
           const at = range && range.rangeCount > 0 ? range.getRangeAt(0) : null;
           const start = at && node.contains(at.startContainer) ? read.offsetOf(at.startContainer, at.startOffset) : null;
@@ -365,6 +410,7 @@ export const TrackMarkdownEditing = Mount.makeStream(
 
         const onBeforeInput = (event: Event) => {
           const input = event as InputEvent;
+          if (!input.isComposing && dropped()) finishComposition();
           if (composing || input.isComposing) return;
           let edit: StickyMarkdownEdit | null = null;
           if (input.inputType === "insertText") {
@@ -386,25 +432,33 @@ export const TrackMarkdownEditing = Mount.makeStream(
         const onInput = () => {
           if (!composing) reconcileDomMutation();
         };
+        /**
+         * A draw can wipe the open composition off the screen. The browser then
+         * drops it and reports no end, and its text comes again as a new
+         * composition or a typed key.
+         */
+        const dropped = () => composing && redrawn && readMarkdownSource(node).source === rendered;
         const onCompositionStart = () => {
-          // A second start with no end between them: the first one still counts.
-          if (!composing) {
-            restoreRendered = keepRenderedNodes(node);
-            const selected = readSelection();
-            // An edit that is not drawn yet is not on screen, so it cannot be read there.
-            replacing = selected.start === selected.end && !pending() ? null : { source, selection: selected, text: null };
-          }
+          // A second start with no end between them.
+          finishComposition();
+          const selected = readSelection();
+          replacing = selected.start === selected.end && shown === source ? null : { source, selection: selected, text: null };
+          drawn ??= keepDrawnNodes(node);
           composing = true;
+          redrawn = false;
         };
         const onCompositionUpdate = (event: Event) => {
           const text = (event as CompositionEvent).data;
           if (replacing && typeof text === "string") replacing.text = text;
         };
-        /** Takes the composed text into the source, and gives the view its own nodes back. */
-        const finishComposition = () => {
+        /** Takes the composed text into the source, and leaves the screen ready for the next draw. */
+        const finishComposition = (ended = false) => {
           if (!composing) return;
+          const lost = !ended && dropped();
           composing = false;
-          if (replacing && replacing.text !== null && replacing.source === source) {
+          if (lost) {
+            // Nothing is left on screen to take.
+          } else if (replacing && replacing.text !== null && replacing.source === source) {
             // A browser can write over a selection in the wrong place, such as
             // twice on the next line. So the source takes the text, as it does
             // for a typed key. No text means that the composition was
@@ -416,18 +470,20 @@ export const TrackMarkdownEditing = Mount.makeStream(
             reconcileDomMutation();
           }
           replacing = null;
-          restoreRendered();
-          restoreRendered = () => {};
+          // Text that already looks as the next draw makes it stays: a next
+          // composition can start on it before that draw.
+          if (drawn?.intact() && showsMarkdown(node, parseStickyMarkdown(source))) shown = source;
+          else restoreDrawn();
+          if (!pending()) drawn = null;
         };
         const onCompositionEnd = (event: Event) => {
           // The end names the text that the user confirmed. But over a selection
           // that crosses a line, Chromium can lose track of its own text and
-          // report a line break or nothing: the last update was right then.
+          // report a line break: the last update was right then.
           const acrossLines = replacing !== null && source.slice(replacing.selection.start, replacing.selection.end).includes("\n");
-          const ended = (event as CompositionEvent).data;
-          const lost = acrossLines && replacing?.text !== null && (!ended || ended.includes("\n"));
-          if (!lost) onCompositionUpdate(event);
-          finishComposition();
+          const wrong = acrossLines && replacing?.text !== null && (event as CompositionEvent).data?.includes("\n");
+          if (!wrong) onCompositionUpdate(event);
+          finishComposition(true);
           // A cancelled composition renders nothing new: put the caret back now.
           if (!pending()) restoreDomSelection(node, renderedDocument, selection);
         };
@@ -518,12 +574,22 @@ export const TrackMarkdownEditing = Mount.makeStream(
             if (next.source === rendered) return;
             rendered = next.source;
             renderedDocument = parseStickyMarkdown(rendered);
-            // An edit from right before a composition: these are its nodes now.
-            if (composing) restoreRendered = keepRenderedNodes(node);
+            shown = rendered;
+            drawn = null;
+            if (composing) {
+              // An edit from right before the composition is drawn only now.
+              drawn = keepDrawnNodes(node);
+              redrawn = true;
+            } else if (!showsMarkdown(node, renderedDocument)) {
+              // The browser's own text is still there, in a leaf the view had no reason to draw again.
+              keepDrawnNodes(node).restore(renderedDocument);
+            }
             // A source the editor did not type (a later edit is still on its
             // way, or the value came from elsewhere) keeps the newest base.
             if (!pending() || source === rendered) source = rendered;
             if (pending() || desired === null) return;
+            // The caret belongs to a composition that is still on screen.
+            if (composing && !dropped()) return;
             const wanted = desired;
             desired = null;
             const normalized = normalizeCollapsedSelection(renderedDocument, wanted, 0);
