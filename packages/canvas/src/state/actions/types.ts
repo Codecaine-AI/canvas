@@ -245,6 +245,7 @@ export type CanvasAction =
       type: "canvas.updateConnection";
       connectionId: string;
       patch: Partial<Omit<InteractiveCanvasConnection, "id">>;
+      recordHistory?: boolean;
     }
   | {
       type: "canvas.deleteConnection";

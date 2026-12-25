@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { CanvasAction } from "../../../state/actions";
+import { createInteractiveCanvasState, reduceInteractiveCanvasState, type CanvasAction } from "../../../state/actions";
 import { sectionFitGeometry } from "../../../state/geometry";
 import type { InteractiveCanvasDocument } from "../../../state/schema";
 import { advanceSectionFits, startSectionFit } from "../section-fit-animation";
@@ -102,5 +102,36 @@ describe("section fit animation", () => {
     expect(geometryOf(restarted.actions[0])).toEqual(original);
     expect(restarted.fits).toHaveLength(1);
     expect(restarted.fits[0]).toMatchObject({ originalGeometry: original, elapsedMs: null });
+  });
+
+  it.each([
+    ["a full run", [16, 90, 90]],
+    ["a run restarted midway", [16, 90, "restart", 16, 90, 90]],
+  ] as const)("one undo after %s brings back the section and its connector's manual bends", (_name, steps) => {
+    const waypoints: Array<[number, number]> = [[900, 300], [900, 700]];
+    const start: InteractiveCanvasDocument = {
+      ...board(),
+      objects: [
+        ...board().objects,
+        { id: "outside", type: "process", text: "Outside", geometry: { x: 1000, y: 700, width: 160, height: 96 } },
+      ],
+      connections: [{ id: "c", from: { objectId: "section" }, to: { objectId: "outside" }, waypoints }],
+    };
+    let state = createInteractiveCanvasState(start);
+    let fits = startSectionFit([], state.document, "section", { animate: true }).fits;
+    for (const step of steps) {
+      const next =
+        step === "restart"
+          ? startSectionFit(fits, state.document, "section", { animate: true })
+          : advanceSectionFits(fits, step);
+      fits = next.fits;
+      state = next.actions.reduce(reduceInteractiveCanvasState, state);
+    }
+    expect(fits).toEqual([]);
+    expect(state.history.past).toHaveLength(1);
+
+    const undone = reduceInteractiveCanvasState(state, { type: "canvas.undo" }).document;
+    expect(undone.objects[0]?.geometry).toEqual(original);
+    expect(undone.connections[0]?.waypoints).toEqual(waypoints);
   });
 });

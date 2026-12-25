@@ -227,8 +227,8 @@ export function handleUpdateConnection(
       connection.id === action.connectionId ? updatedConnection : connection,
     ),
   };
-  return withHistory(state, document, {
-    source: "human",
+  const lastChange = {
+    source: "human" as const,
     summary: endpointsChanged
       ? "Reconnected connector"
       : labelOnlyChanged
@@ -237,7 +237,10 @@ export function handleUpdateConnection(
     changedObjectIds: [],
     changedConnectionIds: [action.connectionId],
     changedAnnotationIds: [],
-  });
+  };
+  return action.recordHistory === false
+    ? { ...state, document, lastChange }
+    : withHistory(state, document, lastChange);
 }
 
 export function handleDeleteConnection(

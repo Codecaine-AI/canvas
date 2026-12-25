@@ -20,7 +20,7 @@ import { Schema } from "effect";
 import type { CanvasAction } from "../../state/actions";
 import { sectionFitGeometry } from "../../state/geometry";
 import type { CanvasGeometry, InteractiveCanvasDocument } from "../../state/schema";
-import { CanvasGeometrySchema } from "../../state/schema/schemas";
+import { CanvasConnectionSchema, CanvasGeometrySchema } from "../../state/schema/schemas";
 
 const SECTION_FIT_ANIMATION_MS = 180;
 
@@ -29,6 +29,8 @@ export const SectionFitAnimationSchema = Schema.Struct({
   sectionId: Schema.String,
   /** The section's geometry before the fit: what a cancel restores, and what the commit starts from. */
   originalGeometry: CanvasGeometrySchema,
+  /** The section's connectors with manual bends, before the fit: the live frames drop the bends. */
+  bentConnections: Schema.Array(CanvasConnectionSchema),
   targetGeometry: CanvasGeometrySchema,
   padding: Schema.UndefinedOr(Schema.Number),
   durationMs: Schema.Number,
@@ -87,6 +89,21 @@ function geometryFrame(sectionId: string, geometry: CanvasGeometry): CanvasActio
   };
 }
 
+/** Puts the section and its connectors' manual bends back as they were before the fit. */
+function restoreActions(fit: SectionFitAnimation): ReadonlyArray<CanvasAction> {
+  return [
+    geometryFrame(fit.sectionId, fit.originalGeometry),
+    ...fit.bentConnections.map(
+      (connection): CanvasAction => ({
+        type: "canvas.updateConnection",
+        connectionId: connection.id,
+        patch: { waypoints: connection.waypoints },
+        recordHistory: false,
+      }),
+    ),
+  ];
+}
+
 function fitCommit(sectionId: string, padding: number | undefined): CanvasAction {
   return padding === undefined
     ? { type: "canvas.fitSectionToChildren", sectionId }
@@ -107,7 +124,7 @@ export function startSectionFit(
 ): SectionFitStep {
   const running = fits.find((fit) => fit.sectionId === sectionId);
   const others = running ? fits.filter((fit) => fit !== running) : fits;
-  const restore: ReadonlyArray<CanvasAction> = running ? [geometryFrame(sectionId, running.originalGeometry)] : [];
+  const restore: ReadonlyArray<CanvasAction> = running ? restoreActions(running) : [];
 
   const section = document.objects.find((object) => object.id === sectionId);
   if (!section || section.type !== "section") return { fits: others, actions: restore };
@@ -127,10 +144,23 @@ export function startSectionFit(
     return { fits: others, actions: [...restore, fitCommit(sectionId, options.padding)] };
   }
 
+  const bentConnections =
+    running?.bentConnections ??
+    document.connections.filter(
+      ({ from, to, waypoints }) => waypoints?.length && (from.objectId === sectionId || to.objectId === sectionId),
+    );
   return {
     fits: [
       ...others,
-      { sectionId, originalGeometry, targetGeometry, padding: options.padding, durationMs, elapsedMs: null },
+      {
+        sectionId,
+        originalGeometry,
+        bentConnections,
+        targetGeometry,
+        padding: options.padding,
+        durationMs,
+        elapsedMs: null,
+      },
     ],
     actions: restore,
   };
@@ -139,8 +169,8 @@ export function startSectionFit(
 /**
  * One animation frame, `deltaMs` after the previous one. Each running fit
  * moves its section to the eased in-between geometry. A fit that reached its
- * end puts the original geometry back and commits the fit, so undo sees one
- * step from the original to the fitted section.
+ * end puts the original geometry and connector bends back and commits the
+ * fit, so undo sees one step from the original to the fitted section.
  */
 export function advanceSectionFits(fits: ReadonlyArray<SectionFitAnimation>, deltaMs: number): SectionFitStep {
   if (fits.length === 0) return { fits, actions: [] };
@@ -155,7 +185,7 @@ export function advanceSectionFits(fits: ReadonlyArray<SectionFitAnimation>, del
       next.push({ ...fit, elapsedMs });
       continue;
     }
-    actions.push(geometryFrame(fit.sectionId, fit.originalGeometry), fitCommit(fit.sectionId, fit.padding));
+    actions.push(...restoreActions(fit), fitCommit(fit.sectionId, fit.padding));
   }
   return { fits: next, actions };
 }
