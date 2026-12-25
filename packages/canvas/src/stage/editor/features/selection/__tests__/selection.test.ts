@@ -1,20 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import {
   IDLE_INTERACTION_STATE,
-  MIN_DIRECT_RESIZE_SIZE,
-  RESIZE_HANDLES,
-  applyResizeHandle,
-  cancelInteraction,
   stepInteraction,
   type CanvasAction,
   type CanvasPointerEvent,
   type CanvasSelection,
   type InteractionContext,
-  type InteractionState,
   type InteractiveCanvasConnection,
   type InteractiveCanvasDocument,
   type InteractiveCanvasObject,
-  type ResizeHandle,
 } from "../../../../../index";
 
 /** Selection slice gesture routing and drag-select coverage. */
@@ -88,13 +82,6 @@ function updateGeometriesActions(actions: CanvasAction[]) {
   return actions.filter(
     (action): action is Extract<CanvasAction, { type: "canvas.updateObjectGeometries" }> =>
       action.type === "canvas.updateObjectGeometries",
-  );
-}
-
-function reconcileSectionActions(actions: CanvasAction[]) {
-  return actions.filter(
-    (action): action is Extract<CanvasAction, { type: "canvas.reconcileSectionMembership" }> =>
-      action.type === "canvas.reconcileSectionMembership",
   );
 }
 
