@@ -451,6 +451,22 @@ describe("SelectionToolbar connector current-value icons", () => {
     );
     expect(layer.node.querySelector("[data-selection-toolbar]")).not.toBe(firstToolbar);
   });
+
+  it("keeps a flyout closed when the selection comes back to where it was open", async () => {
+    const first = connectorLayerProps({ signature: "connector:connection-a:" });
+    const second = connectorLayerProps({
+      signature: "connector:connection-b:",
+      selectedConnection: connection({ id: "connection-b" }),
+    });
+    const layer = await mountLayer(first);
+    fireEvent.click(actionButton(layer.node, "color"));
+    await settle();
+    expect(actionButton(layer.node, "color").getAttribute("aria-expanded")).toBe("true");
+
+    await layer.setProps(second);
+    await layer.setProps(first);
+    expect(actionButton(layer.node, "color").getAttribute("aria-expanded")).toBe("false");
+  });
 });
 
 function sectionToolbarDocumentWithGeometry(
