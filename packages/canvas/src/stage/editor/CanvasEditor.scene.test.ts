@@ -189,6 +189,34 @@ describe("CanvasEditor", () => {
       }),
     ));
 
+  test.each([
+    ["drag", HIT_A],
+    ["resize", { kind: "handle", objectId: "a", handle: "se" } satisfies StageDomHit],
+  ] as const)("scene: undo during a %s takes the whole gesture back, and only that gesture", (_name, hit) =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        let document = board();
+        const send = (...results: ReadonlyArray<ReturnType<typeof pointer> | "undo">) => {
+          for (const result of results) {
+            if (result === "undo") s.mounted(TrackHotkeys, key("z", { meta: true }));
+            else s.mounted(TrackStageInput, result);
+            document = changedDocument(drainEvents(s)) ?? document;
+          }
+          return document.objects.map((object) => object.geometry);
+        };
+        const hitB: StageDomHit = { kind: "object", objectId: "b", objectType: "process" };
+        const [startA, startB] = send();
+        const [, editedB] = send(pointer("down", 500, 120, hitB), pointer("move", 500, 520, hitB), pointer("up", 500, 520, hitB));
+        expect(editedB).not.toEqual(startB);
+
+        send(pointer("down", 150, 140, hit), pointer("move", 310, 300, hit));
+        expect(send("undo", pointer("move", 330, 330, hit), pointer("up", 330, 330, hit))).toEqual([startA!, editedB!]);
+        // The edit before the gesture is still its own step.
+        expect(send("undo")).toEqual([startA!, startB!]);
+      }),
+    ));
+
   test("scene: the selection toolbar's measured size outlives a drag", () =>
     run(
       Effect.gen(function* () {

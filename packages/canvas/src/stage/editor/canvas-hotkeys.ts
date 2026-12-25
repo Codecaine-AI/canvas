@@ -24,7 +24,8 @@
  *   Cmd/Ctrl-V     paste the in-memory clipboard via canvas.addObjects
  *   Arrow keys     canvas.moveSelection by 1 world unit (snap: false);
  *                  Shift+Arrow moves by CANVAS_GRID_SIZE (16) instead
- *   Cmd/Ctrl-Z     canvas.undo
+ *   Cmd/Ctrl-Z     canvas.undo; during a drag or resize it takes the gesture
+ *                  back and ends it
  *   Shift-Cmd/Ctrl-Z   canvas.redo
  *   Escape         cancel the active interaction gesture, else close an open
  *                  context menu, else exit annotation mode, else exit

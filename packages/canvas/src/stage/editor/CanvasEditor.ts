@@ -170,6 +170,7 @@ import { InteractionFeedbackScreen, InteractionFeedbackWorld } from "./pipeline/
 import {
   initialPipelineState,
   isSelectionDrag,
+  pipelineAfterUndo,
   pipelineCancel,
   pipelineDoubleClick,
   pipelineEdgePan,
@@ -759,9 +760,16 @@ const applyHotkey = (turn: Turn, intent: CanvasHotkeyIntent): void => {
       }
       return;
     }
-    case "action":
+    case "action": {
+      const before = turn.document;
       turn.dispatch([intent.action]);
+      // An undo (or redo) took the document from under a drag or a resize.
+      // The gesture ends with it: a later move would write the old gesture
+      // back with no undo entry of its own.
+      const undid = intent.action.type === "canvas.undo" || intent.action.type === "canvas.redo";
+      if (undid && turn.document !== before) turn.set({ pipeline: pipelineAfterUndo(turn.model.pipeline) });
       return;
+    }
     case "dock-tool":
       if (intent.tool === "shapes") turn.toggleShapesPanel();
       turn.selectDockTool(intent.tool);

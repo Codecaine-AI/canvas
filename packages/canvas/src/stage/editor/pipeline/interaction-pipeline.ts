@@ -481,6 +481,13 @@ export function pipelineCancel(state: InteractionPipelineState): PipelineStep {
   };
 }
 
+/** Ends a move or resize after an undo or redo, with no restore: the document is already the one to keep. */
+export function pipelineAfterUndo(state: InteractionPipelineState): InteractionPipelineState {
+  const { kind } = state.interaction;
+  if (kind !== "move" && kind !== "resize") return state;
+  return { ...state, interaction: IDLE_INTERACTION_STATE, overlay: {}, gesture: null };
+}
+
 /**
  * The edge auto-pan of this animation frame: while the gesture is a drag and
  * its pointer sits inside the stage-edge band, the delta to pan the viewport
