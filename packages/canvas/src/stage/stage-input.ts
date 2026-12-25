@@ -496,6 +496,7 @@ function trackStageInput(
 
   const stopPan = () => {
     panCoalescer.cancel();
+    pendingPan = { dx: 0, dy: 0 };
     if (!panState) return;
     releasePanCapture();
     panState = null;
