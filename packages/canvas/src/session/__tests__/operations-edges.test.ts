@@ -53,7 +53,7 @@ function rowCard(id: string, x: number, y: number): InteractiveCanvasObject {
 }
 
 /** Two entity cards with e1 from row r1 of runs to row r2 of sessions. */
-function rowSession(): Session {
+function rowSession(waypoints?: [number, number][]): Session {
   return makeTestSession(makeDocument(
     [
       box("frame", 0, 0, 1400, 900, "section"),
@@ -64,6 +64,7 @@ function rowSession(): Session {
       id: "e1",
       from: { objectId: "runs", rowId: "r1", anchor: "right" },
       to: { objectId: "sessions", rowId: "r2", anchor: "left" },
+      ...(waypoints ? { waypoints } : {}),
     }],
   ), ["frame"]);
 }
@@ -205,6 +206,19 @@ describe("change_connection", () => {
     });
     expect(repoint.isError).toBeUndefined();
     expect(edgeOf(anchored).waypoints).toBeUndefined();
+  });
+
+  test("a stored route is dropped when an end moves to another row of its card", () => {
+    const session = rowSession([[500, 160], [500, 420]]);
+
+    const result = runOp(session, "change_connection", {
+      id: "e1",
+      patch: { from: { objectId: "runs", rowId: "r3", anchor: "right" } },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(edgeOf(session).waypoints).toBeUndefined();
+    expect(result.text).toContain("manual waypoints dropped");
   });
 
   test("an end repointed onto the other end's object makes a self-loop", () => {
