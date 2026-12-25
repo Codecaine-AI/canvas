@@ -186,8 +186,12 @@ const DEFAULT_CONTENT_FIT_PADDING_PX = 16;
 // Small pure helpers
 // ---------------------------------------------------------------------------
 
+/** Characters XML 1.0 cannot hold, not even escaped: one makes a parser refuse the whole file. */
+const NON_XML_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g;
+
 function escapeXml(value: string): string {
   return value
+    .replace(NON_XML_CHARACTERS, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
