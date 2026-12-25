@@ -80,6 +80,12 @@ afterAll(async () => {
   rmSync(work, { recursive: true, force: true });
 });
 
+// The same act has another key on macOS: there Control+A goes to the start of
+// the paragraph, and Home and End scroll.
+const KEY = process.platform === "darwin"
+  ? { all: "Meta+a", lineEnd: "Meta+ArrowRight", start: "Meta+ArrowUp", end: "Meta+ArrowDown", undo: "Meta+z" }
+  : { all: "Control+a", lineEnd: "End", start: "Control+Home", end: "Control+End", undo: "Control+z" };
+
 type Probe = { __t: { saved(): Array<string> } };
 const saved = (tab: Page) => tab.evaluate(() => (globalThis as unknown as Probe).__t.saved());
 
@@ -94,13 +100,13 @@ const NOTES = [
 ] as const;
 
 test.each(NOTES)("composed text in the note %j is saved once, whatever way the user leaves", async (text, atEnd, overAll) => {
-  const ways = (["End", "Control+a"] as const).flatMap((caret) =>
+  const ways = (["end", "all"] as const).flatMap((caret) =>
     (["confirmed", "open"] as const).flatMap((state) =>
       (["the canvas", "outside", "Escape"] as const).flatMap((exit) =>
         [true, false].map((ends) => ({ caret, state, exit, ends })))));
   const check = async ({ caret, state, exit, ends }: (typeof ways)[number]) => {
     const way = JSON.stringify({ caret, state, exit, ends });
-    const expected = caret === "End" ? atEnd : overAll;
+    const expected = caret === "end" ? atEnd : overAll;
     const tab = await browser.newPage();
     tab.setDefaultTimeout(5_000);
     const errors: Array<string> = [];
@@ -110,8 +116,8 @@ test.each(NOTES)("composed text in the note %j is saved once, whatever way the u
       await tab.waitForFunction(() => "__t" in globalThis);
       await tab.dblclick('[data-canvas-object-id="note"]');
       await tab.click("[role=textbox]");
-      await tab.keyboard.press("Control+End");
-      await tab.keyboard.press(caret);
+      await tab.keyboard.press(KEY.end);
+      if (caret === "all") await tab.keyboard.press(KEY.all);
       const input = await tab.context().newCDPSession(tab);
       await input.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
       await input.send("Input.imeSetComposition", { text: "にほ", selectionStart: 2, selectionEnd: 2 });
@@ -138,7 +144,7 @@ test.each(NOTES)("composed text in the note %j is saved once, whatever way the u
       // Time for a second save to show.
       await tab.waitForTimeout(80);
       expect(await saved(tab), way).toEqual([expected]);
-      await tab.keyboard.press("Control+z");
+      await tab.keyboard.press(KEY.undo);
       await tab.waitForFunction(() => (globalThis as unknown as Probe).__t.saved().length > 1);
       expect(await saved(tab), way).toEqual([expected, text]);
       expect(errors, way).toEqual([]);
@@ -160,7 +166,7 @@ test("typing and a second composition after a confirmed one land where the caret
     await tab.waitForFunction(() => "__t" in globalThis);
     await tab.dblclick('[data-canvas-object-id="note"]');
     await tab.click("[role=textbox]");
-    await tab.keyboard.press("Control+a");
+    await tab.keyboard.press(KEY.all);
     const input = await tab.context().newCDPSession(tab);
     const compose = async (text: string, source: string) => {
       await input.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
@@ -180,7 +186,7 @@ test("typing and a second composition after a confirmed one land where the caret
   }
 }, 30_000);
 
-test.each([["End", "abc한글이"], ["Control+a", "한글이"]] as const)("compositions that follow each other before the page can draw all land in order (%s)", async (caret, expected) => {
+test.each([["end", "abc한글이"], ["all", "한글이"]] as const)("compositions that follow each other before the page can draw all land in order (%s)", async (caret, expected) => {
   const tab = await browser.newPage();
   tab.setDefaultTimeout(5_000);
   try {
@@ -188,7 +194,7 @@ test.each([["End", "abc한글이"], ["Control+a", "한글이"]] as const)("compo
     await tab.waitForFunction(() => "__t" in globalThis);
     await tab.dblclick('[data-canvas-object-id="note"]');
     await tab.click("[role=textbox]");
-    await tab.keyboard.press(caret);
+    await tab.keyboard.press(KEY[caret]);
     const input = await tab.context().newCDPSession(tab);
     // The page is busy while the keys arrive.
     const busy = tab.evaluate(() => {
@@ -220,7 +226,7 @@ test("Korean typed at speed keeps every syllable when the page draws in the midd
       await tab.waitForFunction(() => "__t" in globalThis);
       await tab.dblclick('[data-canvas-object-id="note"]');
       await tab.click("[role=textbox]");
-      await tab.keyboard.press("End");
+      await tab.keyboard.press(KEY.lineEnd);
       const input = await tab.context().newCDPSession(tab);
       const sent: Array<Promise<unknown>> = [];
       for (const [index, key] of keys.entries()) {
@@ -264,7 +270,7 @@ test("a composition right after a key replaced formatted text does not break the
     await tab.waitForFunction(() => "__t" in globalThis);
     await tab.dblclick('[data-canvas-object-id="note"]');
     await tab.click("[role=textbox]");
-    await tab.keyboard.press("End");
+    await tab.keyboard.press(KEY.lineEnd);
     for (let i = 0; i < 3; i += 1) await tab.keyboard.press("ArrowLeft");
     for (let i = 0; i < 3; i += 1) await tab.keyboard.press("Shift+ArrowLeft");
     const input = await tab.context().newCDPSession(tab);
@@ -286,6 +292,65 @@ test("a composition right after a key replaced formatted text does not break the
   }
 }, 30_000);
 
+// What macOS makes of its own editing keys: Chromium takes the command on every system.
+const MAC_KEYS = [
+  ["Control+A", { key: "a", code: "KeyA", modifiers: 2 }, "moveToBeginningOfParagraph", "yabc日本"],
+  ["Control+E", { key: "e", code: "KeyE", modifiers: 2 }, "moveToEndOfParagraph", "abc日本y"],
+  ["Control+K", { key: "k", code: "KeyK", modifiers: 2 }, "deleteToEndOfParagraph", "abc日本y"],
+  ["Command+A", { key: "a", code: "KeyA", modifiers: 4 }, "selectAll", "y"],
+  ["Command+Left", { key: "ArrowLeft", code: "ArrowLeft", modifiers: 4 }, "moveToLeftEndOfLine", "yabc日本"],
+  ["Option+Right", { key: "ArrowRight", code: "ArrowRight", modifiers: 1 }, "moveWordRight", "abc日本y"],
+] as const;
+
+test.each(MAC_KEYS)("the macOS key %s during or after a composition saves the text once", async (_name, key, command, expected) => {
+  // Over a whole note, a key before the draw has no effect: the page does not show the text yet.
+  const cases = [
+    { text: "abc", all: false, when: "open", expected },
+    { text: "abc", all: false, when: "drawn", expected },
+    { text: "# head\nbody", all: true, when: "before the draw", expected: "日本y" },
+  ] as const;
+  for (const { text, all, when, expected: saves } of cases) {
+    const tab = await browser.newPage();
+    tab.setDefaultTimeout(5_000);
+    try {
+      await tab.goto(`${address}?text=${encodeURIComponent(text)}`);
+      await tab.waitForFunction(() => "__t" in globalThis);
+      await tab.dblclick('[data-canvas-object-id="note"]');
+      await tab.click("[role=textbox]");
+      await tab.keyboard.press(KEY.end);
+      if (all) await tab.keyboard.press(KEY.all);
+      await tab.waitForTimeout(40);
+      const input = await tab.context().newCDPSession(tab);
+      const press = async () => {
+        await input.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key, commands: [command] });
+        await input.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+      };
+      await input.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+      await input.send("Input.imeSetComposition", { text: "日本", selectionStart: 2, selectionEnd: 2 });
+      if (when === "before the draw") {
+        const busy = tab.evaluate(() => {
+          const end = performance.now() + 120;
+          while (performance.now() < end);
+        });
+        await Promise.all([busy, input.send("Input.insertText", { text: "日本" }), press()]);
+      } else {
+        if (when === "drawn") await input.send("Input.insertText", { text: "日本" });
+        await tab.waitForTimeout(60);
+        await press();
+      }
+      await tab.waitForTimeout(60);
+      await tab.keyboard.type("y");
+      await tab.waitForTimeout(40);
+      await tab.click("#outside");
+      await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
+      await tab.waitForTimeout(80);
+      expect(await saved(tab), when).toEqual([saves]);
+    } finally {
+      await tab.close();
+    }
+  }
+}, 30_000);
+
 test("composed text replaces a selection inside and across formatting and lines as a typed key does", async () => {
   const cases = ["one **two** three", "one\ntwo\nthree", "- a1\n- b2\n\nend"].flatMap((text) =>
     ([[0, 3], [1, 3], [2, 1], [2, 9], [5, 1], [5, 6]] as const).map(([start, length]) => ({ text, start, length })));
@@ -297,7 +362,7 @@ test("composed text replaces a selection inside and across formatting and lines 
       await tab.waitForFunction(() => "__t" in globalThis);
       await tab.dblclick('[data-canvas-object-id="note"]');
       await tab.click("[role=textbox]");
-      await tab.keyboard.press("Control+Home");
+      await tab.keyboard.press(KEY.start);
       for (let i = 0; i < start; i += 1) await tab.keyboard.press("ArrowRight");
       for (let i = 0; i < length; i += 1) await tab.keyboard.press("Shift+ArrowRight");
       if (way === "typed") await tab.keyboard.type("Z");
