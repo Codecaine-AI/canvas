@@ -50,6 +50,7 @@
  */
 import { Type } from "@mariozechner/pi-ai";
 import type { InteractiveCanvasObject } from "../../../state/schema";
+import { shapeForType } from "../../../state/schema/object-defaults";
 
 import { withAutoSize } from "./auto-size";
 import { entityKindOf } from "../../perception/op-surface";
@@ -191,8 +192,8 @@ const DEFAULT_DIRECTION_BY_TYPE: Readonly<Record<string, string>> = {
  * Lower one shape swap onto an object patch, plus the notes that explain
  * anything the swap could not carry across.
  *
- * The two document fields that ride along with `type` are the ones the model
- * never sees and therefore cannot maintain itself:
+ * The document fields that ride along with `type` are the ones the model never
+ * sees and therefore cannot maintain itself:
  *
  * - `icon` — a folded glyph name lowers to `{type: "icon", icon}`, a folded
  *   shape name to `{type}` with NO glyph. Both directions write the key: going
@@ -202,6 +203,7 @@ const DEFAULT_DIRECTION_BY_TYPE: Readonly<Record<string, string>> = {
  *   subset. A direction the new type cannot hold is DROPPED (with a note), and
  *   a facing type that ends up without one takes the same default the document
  *   validator would apply on load, so the draft and a reloaded commit agree.
+ * - `style.shape` — what the renderer draws by. A new type stamps its own.
  */
 function shapeSwapPatch(
   current: InteractiveCanvasObject,
@@ -249,6 +251,7 @@ function shapeSwapPatch(
   return {
     patch: {
       ...(fields ? { type: fields.type, icon: fields.icon } : {}),
+      ...(documentType !== current.type ? { style: { shape: shapeForType(documentType) } } : {}),
       direction,
     } as ObjectPatch,
     notes,

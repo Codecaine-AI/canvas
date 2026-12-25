@@ -544,4 +544,18 @@ describe("delete", () => {
     expect(session.draft).toBe(draftBefore);
     expect(session.events).toEqual([]);
   });
+
+  test("a section that holds every other section is refused", () => {
+    const session = makeTestSession(makeDocument([
+      box("page", 0, 0, 1200, 900, "section"),
+      { ...box("frame", 100, 100, 400, 320, "section"), parentId: "page" },
+      { ...box("inside", 140, 160), parentId: "frame" },
+    ]), ["page"]);
+    const draftBefore = session.draft;
+
+    const result = runOp(session, "delete", { id: "page" });
+
+    expect(result.isError).toBe(true);
+    expect(session.draft).toBe(draftBefore);
+  });
 });

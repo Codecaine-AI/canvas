@@ -23,6 +23,7 @@
  * on a region and the model has to decide whether the request really requires
  * editing there — see `requireUnlocked` for the full rule.
  */
+import { sectionDescendantIds } from "../../../state/geometry";
 import type { InteractiveCanvasDocument } from "../../../state/schema";
 import { DEFAULT_CANVAS_STYLE, type CanvasStyle } from "../../../theme/canvas-style";
 
@@ -419,14 +420,12 @@ export function createOpContext(
       const target = draft.objects.find((object) => object.id === id);
       // The kind gate owns the diagnostic when this id does not name a section.
       if (!target || entityKindOf(target) !== "section") return [];
-      const hasOtherSection = draft.objects.some(
-        (object) => object.id !== id && object.type === "section",
-      );
-      return hasOtherSection
-        ? []
-        : [
-            `id "${id}" is the board's only section — every board keeps at least one; place its replacement first.`,
-          ];
+      const others = draft.objects.filter((object) => object.id !== id && object.type === "section");
+      // The sections inside it are removed with it, so they do not count.
+      const inside = sectionDescendantIds(draft, id);
+      if (others.some((section) => !inside.has(section.id))) return [];
+      const why = others.length === 0 ? "is the board's only section" : "holds every other section on the board";
+      return [`id "${id}" ${why} — every board keeps at least one; place its replacement first.`];
     },
 
     // ── Lock gates ─────────────────────────────────────────────────────────

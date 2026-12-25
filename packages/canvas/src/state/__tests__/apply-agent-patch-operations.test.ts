@@ -65,6 +65,19 @@ describe("applyAgentPatchOperations", () => {
     expect(result.changedAnnotationIds).toEqual([]);
   });
 
+  it("skips a repoint to an object that is not on the board", () => {
+    const document = board();
+    const result = applyAgentPatchOperations(document, [
+      { type: "updateConnection", connectionId: "owns", patch: { to: { objectId: "ghost" } } },
+    ]);
+
+    expect(result.document).toBe(document);
+    expect(result.applied).toEqual([]);
+    expect(result.skipped.map(({ index, reason }) => [index, reason])).toEqual([
+      [0, 'connection "owns" would end on "ghost", which is not on the board'],
+    ]);
+  });
+
   it("leaves the input document as it was, and returns it when nothing changes", () => {
     const document = board();
     const before = structuredClone(document);

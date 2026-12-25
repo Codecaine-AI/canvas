@@ -88,6 +88,7 @@ const OBJECT_CHANNEL_FIELDS: readonly ChannelField[] = [
   { field: "color", fallback: "gray" },
   { field: "parentId" },
   { field: "style" },
+  { field: "direction" },
   { field: "locked" },
 ];
 
@@ -970,7 +971,7 @@ export function lookPerception(
     `LOOK · ${perception.pngs.length} render${perception.pngs.length === 1 ? "" : "s"}`
     + (framed.sectionView !== undefined ? ` · close-up ${framed.sectionView}` : "")
     + framed.crops.map((crop) => ` · framed ${crop.label}`).join(""),
-    formatBoardDigest(session.draft),
+    formatBoardDigest(session.draft, sessionCanvasStyle(session)),
     boardDiffBlock(session),
     formatDiagnostics(diagnostics),
     ...(routes ? [routes] : []),

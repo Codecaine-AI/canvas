@@ -39,7 +39,7 @@ import { sectionDescendantIds } from "../geometry";
 import { reconcileSectionMembership } from "../section-membership";
 import type { InteractiveCanvasDocument } from "../schema";
 import { hasValidEndpoint, removeConnection } from "./connections";
-import { nextId } from "./helpers";
+import { nextId, removedAnnotationIds } from "./helpers";
 import { withHistory } from "./history";
 import { mergeObjectPatch, withoutDetail } from "./objects";
 import type {
@@ -192,6 +192,13 @@ function applyOperation(
         (connection) => connection.id === operation.connectionId,
       );
       if (!existing) return `no connection "${operation.connectionId}" on the board`;
+      const { from, to } = operation.patch;
+      if (from && !hasValidEndpoint(document, from)) {
+        return `connection "${existing.id}" would start on "${from.objectId}", which is not on the board`;
+      }
+      if (to && !hasValidEndpoint(document, to)) {
+        return `connection "${existing.id}" would end on "${to.objectId}", which is not on the board`;
+      }
       // Waypoints apply verbatim — they are part of the agent's routing
       // steering surface; post-reduce reconcile still clears them when an
       // endpoint object later moves asymmetrically.
@@ -310,6 +317,7 @@ function applyOperation(
       };
       for (const id of idSet) accumulator.changedObjectIds.add(id);
       for (const id of removedConnectionIds) accumulator.changedConnectionIds.add(id);
+      for (const id of removedAnnotationIds(document, accumulator.document)) accumulator.changedAnnotationIds.add(id);
       return;
     }
     case "removeConnection": {
@@ -318,6 +326,7 @@ function applyOperation(
       }
       accumulator.document = removeConnection(document, operation.connectionId);
       accumulator.changedConnectionIds.add(operation.connectionId);
+      for (const id of removedAnnotationIds(document, accumulator.document)) accumulator.changedAnnotationIds.add(id);
       return;
     }
   }

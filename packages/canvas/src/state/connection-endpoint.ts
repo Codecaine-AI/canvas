@@ -14,6 +14,7 @@ export function endpointChanged(
 ): boolean {
   return (
     next.objectId !== previous.objectId ||
+    next.rowId !== previous.rowId ||
     next.anchor !== previous.anchor ||
     !sameEndpointPosition(next.position, previous.position)
   );

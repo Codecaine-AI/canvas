@@ -235,6 +235,21 @@ describe("the queue in operation results", () => {
 });
 
 describe("annotate objectId", () => {
+  test("a thread opened after an answered one was deleted joins the queue as open", () => {
+    const session = makeTestSession(makeDocument([
+      box("page", 0, 0, 1200, 900, "section"), box("task", 100, 100), box("other", 600, 100),
+    ]), ["page"]);
+    toolAnnotate(session, { objectId: "task", body: "Old question" }, emitSessionEvent);
+    toolResolveRequest(session, "R1", "done", "old note", emitSessionEvent);
+    runOp(session, "delete", { id: "task" });
+
+    const result = toolAnnotate(session, { objectId: "other", body: "New question" }, emitSessionEvent);
+
+    expect(result.text).toContain("REQUESTS · 1/2 disposed");
+    expect(toolResolveRequest(session, "R2", "done", "new note", emitSessionEvent).isError).toBeUndefined();
+    expect(session.draft.annotations?.map(({ body, status }) => [body, status])).toEqual([["New question", "applied"]]);
+  });
+
   test("opens an agent-authored thread on the object and queues it", () => {
     const session = makeTestSession(makeDocument([box("task", 0, 0)]), ["task"]);
     syncSessionRequests(session);

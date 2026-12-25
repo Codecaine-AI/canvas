@@ -726,7 +726,9 @@ export interface ToolkitCallResult extends LayoutToolRenderResult {
  * `execute`. A call that changed the draft (an APPLIED operation, a
  * description, a thread reply) is persisted immediately; errors, no-ops, and
  * `look` leave the draft untouched and write nothing. A failed save comes back
- * as an error result — the edit is not on disk, whatever the tool text said.
+ * as an error result — the edit is not on disk, whatever the tool text said —
+ * and the session goes back to where it stood before the call, so the same
+ * call can be sent again.
  */
 /**
  * The arguments checked against the tool's schema: the converted params, or
@@ -796,17 +798,26 @@ export const callToolkitToolEffect = Effect.fn("canvas.toolkit.callToolkitTool")
     return refused;
   }
 
-  const before = file.session.draft;
+  // Queue entries and the change log are edited in place, so they are copied.
+  const before: LayoutSession = {
+    ...file.session,
+    requests: file.session.requests.map((entry) => ({ ...entry })),
+    changeRenders: [...file.session.changeRenders],
+  };
   const result = yield* runToolkitTool(file, tool, checked.params);
-  if (result.isError || file.session.draft === before) {
+  if (result.isError || file.session.draft === before.draft) {
     const unsaved: ToolkitCallResult = result;
     return unsaved;
   }
 
   // A failed save, typed or not, comes back as an error result: the edit is
-  // not on disk, whatever the tool text said.
+  // not on disk, whatever the tool text said. Unless the file changed underneath
+  // it (a conflicted session refuses every call), the session drops the edit.
   return yield* persistCanvasFileEffect(file, `${name} (canvas toolkit)`).pipe(
     Effect.map((persisted): ToolkitCallResult => ({ ...result, persisted })),
+    Effect.tapCause(() => Effect.sync(() => {
+      if (!file.conflicted) Object.assign(file.session, before);
+    })),
     Effect.catchCause((cause) => Effect.succeed<ToolkitCallResult>({
       ...result,
       isError: true,

@@ -43,6 +43,32 @@ function edgeOf(session: Session, id = "e1"): InteractiveCanvasConnection {
   return found;
 }
 
+/** An entity card with the rows r1, r2 and r3, at the size its rows give it. */
+function rowCard(id: string, x: number, y: number): InteractiveCanvasObject {
+  const object: InteractiveCanvasObject = {
+    id, type: "entity", text: id, geometry: { x, y, width: 1, height: 1 },
+    rows: ["r1", "r2", "r3"].map((row) => ({ id: row, name: row, type: "text" })),
+  };
+  return { ...object, geometry: { ...entityCardBounds(object), x, y } };
+}
+
+/** Two entity cards with e1 from row r1 of runs to row r2 of sessions. */
+function rowSession(waypoints?: [number, number][]): Session {
+  return makeTestSession(makeDocument(
+    [
+      box("frame", 0, 0, 1400, 900, "section"),
+      { ...rowCard("runs", 40, 100), parentId: "frame" },
+      { ...rowCard("sessions", 640, 340), parentId: "frame" },
+    ],
+    [{
+      id: "e1",
+      from: { objectId: "runs", rowId: "r1", anchor: "right" },
+      to: { objectId: "sessions", rowId: "r2", anchor: "left" },
+      ...(waypoints ? { waypoints } : {}),
+    }],
+  ), ["frame"]);
+}
+
 /** The route as the model reads it, straight off the draft. */
 function routeOf(session: Session, id = "e1"): string {
   return formatNumberedRoute(edgeOf(session, id), session.draft);
@@ -180,6 +206,19 @@ describe("change_connection", () => {
     });
     expect(repoint.isError).toBeUndefined();
     expect(edgeOf(anchored).waypoints).toBeUndefined();
+  });
+
+  test("a stored route is dropped when an end moves to another row of its card", () => {
+    const session = rowSession([[500, 160], [500, 420]]);
+
+    const result = runOp(session, "change_connection", {
+      id: "e1",
+      patch: { from: { objectId: "runs", rowId: "r3", anchor: "right" } },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(edgeOf(session).waypoints).toBeUndefined();
+    expect(result.text).toContain("manual waypoints dropped");
   });
 
   test("an end repointed onto the other end's object makes a self-loop", () => {
@@ -517,6 +556,20 @@ describe("route reset", () => {
     // The chosen sides are intent, not routing debris.
     expect(edge.from.anchor).toBe("right");
     expect(edge.to.anchor).toBe("left");
+  });
+
+  test("a wire on entity rows stays on its rows", () => {
+    const session = rowSession();
+    runOp(session, "route", { id: "e1", shift: { segment: 2, to: 500 } });
+    expect(edgeOf(session).waypoints).toBeDefined();
+
+    const result = runOp(session, "route", { id: "e1", reset: true });
+
+    expect(result.isError).toBeUndefined();
+    const edge = edgeOf(session);
+    expect(edge.waypoints).toBeUndefined();
+    expect(edge.from).toEqual({ objectId: "runs", rowId: "r1", anchor: "right" });
+    expect(edge.to).toEqual({ objectId: "sessions", rowId: "r2", anchor: "left" });
   });
 
   test("the result carries the auto-routed polyline the edge went back to", () => {

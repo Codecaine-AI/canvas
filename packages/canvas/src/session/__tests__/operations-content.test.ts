@@ -206,6 +206,21 @@ describe("change_shape", () => {
     expect(swapped.icon).toBeUndefined();
   });
 
+  test.each([
+    ["rectangle", "decision", "diamond"],
+    ["decision", "rectangle", "rounded-rect"],
+    ["database", "rectangle", "rounded-rect"],
+    ["rectangle", "database", "icon"],
+  ])("a placed %s swapped to %s draws as the new type", (placed, next, shape) => {
+    const session = makeTestSession(makeDocument([box("page", 0, 0, 1200, 900, "section")]), ["page"]);
+    runOp(session, "place_shape", { id: "s1", type: placed, at: [200, 200], text: "Step" });
+
+    const result = runOp(session, "change_shape", { id: "s1", patch: { type: next } });
+
+    expect(result.isError).toBeUndefined();
+    expect<string | undefined>(objectOf(session, "s1").style?.shape).toBe(shape);
+  });
+
   test("a facing type takes the validator's default when none is asked for", () => {
     const session = makeTestSession(contentBoard(), ["frame"]);
 
@@ -227,6 +242,7 @@ describe("change_shape", () => {
     expect(result.isError).toBeUndefined();
     expect(objectOf(session, "step").type).toBe("arrow-shape");
     expect(objectOf(session, "step").direction).toBe("left");
+    expect(result.text).toContain("step  direction right → left");
   });
 
   test("a direction the new type cannot hold is dropped, with a note", () => {

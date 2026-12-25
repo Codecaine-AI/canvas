@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Exit } from "effect";
@@ -14,6 +14,7 @@ import {
   persistCanvasFile,
   persistCanvasFileEffect,
 } from "..";
+import type { InteractiveCanvasDocument } from "../../state/schema";
 
 const dirs: string[] = [];
 function boardPath(name: string): string {
@@ -88,5 +89,64 @@ describe("toolkit file lifecycle", () => {
     const error = failureOf(openCanvasFileEffect(path));
     expect(error).toBeInstanceOf(CanvasFileIoError);
     expect(error.message).toContain("ENOENT");
+  });
+
+  /** A saved board of two boxes, with one open request from a person on the first. */
+  function openTwoBoxes(name: string) {
+    const path = boardPath(name);
+    const at = (y: number) => ({ x: 100, y, width: 200, height: 100 });
+    writeFileSync(path, JSON.stringify({
+      schemaVersion: 1,
+      id: name,
+      mode: "diagram",
+      objects: [
+        { id: "page", type: "section", text: "Page", geometry: { x: 0, y: 0, width: 900, height: 900 } },
+        { id: "a", type: "process", text: "Old", parentId: "page", geometry: at(100) },
+        { id: "b", type: "process", text: "Next", parentId: "page", geometry: at(600) },
+      ],
+      connections: [],
+      annotations: [{
+        id: "annotation-1", target: { kind: "object", objectId: "a" }, intent: "agent-request",
+        body: "Rename this", status: "open", createdBy: "human", replies: [],
+      }],
+    }));
+    const saved = () => JSON.parse(readFileSync(path, "utf8")) as InteractiveCanvasDocument;
+    return { path, file: openCanvasFile(path), saved };
+  }
+
+  it("an edit the validator refuses at the save does not block the next edit", async () => {
+    const { file, saved } = openTwoBoxes("refused-at-save");
+
+    const wire = await callToolkitTool(file, "connect", {
+      id: "w", from: { objectId: "a", position: [160, 50] }, to: { objectId: "b" },
+    });
+    expect(wire.isError).toBe(true);
+    expect(wire.text).toContain("SAVE FAILED");
+
+    const move = await callToolkitTool(file, "move", { id: "a", to: { x: 100, y: 300 } });
+    expect(move.isError).toBeUndefined();
+    expect(saved().objects.find((object) => object.id === "a")?.geometry.y).toBe(300);
+    expect(saved().connections).toEqual([]);
+  });
+
+  it.each([
+    ["update_text", { id: "a", text: "New" }, { text: "New", status: "open", replies: [] }],
+    ["resolve_request", { id: "R1", status: "done", note: "Renamed" }, { text: "Old", status: "applied", replies: ["Renamed"] }],
+  ])("%s can be sent again after its save failed", async (tool, args, expected) => {
+    const { path, file, saved } = openTwoBoxes("retry");
+    renameSync(path, `${path}.away`);
+    const failed = await callToolkitTool(file, tool, args);
+    renameSync(`${path}.away`, path);
+    expect(failed.isError).toBe(true);
+    expect(failed.text).toContain("SAVE FAILED");
+
+    const retried = await callToolkitTool(file, tool, args);
+    expect(retried.isError).toBeUndefined();
+    const { objects, annotations } = saved();
+    expect({
+      text: objects.find((object) => object.id === "a")?.text,
+      status: annotations?.[0]?.status,
+      replies: annotations?.[0]?.replies.map((reply) => reply.body),
+    }).toEqual(expected);
   });
 });

@@ -29,6 +29,7 @@ import {
   type InteractiveCanvasDocument,
   type InteractiveCanvasObject,
 } from "../state/schema";
+import type { CanvasStyle } from "../theme/canvas-style";
 import { OBJECT_TYPE_DEFAULTS } from "../state/schema/object-defaults";
 
 import { fromDocumentFields } from "../session/tools/placeable-types";
@@ -262,9 +263,9 @@ function edgeExtras(connection: InteractiveCanvasConnection): string[] {
  * what the router drew from it.
  */
 function edgeLine(
-  connection: InteractiveCanvasConnection, document: InteractiveCanvasDocument,
+  connection: InteractiveCanvasConnection, document: InteractiveCanvasDocument, canvasStyle?: CanvasStyle,
 ): string {
-  const route = formatNumberedRoute(connection, document);
+  const route = formatNumberedRoute(connection, document, canvasStyle);
   return `${edgeHead(connection)}${route === "" ? "" : ` · ${route}`}`;
 }
 
@@ -313,7 +314,8 @@ export function formatEntityDigest(document: InteractiveCanvasDocument): string[
   ];
 }
 
-export function formatBoardDigest(document: InteractiveCanvasDocument): string {
+/** The board as text. `canvasStyle` is the workspace theme the routes are drawn in; absent means the default. */
+export function formatBoardDigest(document: InteractiveCanvasDocument, canvasStyle?: CanvasStyle): string {
   const lines: string[] = [];
   const frame = pageFrameOf(document);
   const frameNote = frame ? "" : " · no base section";
@@ -329,7 +331,7 @@ export function formatBoardDigest(document: InteractiveCanvasDocument): string {
   if (document.connections.length === 0) {
     lines.push("  (none)");
   } else {
-    document.connections.forEach((connection) => lines.push(`  ${edgeLine(connection, document)}`));
+    document.connections.forEach((connection) => lines.push(`  ${edgeLine(connection, document, canvasStyle)}`));
   }
 
   return lines.join("\n");
