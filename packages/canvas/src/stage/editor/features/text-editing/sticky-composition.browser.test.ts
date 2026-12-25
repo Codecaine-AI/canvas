@@ -7,6 +7,8 @@
 // leaves it open, by a press on the canvas, a click outside the board or
 // Escape, also when the editor never receives `compositionend`. The screen
 // shows the same text, and undo brings the old text back.
+// Composed text also replaces any selection, also one across lines, as the same
+// typed key does.
 // It cannot prove what a system keyboard (macOS, Windows, a phone) sends.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -177,3 +179,41 @@ test("typing and a second composition after a confirmed one land where the caret
     await tab.close();
   }
 }, 30_000);
+
+test("composed text replaces a selection inside and across formatting and lines as a typed key does", async () => {
+  const cases = ["one **two** three", "one\ntwo\nthree", "- a1\n- b2\n\nend"].flatMap((text) =>
+    ([[0, 3], [1, 3], [2, 1], [2, 9], [5, 1], [5, 6]] as const).map(([start, length]) => ({ text, start, length })));
+  const leave = async (text: string, start: number, length: number, way: "typed" | "confirmed" | "open") => {
+    const tab = await browser.newPage();
+    tab.setDefaultTimeout(5_000);
+    try {
+      await tab.goto(`${address}?text=${encodeURIComponent(text)}`);
+      await tab.waitForFunction(() => "__t" in globalThis);
+      await tab.dblclick('[data-canvas-object-id="note"]');
+      await tab.click("[role=textbox]");
+      await tab.keyboard.press("Control+Home");
+      for (let i = 0; i < start; i += 1) await tab.keyboard.press("ArrowRight");
+      for (let i = 0; i < length; i += 1) await tab.keyboard.press("Shift+ArrowRight");
+      if (way === "typed") await tab.keyboard.type("Z");
+      else {
+        const input = await tab.context().newCDPSession(tab);
+        await input.send("Input.imeSetComposition", { text: "Z", selectionStart: 1, selectionEnd: 1 });
+        if (way === "confirmed") await input.send("Input.insertText", { text: "Z" });
+      }
+      await tab.click("#outside");
+      await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
+      return await saved(tab);
+    } finally {
+      await tab.close();
+    }
+  };
+  await Promise.all([0, 1, 2, 3].map(async (lane) => {
+    for (const { text, start, length } of cases.filter((_, index) => index % 4 === lane)) {
+      const typed = await leave(text, start, length, "typed");
+      expect(typed).toHaveLength(1);
+      for (const way of ["confirmed", "open"] as const) {
+        expect(await leave(text, start, length, way), JSON.stringify({ text, start, length, way })).toEqual(typed);
+      }
+    }
+  }));
+}, 60_000);

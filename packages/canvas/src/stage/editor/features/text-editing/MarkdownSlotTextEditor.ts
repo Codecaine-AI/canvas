@@ -310,6 +310,8 @@ export const TrackMarkdownEditing = Mount.makeStream(
         let composing = false;
         /** Puts back the nodes the view rendered, as they were when the composition started. */
         let restoreRendered = () => {};
+        /** The selected text that the composition replaces, and the text composed so far. Null when nothing was selected. */
+        let replacing: { readonly source: string; readonly selection: StickyMarkdownSelection; text: string | null } | null = null;
 
         const pending = () => source !== rendered;
 
@@ -381,19 +383,42 @@ export const TrackMarkdownEditing = Mount.makeStream(
           if (!composing) reconcileDomMutation();
         };
         const onCompositionStart = () => {
-          // A second start with no end between them: the first nodes still count.
-          if (!composing) restoreRendered = keepRenderedNodes(node);
+          // A second start with no end between them: the first one still counts.
+          if (!composing) {
+            restoreRendered = keepRenderedNodes(node);
+            const selected = readSelection();
+            replacing = selected.start === selected.end ? null : { source, selection: selected, text: null };
+          }
           composing = true;
         };
-        /** Takes the text on screen as the source, and gives the view its own nodes back. */
+        const onCompositionUpdate = (event: Event) => {
+          const text = (event as CompositionEvent).data;
+          if (replacing && typeof text === "string") replacing.text = text;
+        };
+        /** Takes the composed text into the source, and gives the view its own nodes back. */
         const finishComposition = () => {
           if (!composing) return;
           composing = false;
-          reconcileDomMutation();
+          if (replacing && replacing.text !== null && replacing.source === source) {
+            // A browser can write over a selection in the wrong place, such as
+            // twice on the next line. So the source takes the text, as it does
+            // for a typed key. No text means that the composition was
+            // cancelled: what it would have replaced stays.
+            if (replacing.text !== "") {
+              applyEditResult(applyStickyMarkdownEdit(source, replacing.selection, { type: "insertText", text: replacing.text }));
+            }
+          } else {
+            reconcileDomMutation();
+          }
+          replacing = null;
           restoreRendered();
           restoreRendered = () => {};
         };
-        const onCompositionEnd = () => {
+        const onCompositionEnd = (event: Event) => {
+          // Over a selection that crosses a line, Chromium can lose track of its
+          // own text and report the wrong one here: the last update was right.
+          const acrossLines = replacing !== null && source.slice(replacing.selection.start, replacing.selection.end).includes("\n");
+          if (!acrossLines || replacing?.text === null) onCompositionUpdate(event);
           finishComposition();
           // A cancelled composition renders nothing new: put the caret back now.
           if (!pending()) restoreDomSelection(node, renderedDocument, selection);
@@ -460,6 +485,7 @@ export const TrackMarkdownEditing = Mount.makeStream(
           ["beforeinput", onBeforeInput],
           ["input", onInput],
           ["compositionstart", onCompositionStart],
+          ["compositionupdate", onCompositionUpdate],
           ["compositionend", onCompositionEnd],
           ["paste", onPaste],
           ["keydown", onKeyDown],
