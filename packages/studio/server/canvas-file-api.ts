@@ -33,8 +33,9 @@ import {
   createCanvasAnnotationEvents,
   type CanvasAnnotationEvents,
 } from "./canvas-annotation-events";
+import { BadRequest, decodeJson, decodeSegment, errorMessage } from "./http-input";
 import {
-  access,
+  pathExists,
   readdirEntries,
   readFile,
   readFileUtf8,
@@ -51,9 +52,6 @@ const PREVIEW_MIN_DIMENSION = 16;
 const PREVIEW_MAX_DIMENSION = 4000;
 const PREVIEW_DEFAULT_WIDTH = 640;
 
-/** A request the API cannot read: its body, its JSON, its shape, or its URL. Answered 400 with the message. */
-class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
-
 /** A canvas file on disk that is not JSON. Answered 400 with the parser's message. */
 class CanvasFileParseError extends Data.TaggedError("CanvasFileParseError")<{ readonly message: string }> {}
 
@@ -63,12 +61,8 @@ class HarfBuzzLoadError extends Data.TaggedError("HarfBuzzLoadError")<{ readonly
 /** The static SVG renderer failed on a canvas file. */
 class PreviewRenderError extends Data.TaggedError("PreviewRenderError")<{ readonly cause: unknown }> {}
 
-const errorMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
 /** A JSON object: not null, not an array. */
 const JsonObject = Schema.Record(Schema.String, Schema.Unknown);
-const UnknownFromJson = Schema.fromJsonString(Schema.Unknown);
-const decodeJson = Schema.decodeUnknownEffect(UnknownFromJson);
 const decodeJsonObject = Schema.decodeUnknownEffect(Schema.fromJsonString(JsonObject));
 
 /** PUT /api/canvas-style: a settings object wins over an overrides object. */
@@ -379,20 +373,6 @@ function etagMatches(header: string | undefined, etag: string): boolean {
     .some((candidate) => candidate === etag || candidate === `W/${etag}`);
 }
 
-/** decodeURIComponent as an Effect: a malformed escape is a bad request. */
-const decodeSegment = (segment: string) =>
-  Effect.try({
-    try: () => decodeURIComponent(segment),
-    catch: (cause) => new BadRequest({ message: errorMessage(cause) }),
-  });
-
-/** True when the file exists (existsSync semantics: any failure reads as absent). */
-const fileExists = (path: string) =>
-  access(path).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
-  );
-
 type SaveCanvas = (
   id: string,
   filePath: string,
@@ -649,7 +629,7 @@ export function createCanvasFileApiHandler(options: {
         }
         return yield* withFileWrite(filePath)(
           Effect.gen(function* () {
-            if (yield* fileExists(filePath)) {
+            if (yield* pathExists(filePath)) {
               return jsonReply(409, { error: "Canvas already exists." });
             }
             const validation = validateInteractiveCanvasDocument(body.canvas);

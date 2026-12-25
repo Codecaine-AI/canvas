@@ -56,6 +56,14 @@ export const parseJsonRaw = (text: string): Effect.Effect<unknown, InvalidInput>
     catch: (cause) => new InvalidInput({ message: messageOf(cause) }),
   });
 
+export type JsonRecord = Record<string, unknown>;
+
+/** `value` as a JSON object, or a failure that names `source`. */
+export const asRecord = (value: unknown, source: string): Effect.Effect<JsonRecord, InvalidInput> =>
+  value === null || typeof value !== "object" || Array.isArray(value)
+    ? Effect.fail(new InvalidInput({ message: `${source} must contain a JSON object` }))
+    : Effect.succeed(value as JsonRecord);
+
 /** True when the failed read found no file (ENOENT). */
 export const isNotFound = (error: IoFailed): boolean =>
   (error.cause as NodeJS.ErrnoException | undefined)?.code === "ENOENT";

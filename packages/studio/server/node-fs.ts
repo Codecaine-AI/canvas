@@ -53,8 +53,12 @@ export const unlink = (path: string): Effect.Effect<void, FileSystemError> =>
 export const stat = (path: string): Effect.Effect<Stats, FileSystemError> =>
   attempt("stat", path, () => fs.stat(path));
 
-export const access = (path: string): Effect.Effect<void, FileSystemError> =>
-  attempt("access", path, () => fs.access(path));
+/** True when the path exists (existsSync semantics: any failure reads as absent). */
+export const pathExists = (path: string): Effect.Effect<boolean> =>
+  attempt("access", path, () => fs.access(path)).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
 
 export const realpath = (path: string): Effect.Effect<string, FileSystemError> =>
   attempt("realpath", path, () => fs.realpath(path));

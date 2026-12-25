@@ -40,6 +40,9 @@ export interface JudgeEnvelope<A extends AxisCode, V> {
   flags: string[];
 }
 
+/** True for the flag the runner writes on a verdict whose judge failed: "ERROR", alone or before details. */
+export const isErrorFlag = (flag: string): boolean => /^ERROR(?:\b|\()/i.test(flag.trim());
+
 export type RDSubCheckName =
   | "corridors_and_air"
   | "grouping"
