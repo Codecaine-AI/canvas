@@ -30,7 +30,6 @@ import type {
   ReasoningEffort,
   RequirementCoverageVerdict,
   ScenarioId,
-  ScopeDisciplineEditVerdict,
   ScopeDisciplineVerdict,
   SystemFidelityVerdict,
   SystemReconstruction,
@@ -47,6 +46,7 @@ import {
   renderJudgeMarkdown,
   renderSystemReconstructionMarkdown,
 } from "./render_md.ts";
+import { scoreSdEdit } from "./sd_score.ts";
 
 const DEFAULT_MODEL = "gpt-5.6-sol";
 /** Token Gateway's OpenAI-compatible base (it replaced the codex-lb proxy). */
@@ -518,16 +518,6 @@ function recomputeRc(
       score,
     },
     changed: Math.abs(input.score - score) > 0.25,
-  };
-}
-
-function normalizeScopeDisciplineEdit(
-  input: GeneratedScopeDisciplineEditVerdict,
-): ScopeDisciplineEditVerdict {
-  return {
-    ...input,
-    exclusion_reason: input.exclusion_reason ?? null,
-    score: input.score ?? null,
   };
 }
 
@@ -1031,7 +1021,7 @@ export class JudgeRunner {
         });
         return {
           stage: input.stage,
-          verdict: normalizeScopeDisciplineEdit(result.value),
+          ...scoreSdEdit(result.value),
           attempts: result.attempts,
           usage: result.usage,
         };
@@ -1082,9 +1072,10 @@ export class JudgeRunner {
           (usage, result) => sumUsage(usage, result.usage),
           { input_tokens: 0, output_tokens: 0 },
         ),
-        flags: inputs.skipped_scope_discipline_edits.map((item) =>
-          skipFlag(`${item.stage}: ${item.reason}`)
-        ),
+        flags: [
+          ...(results.some((result) => result.changed) ? ["SCORE-RECOMPUTED"] : []),
+          ...inputs.skipped_scope_discipline_edits.map((item) => skipFlag(`${item.stage}: ${item.reason}`)),
+        ],
       };
       yield* writeEnvelope(scenarioDir, envelope);
       return envelope;
