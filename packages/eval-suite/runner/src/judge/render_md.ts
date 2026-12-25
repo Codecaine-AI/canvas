@@ -20,6 +20,11 @@ function scoreText(score: number | null): string {
   return score === null ? "SKIPPED" : Number.isInteger(score) ? score.toFixed(0) : score.toFixed(1);
 }
 
+/** An axis whose judge failed carries an ERROR flag, and the same null score and reason as a skipped one. */
+function judgeFailed(envelope: AnyJudgeEnvelope): boolean {
+  return envelope.score === null && envelope.flags.some((flag) => flag.startsWith("ERROR("));
+}
+
 function isSkipped(verdict: unknown): verdict is SkippedVerdict {
   return typeof verdict === "object"
     && verdict !== null
@@ -150,11 +155,17 @@ function renderPh(verdict: PHVerdict): string[] {
   ];
 }
 
+/** The CLI's one line for a judged scenario: each axis and its score. */
+export function judgeSummary(envelopes: readonly AnyJudgeEnvelope[]): string {
+  const axes = envelopes.map((envelope) => `${envelope.axis.toUpperCase()}=${judgeFailed(envelope) ? "ERROR" : envelope.score ?? "SKIPPED"}`);
+  return `${envelopes[0]?.scenario ?? "unknown"} ${axes.join(" ")}`;
+}
+
 export function renderJudgeMarkdown(envelope: AnyJudgeEnvelope): string {
   const lines = [
     `# ${envelope.axis.toUpperCase()} judge — ${envelope.scenario}`,
     "",
-    `Score: ${scoreText(envelope.score)}`,
+    `Score: ${judgeFailed(envelope) ? "ERROR" : scoreText(envelope.score)}`,
     "",
     `Run: ${envelope.run_id} · Model: ${envelope.judge.model} · Effort: ${envelope.judge.reasoning_effort} · Function: ${envelope.judge.baml_fn} · Attempts: ${envelope.judge.attempts}`,
     `Usage: ${envelope.usage.input_tokens} input / ${envelope.usage.output_tokens} output tokens`,
@@ -162,7 +173,7 @@ export function renderJudgeMarkdown(envelope: AnyJudgeEnvelope): string {
     "",
   ];
   if (isSkipped(envelope.verdict)) {
-    lines.push(`Skipped: ${envelope.verdict.skipped_reason}`);
+    lines.push(`${judgeFailed(envelope) ? "Failed" : "Skipped"}: ${envelope.verdict.skipped_reason}`);
   } else if (envelope.axis === "sf") {
     lines.push(...renderSf(envelope.verdict));
   } else if (envelope.axis === "rc") {

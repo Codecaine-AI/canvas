@@ -6,6 +6,7 @@ import { Cause, Console, Effect } from "effect";
 import type { ReasoningEffort } from "./contract.ts";
 import { climbCommand } from "./climb/command.ts";
 import { reconcileJudgeProgress } from "./judge/progress.ts";
+import { judgeSummary } from "./judge/render_md.ts";
 import {
   createJudgeRunner,
   type JudgeClientConfig,
@@ -153,10 +154,7 @@ const runJudgeCommand = Effect.fn("runJudgeCommand")(function* (argv: string[]) 
     scenarios,
   });
   for (const envelopes of results) {
-    const summary = envelopes
-      .map((envelope) => `${envelope.axis.toUpperCase()}=${envelope.score ?? "SKIPPED"}`)
-      .join(" ");
-    yield* Console.log(`${envelopes[0]?.scenario ?? "unknown"} ${summary}`);
+    yield* Console.log(judgeSummary(envelopes));
   }
 });
 
