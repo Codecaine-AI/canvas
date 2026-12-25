@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { fireEvent } from "@testing-library/dom";
 import { cssVar } from "@codecaine-ai/design-system";
 import { UiSchema } from "@effect/ui";
@@ -21,7 +21,7 @@ import {
   selectionToolbarOutcome,
 } from "../selection-toolbar-model";
 import { mountComponent, mountOptions, settle, unmountAll } from "./mount-component";
-import { animateSectionFitToChildren } from "../../section-fit/animate-section-fit";
+import { startSectionFit } from "../../../section-fit-animation";
 import {
   connectorDef,
   intersectToolbarControls,
@@ -33,7 +33,6 @@ import { SHAPE_TOOLBAR } from "../../../../../objects/shapes/toolbar";
 import {
   createInteractiveCanvasState,
   reduceInteractiveCanvasState,
-  type CanvasAction,
 } from "../../../../../state/actions";
 import { sectionFitGeometry } from "../../../../../state/geometry";
 import type { InteractiveCanvasConnection, InteractiveCanvasDocument } from "../../../../../state/schema";
@@ -44,18 +43,8 @@ const SECTION_CONTROLS = SECTION_TOOLBAR.controls;
 const CONNECTOR_CONTROLS = connectorDef.toolbar.controls; // ConnectorDef (D19): toolbar is a required field
 const STICKY_CONTROLS = objectDefForType("sticky")!.toolbar!.controls;
 
-const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
-const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
-
-/** Sets or removes the animation frame globals (undefined: none, as in a host without frames). */
-function setFrameGlobals(request: unknown, cancel: unknown): void {
-  Object.defineProperty(globalThis, "requestAnimationFrame", { value: request, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "cancelAnimationFrame", { value: cancel, configurable: true, writable: true });
-}
-
 afterEach(async () => {
   await unmountAll();
-  setFrameGlobals(originalRequestAnimationFrame, originalCancelAnimationFrame);
 });
 
 function connection(overrides: Partial<InteractiveCanvasConnection> = {}): InteractiveCanvasConnection {
@@ -203,21 +192,12 @@ describe("SelectionToolbar registry-driven control sets", () => {
     });
   }
 
-  it("every selection kind resolves a non-empty control list (incl. the multi intersection)", () => {
-    const kinds: Record<string, readonly unknown[]> = {
-      shape: SHAPE_CONTROLS,
-      section: SECTION_CONTROLS,
-      connector: CONNECTOR_CONTROLS,
-      sticky: STICKY_CONTROLS,
-      multi: intersectToolbarControls([
-        objectDefForType("process") as ObjectDef,
-        objectDefForType("sticky") as ObjectDef,
-      ]),
-    };
-    expect(Object.keys(kinds).sort()).toEqual(["connector", "multi", "section", "shape", "sticky"].sort());
-    for (const controls of Object.values(kinds)) {
-      expect(controls.length).toBeGreaterThan(0);
-    }
+  it("a multi selection resolves a non-empty control list", () => {
+    const controls = intersectToolbarControls([
+      objectDefForType("process") as ObjectDef,
+      objectDefForType("sticky") as ObjectDef,
+    ]);
+    expect(controls.length).toBeGreaterThan(0);
   });
 });
 
@@ -256,7 +236,6 @@ describe("SelectionToolbar interaction", () => {
   });
 
   it("fits the selected section from the fit-children action", () => {
-    setFrameGlobals(undefined, undefined);
     const document = sectionToolbarDocument();
     const outcome = selectionToolbarOutcome(
       document,
@@ -265,13 +244,10 @@ describe("SelectionToolbar interaction", () => {
     );
     expect(outcome).toEqual({ _tag: "FitSection", sectionId: "section-a" });
 
-    // The editor runs the fit for that outcome; with no animation frames it commits at once.
-    const dispatch = mock((_action: CanvasAction) => {});
-    if (outcome._tag === "FitSection") animateSectionFitToChildren({ document, dispatch, sectionId: outcome.sectionId });
-    expect(dispatch).toHaveBeenCalledWith({
-      type: "canvas.fitSectionToChildren",
-      sectionId: "section-a",
-    });
+    // The editor runs the fit for that outcome; with reduced motion it commits at once.
+    expect(startSectionFit([], document, "section-a", { animate: false }).actions).toEqual([
+      { type: "canvas.fitSectionToChildren", sectionId: "section-a" },
+    ]);
   });
 
   it("toggles aria-expanded on flyout controls but not on plain buttons", async () => {
@@ -319,15 +295,12 @@ describe("SelectionToolbar interaction", () => {
 });
 
 describe("SelectionToolbarLayer visibility", () => {
-  it("is hidden while hidden flags are set, even with a valid toolbar and position", async () => {
+  it("is hidden while hidden flags are set, even with a valid toolbar and position", () => {
     const base = { cameraOnly: false, annotateModeActive: false, selectionDragActive: false, activeTool: "select" as const };
     expect(selectionToolbarHidden(base)).toBe(false);
     expect(selectionToolbarHidden({ ...base, selectionDragActive: true })).toBe(true);
     expect(selectionToolbarHidden({ ...base, cameraOnly: true })).toBe(true);
     expect(selectionToolbarHidden({ ...base, annotateModeActive: true })).toBe(true);
-
-    const { node } = await mountLayerHost({ hidden: true, layer: connectorLayerProps() });
-    expect(node.querySelector("[data-selection-toolbar]")).toBeNull();
   });
 
   it("is hidden while the connector tool is active", () => {

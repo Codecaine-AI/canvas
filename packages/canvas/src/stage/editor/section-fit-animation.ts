@@ -3,18 +3,10 @@
  * frames are non-history geometry updates, while the final fit action remains
  * the single undoable commit.
  *
- * It is the animation of features/section-fit/animate-section-fit.ts with the
- * clock taken out: the editor keeps the running fits in its Model, advances
- * them from its animation-frame Subscription with `advanceSectionFits`, and
- * runs the returned canvas actions through its reducer. Nothing here reads
- * the DOM or schedules a frame.
- *
- * | animateSectionFitToChildren(...)        | Here                                           |
- * | --------------------------------------- | ---------------------------------------------- |
- * | the call                                | `startSectionFit(fits, document, sectionId, o)` |
- * | each requestAnimationFrame step         | `advanceSectionFits(fits, deltaMs)`            |
- * | `prefersReducedMotion()` / no frame API | `options.animate === false` (commit at once)   |
- * | the module-level `activeAnimations` map | the `fits` list in the editor Model            |
+ * The editor keeps the running fits in its Model, advances them from its
+ * animation-frame Subscription with `advanceSectionFits`, and runs the
+ * returned canvas actions through its reducer. Nothing here reads the DOM or
+ * schedules a frame.
  */
 import { Schema } from "effect";
 import type { CanvasAction } from "../../state/actions";

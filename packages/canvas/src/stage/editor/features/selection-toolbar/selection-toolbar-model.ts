@@ -3,7 +3,7 @@ import { resolveConnectorControlState } from "./connector-control-state";
 import type { ToolbarControlState } from "./SelectionToolbar";
 import type { SelectionToolbarLayerEvents, SelectionToolbarLayerProps } from "./SelectionToolbarLayer";
 import { colorKindForType, FIRST_USE_COLORS, type CanvasAction, type CanvasSelection, type CanvasTool } from "../../../../state/actions";
-import { selectedObjectIds } from "../../../../state/actions/helpers";
+import { selectedObjectIds } from "../../../../interaction/types";
 import { boundsForGeometries, type CanvasBounds } from "../../../../state/geometry";
 import {
   connectorDef,
@@ -41,7 +41,7 @@ import type {
  *   closes any open flyout, as the React layer did on hide.
  * - `selectionToolbarOutcome` turns a layer event into what the editor does:
  *   dispatch canvas actions, open a text editor, or fit a section (the
- *   editor runs `animateSectionFitToChildren`).
+ *   editor runs `startSectionFit`).
  * - The apply helpers (`colorSelectionActions`, `lockSelectionActions`,
  *   `sectionBorderStyleActions`, `swapShapeActions`) are the React hook's
  *   `applyColorToSelection` etc. as action lists; the Inspector's color

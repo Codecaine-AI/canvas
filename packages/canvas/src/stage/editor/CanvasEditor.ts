@@ -85,7 +85,7 @@ import {
   type CanvasTool,
   type InteractiveCanvasState,
 } from "../../state/actions";
-import { selectedObjectIds } from "../../state/actions/helpers";
+import { selectedObjectIds } from "../../interaction/types";
 import type { InteractiveCanvasDocument } from "../../state/schema";
 import {
   CanvasColorSchema,
