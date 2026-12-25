@@ -58,6 +58,10 @@ describe("custom silhouettes", () => {
     expect(svg).toContain('x="165.73"');
   });
 
+  it.each(["triangle", "octagon", "arrow-shape"] as const)("%s: round corner joins, as the stage draws them", (type) => {
+    expect(render(type).match(/<polygon[^>]*>/)?.[0]).toContain('stroke-linejoin="round"');
+  });
+
   it("stays deterministic and keeps rendering the base tiers elsewhere", () => {
     for (const type of ["predefined-process"] as const) {
       expect(render(type)).toBe(render(type));
