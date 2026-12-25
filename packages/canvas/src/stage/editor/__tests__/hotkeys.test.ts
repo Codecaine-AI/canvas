@@ -11,6 +11,7 @@ import { TITLE_CHIP } from "../../../objects/text-slots";
 import type { CanvasEditorProps } from "../CanvasEditor";
 import { worldToScreen } from "../../viewport";
 import {
+  changedDocuments,
   keyDown,
   lastEditorState,
   mountEditor,
@@ -544,12 +545,10 @@ describe("CanvasEditor: Shapes creation flow (panel-armed repeat placement)", ()
 
     expect(container.querySelector("[data-canvas-place-ghost]")).toBeNull();
     await hover(stage, 400, 300);
-    // The ghost renders the ACTUAL draft object through ObjectShape, not a
-    // generic dashed box.
+    // The ghost renders the ACTUAL draft object through ObjectShape.
     const ghost = container.querySelector("[data-canvas-place-ghost]") as HTMLElement;
     expect(ghost).toBeTruthy();
     expect(ghost.querySelector(".interactive-canvas-object")).toBeTruthy();
-    expect(container.querySelector("[data-canvas-place-preview]")).toBeNull();
 
     // Leaving the stage clears the ghost.
     fireEvent.pointerLeave(stage);
@@ -574,12 +573,12 @@ describe("CanvasEditor: Shapes creation flow (panel-armed repeat placement)", ()
   });
 
   it("a direction-variant pick (triangle down) places with that direction", async () => {
-    const { container, stage } = await renderEditor();
+    const { container, stage, events } = await renderEditor();
     await openShapesPanel(container);
     await pickShape(container, "shape-triangle-down");
 
     await placeAt(stage, 400, 300);
-    expect(container.querySelectorAll("[data-canvas-object-layer] .interactive-canvas-object")).toHaveLength(1);
+    expect(changedDocuments(events).at(-1)?.objects).toMatchObject([{ type: "triangle", direction: "down" }]);
   });
 
   it("a human's own placement never wears the agent-change halo (no data-changed ring)", async () => {

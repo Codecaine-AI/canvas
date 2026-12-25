@@ -71,7 +71,6 @@ export interface ConnectorArgs {
   readonly toObject: InteractiveCanvasObject;
   /** True while this connector's own endpoint is mid-drag: the visible path dims. */
   readonly dimmed?: boolean | undefined;
-  readonly zoom: number;
   /** The resolved canvas style. */
   readonly style: CanvasStyle;
   /** The stage's arrow marker scope (arrowMarkerScope in ./arrow-markers.ts). */

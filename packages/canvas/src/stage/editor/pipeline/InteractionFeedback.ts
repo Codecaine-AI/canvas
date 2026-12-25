@@ -36,7 +36,6 @@ import type { CanvasStyle } from "../../../theme/canvas-style";
 import { SelectionBox } from "../components/SelectionBox";
 import { HoverHighlight } from "../components/HoverHighlight";
 import { DragSelectRect } from "../features/selection/DragSelectRect";
-import { PlacePreview } from "../features/place/PlacePreview";
 import { SnapGuideLine } from "../features/snapping/SnapGuideLine";
 import { DistributionGuideLine } from "../features/snapping/DistributionGuideLine";
 import { SpacingChips } from "../features/snapping/SpacingChips";
@@ -212,7 +211,6 @@ export const InteractionFeedbackScreen = <M>(
             connectorDragSourceObjectId && connectorDragSourceAnchor
               ? { objectId: connectorDragSourceObjectId, anchor: connectorDragSourceAnchor }
               : null,
-          interactive: true,
           bypassZoomGate: connectorToolActive,
           onHoveredAnchorChange: args.onHoveredAnchorChange,
           style,
@@ -220,11 +218,6 @@ export const InteractionFeedbackScreen = <M>(
       : []),
     interactionOverlay?.dragSelect
       ? DragSelectRect(h, { viewport, bounds: interactionOverlay.dragSelect, style }).key("drag-select")
-      : null,
-    // Dashed-box fallback only when no full draft object accompanies the
-    // bounds (all armed-tool paths now provide one; see placePreviewObject).
-    interactionOverlay?.placePreview && !interactionOverlay.placePreviewObject
-      ? PlacePreview(h, { viewport, bounds: interactionOverlay.placePreview, style }).key("place-preview")
       : null,
     ...(interactionOverlay?.guides ?? []).map((guide, index) =>
       SnapGuideLine(h, { viewport, guide }).key(`guide-${guide.axis}-${index}`),

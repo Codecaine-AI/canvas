@@ -190,7 +190,9 @@ describe("sticky markdown static rendering", () => {
     expect(svg).toContain('fill-opacity="0.08"');
     expect(svg).toContain(">deploy</tspan>");
     // The chip rect paints before (under) the text element.
-    expect(svg.indexOf('rx="3"')).toBeLessThan(svg.indexOf(">deploy</tspan>"));
+    const chipAt = svg.indexOf('rx="2"');
+    expect(chipAt).toBeGreaterThanOrEqual(0);
+    expect(chipAt).toBeLessThan(svg.indexOf(">deploy</tspan>"));
   });
 
   it("clamps to whole line boxes in the slot height and ellipsizes the last row", () => {

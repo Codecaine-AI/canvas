@@ -336,25 +336,6 @@ export interface CanvasStageArgs<M, Overlay extends View.Children<M>, WorldOverl
 }
 
 /**
- * FigJam z-layering (W2): sections always render below every non-section
- * object, so shapes/stickies/etc. placed "on top of" a section visually sit
- * on its surface rather than being obscured by it. Among sections
- * themselves, nesting wins: a section nested inside another (sections nest
- * via the same persisted, auto-managed `parentId` membership as every other
- * section child) renders above its ancestors, so the nested section's tint
- * is visibly layered on top rather than blended underneath. Equal-depth
- * sections paint by area descending (larger further back), then schema order,
- * while non-section-vs-non-section order never changes from the document's
- * natural order.
- *
- * CanvasStage splits that paint order into a five-layer world stack:
- * section 0 < connector 1 < object 2 < section header 3 < world overlay 4.
- *
- * Depth is the length of a section's `parentId` ancestor chain (root
- * sections are depth 0). Sections are the only legal parent type, so every
- * ancestor on the chain is a section.
- */
-/**
  * Connections in render order: the selected one moves to the end so its
  * selection trim (endpoint rings, bend pills) and line paint above every
  * sibling connector path — SVG stacks strictly by document order.
@@ -372,10 +353,6 @@ function orderedConnections(
   ];
 }
 
-function renderOrderedObjects(objects: InteractiveCanvasObject[]): InteractiveCanvasObject[] {
-  return paintOrderedObjects(objects);
-}
-
 function annotationTargetLabel(target: CanvasAnnotationTarget): string {
   if (target.kind === "object") return target.objectId;
   if (target.kind === "connection") return target.connectionId;
@@ -384,7 +361,7 @@ function annotationTargetLabel(target: CanvasAnnotationTarget): string {
 
 // ObjectShape moved to a sibling module but remains part of this module's
 // public surface (index.ts re-exports * from here) — keep re-exporting.
-export { annotationTargetLabel, renderOrderedObjects, ObjectShape };
+export { annotationTargetLabel, ObjectShape };
 
 const NO_IDS: readonly string[] = [];
 const LAYER_STYLE = { position: "absolute", left: "0", top: "0" } as const;
@@ -400,10 +377,10 @@ const INERT = { pointerEvents: "none" } as const;
 // layers take no zoom: no object view reads `ObjectRenderArgs.zoom`, and
 // `Connector` draws the same path at every zoom. The first argument is the
 // layer's key within the stage instance.
+//
+// Paint order: section 0 < connector 1 < object 2 < section header 3 < world
+// overlay 4. Within a layer, objects paint in `paintOrderedObjects` order.
 // ---------------------------------------------------------------------------
-
-/** Connectors at rest are drawn in world units: `Connector` gets this zoom whatever the viewport's. */
-const WORLD_UNITS_ZOOM = 1;
 
 /**
  * The connector layer: an SVG at z 1 (overflow visible, drawn in raw world
@@ -429,7 +406,7 @@ const ConnectorLayer = <M>(
     const toObject = byId.get(connection.to.objectId);
     if (!fromObject || !toObject) continue;
     connectors.push(
-      Connector(h, { document: board, connection, fromObject, toObject, zoom: WORLD_UNITS_ZOOM, style, markerScope }),
+      Connector(h, { document: board, connection, fromObject, toObject, style, markerScope }),
     );
   }
   return h.svg

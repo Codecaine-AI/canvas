@@ -1,7 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { shapeObjectDef } from "../base";
 import type { ShapeDef } from "../shape-def";
-import { DEFAULT_CANVAS_STYLE } from "../../../theme/canvas-style";
 import { canvasStyleCssVar } from "../../../theme/canvas-style-context";
 import {
   FIGJAM_PREDEFINED_PROCESS_BAR_PX,
@@ -12,12 +11,10 @@ import {
 /**
  * Predefined-process shape: rect with rounded corners and two inner vertical
  * bars near each end (moved from theme/tokens.ts in the theme dispersal).
- * `cornerRadiusPx` is the DEFAULT only — the live corner radius and bar width
- * come from theme/tokens.ts (resolveShapeCornerRadius,
+ * The live corner radius and bar width come from theme/tokens.ts (resolveShapeCornerRadius,
  * resolvePredefinedProcessBarWidth).
  */
 const PREDEFINED_PROCESS_GEOMETRY = {
-  cornerRadiusPx: DEFAULT_CANVAS_STYLE.processCornerRadiusPx,
   /** Bar inset from each end, as a fraction of total width (17.5/371). */
   barInsetRatio: 0.047,
 } as const;

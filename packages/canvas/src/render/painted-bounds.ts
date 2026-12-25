@@ -11,18 +11,18 @@
  * draws with: the production router (connectors/routing.ts routeConnection),
  * the below-band text slot (objects/text-slots.ts belowExtendedBoundsPx),
  * the section chip geometry (objects/section/title-chip-geometry.ts), and
- * the renderer's own label-chip rect (render/static-svg.ts
+ * the shared label-chip rect (connectors/label-chip.ts
  * connectionLabelChipRect). Pure, deterministic, Node-safe — no DOM.
  */
 
 import { cardinalityEndBounds, cardinalityEnds } from "../connectors/cardinality";
+import { connectionLabelChipRect } from "../connectors/label-chip";
 import { routeConnection } from "../connectors/routing";
 import { entityCardBounds, isEntity } from "../objects/entity/layout";
 import { placedLabelPoint } from "../connectors/label-placement";
 import { belowExtendedBoundsPx } from "../objects/text-slots";
 import { sectionTitleChipWorldRect } from "../objects/section/title-chip-geometry";
 import { titleChipHasContent } from "../objects/section/title-chip-layout";
-import { connectionLabelChipRect } from "./static-svg";
 import { normalizeCanvasStyle, type CanvasStyle } from "../theme/canvas-style";
 import {
   cardinalityNotationOf,

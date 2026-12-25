@@ -128,8 +128,3 @@ export const SHAPE_CATALOG_ENTRIES: ShapeCatalogEntry[] = SHAPE_CATALOG.flatMap(
 
 /** ShapeSearchPopover's shape-swap entry set: swappable geometric shapes, in catalog order. Icon glyphs are excluded because swap changes an existing object's type. */
 export const SHAPE_SEARCH_ENTRIES: ShapeCatalogEntry[] = SHAPE_CATALOG_ENTRIES.filter((e) => e.objectType !== "icon");
-
-/** Every entry in this catalog maps to a live schema type — there is no "coming soon" disabled state. Kept as a function (not a boolean literal) so call sites don't need to change. */
-export function isShapeEntryEnabled(_entry: ShapeCatalogEntry): boolean {
-  return true;
-}

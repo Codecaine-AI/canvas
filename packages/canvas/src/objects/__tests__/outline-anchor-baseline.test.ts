@@ -21,6 +21,7 @@ const fixturePath = fileURLToPath(
 );
 
 if (!existsSync(fixturePath)) {
+  throw new Error(`Missing baseline fixture: ${fixturePath}`);
 } else {
   describe("outline-anchor-baseline", () => {
     const baseline = JSON.parse(readFileSync(fixturePath, "utf8")) as OutlineAnchorBaseline;

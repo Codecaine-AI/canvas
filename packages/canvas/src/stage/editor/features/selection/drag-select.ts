@@ -40,7 +40,6 @@ export function stepFromDragSelect(
   state: DragSelectGesture,
   event: CanvasPointerEvent,
   ctx: DragSelectContext,
-  alreadyEntered = false,
 ): DragSelectResult {
   if (event.type === "cancel") {
     return dragSelectIdle();

@@ -32,8 +32,7 @@
  * render their real glyph from the style's icon pack via the pure registry
  * (objects/shapes/icon/icon-glyphs.ts) — bare or on a tile
  * (objects/shapes/icon/icon-tile.ts) — falling back to a neutral rounded
- * rect only for unknown glyph ids. Detail lines (one muted line under a
- * shape's or icon's name) ellipsize the way the stage's text-overflow does.
+ * rect only for unknown glyph ids. A stored `detail` never paints.
  * The section title chip and connection label chip size themselves through
  * the shared geometry the live stage uses (objects/section/title-chip-layout
  * .ts, connectors/label-chip.ts). Answers are exact only on an exact backend
@@ -84,7 +83,7 @@ import {
 import {
   CONNECTION_LABEL_CHIP,
   connectionLabelChipMetrics,
-  connectionLabelChipRect as labelChipRect,
+  connectionLabelChipRect,
 } from "../connectors/label-chip";
 import { FIRST_USE_COLORS } from "../state/schema/object-defaults";
 import {
@@ -94,7 +93,7 @@ import {
   resolveShapeCornerRadius,
   resolveTrueOutlineStrokeWidth,
 } from "../theme/tokens";
-import { DEFAULT_CANVAS_STYLE, normalizeCanvasStyle, type CanvasStyle } from "../theme/canvas-style";
+import { normalizeCanvasStyle, type CanvasStyle } from "../theme/canvas-style";
 import { formatHex, parseColor } from "../theme/color-math";
 import { CANVAS_MONO_FONT_STACK_SVG, CANVAS_SANS_FONT_STACK_SVG } from "../theme/fonts";
 import { ellipsizeToWidth, wrapText } from "../theme/text-measure";
@@ -1309,24 +1308,6 @@ function arrowheadPolygon(
     { x: base.x - perpX * halfWidth, y: base.y - perpY * halfWidth },
   ];
   return tag("polygon", { points: polygonPointsAttribute(points), fill: color });
-}
-
-/**
- * World-space rect of a connection's label chip: the shared chip geometry
- * (connectors/label-chip.ts — the chip the stage draws in
- * connectors/Connector.tsx) under `canvasStyle`, centered on the route's
- * label point. The label chip does NOT counter-scale with zoom: the stage
- * renders it at natural document size at every zoom level, so every
- * consumer of this rect (the renderer itself, painted-extent cameras, the
- * agent lints) treats it as fixed world geometry. Its height and font are
- * style tokens, so pass the board's style (default: DEFAULT_CANVAS_STYLE, schematic-light).
- */
-export function connectionLabelChipRect(
-  label: string,
-  center: CanvasPoint,
-  canvasStyle: CanvasStyle = DEFAULT_CANVAS_STYLE,
-): { x: number; y: number; width: number; height: number } {
-  return labelChipRect(label, center, canvasStyle);
 }
 
 function renderConnector(

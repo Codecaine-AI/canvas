@@ -11,8 +11,6 @@ import { StickyMarkdown } from "./markdown";
 
 /** Sticky geometry/typography (per-kind constants co-locate with their def; the text inset/typography live on the inset-body slot preset in objects/text-slots.ts). */
 const STICKY_GEOMETRY = {
-  foldedCorner: false,
-  defaultSizePx: { width: 416, height: 420 },
   /** Down-biased falloff shadow: FigJam paper-sticky art (paper stickies only; a card replaces it). */
   shadow: "0 3px 12px rgba(0, 0, 0, 0.15)",
 } as const;

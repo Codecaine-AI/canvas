@@ -36,7 +36,7 @@ import type { CanvasContextMenuEvents, CanvasContextMenuProps } from "./CanvasCo
  *   or the board (`exportDocumentAsSvgEffect` / `exportDocumentAsPngEffect`
  *   with `{ canvasStyle }`; log a failure with `console.error("Canvas section
  *   export failed" | "Canvas export failed", error)` as the React hook did),
- *   or fit a section (`animateSectionFitToChildren`).
+ *   or fit a section (`startSectionFit`).
  * - Escape (hotkeys) and a stage press close the menu: set it to null.
  */
 
@@ -196,7 +196,8 @@ export function canvasContextMenuOutcome(
               undefined,
               options.canvasStyle,
             ),
-            parentId: contextObject?.type === "section" ? contextObject.id : (contextObject?.parentId ?? null),
+            // Add entries show only on an empty-canvas menu; the reducer finds the section.
+            parentId: null,
           },
         ],
         close: true,

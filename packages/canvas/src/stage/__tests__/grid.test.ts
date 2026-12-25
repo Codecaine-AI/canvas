@@ -1,12 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { gridBackground, MAX_DOT_RADIUS_PX, MAX_SCREEN_STEP_PX, MIN_DOT_RADIUS_PX, MIN_SCREEN_STEP_PX } from "../grid";
+import { GRID_MIN_SCREEN_STEP_PX, gridBackground, MAX_DOT_RADIUS_PX, MIN_DOT_RADIUS_PX } from "../grid";
+
+/** Zoomed out, a step that doubles once too often passes this. */
+const MAX_SCREEN_STEP_PX = 13;
 
 describe("gridBackground", () => {
   it("keeps zoomed-out spacing inside the legible screen-space band", () => {
     for (const scale of [0.05, 0.1, 0.25, 0.40625, 0.5, 0.75, 1, 1.5]) {
       const result = gridBackground(scale, { x: 0, y: 0 });
       const sizePx = parseFloat(result.backgroundSize);
-      expect(sizePx).toBeGreaterThanOrEqual(MIN_SCREEN_STEP_PX - 1e-6);
+      expect(sizePx).toBeGreaterThanOrEqual(GRID_MIN_SCREEN_STEP_PX - 1e-6);
       expect(sizePx).toBeLessThanOrEqual(MAX_SCREEN_STEP_PX + 1e-6);
       expect(result.dotRadius).toBeGreaterThanOrEqual(MIN_DOT_RADIUS_PX - 1e-6);
       expect(result.dotRadius).toBeLessThanOrEqual(MAX_DOT_RADIUS_PX + 1e-6);

@@ -115,36 +115,6 @@ describe("annotation mode authoring", () => {
     expect(container.querySelector("[data-canvas-hover-highlight='true']")).toBeNull();
   });
 
-  it("selects the object, names it in the popup, and Enter saves an agent request", async () => {
-    const { container, events, state, at, objectA } = await mountAnnotateEditor();
-    await keyDown({ key: "e" });
-
-    await press(objectA(), at(40, 50));
-    const textarea = screen.getByPlaceholderText("Note for the agent…") as HTMLTextAreaElement;
-    expect(window.document.activeElement).toBe(textarea);
-    const label = container.querySelector("[data-annotation-target-label]")!;
-    expect(label.textContent).toBe("Object A");
-    expect(label.getAttribute("data-annotation-target-label")).toBe("");
-    // The press selected the object.
-    expect(state().selection).toEqual({ kind: "objects", objectIds: ["object-a"] });
-    expect(changedDocuments(events)).toEqual([]);
-
-    await type(textarea, "Make this more concise");
-    await pressKey(textarea, { key: "Enter" });
-
-    // Enter added the agent request, and the object is selected again.
-    const saved = changedDocuments(events);
-    expect(saved).toHaveLength(1);
-    expect(saved[0]!.annotations).toHaveLength(1);
-    expect(saved[0]!.annotations![0]).toMatchObject({
-      target: { kind: "object", objectId: "object-a" },
-      body: "Make this more concise",
-      intent: "agent-request",
-    });
-    expect(state().selection).toEqual({ kind: "objects", objectIds: ["object-a"] });
-    expect(screen.queryByPlaceholderText("Note for the agent…")).toBeNull();
-  });
-
   it("Escape cancels the popup while Shift+Enter leaves it open", async () => {
     const { onSave, onCancel } = await mountPopup({ anchor: { x: 10, y: 20 }, targetLabel: "Object A" });
     const textarea = screen.getByPlaceholderText("Note for the agent…");
@@ -194,16 +164,22 @@ describe("CanvasEditor annotation authoring", () => {
 
     await press(objectA(), at(120, 70));
     const textarea = screen.getByPlaceholderText("Note for the agent…");
-    expect(container.querySelector("[data-annotation-target-label]")?.textContent).toBe("Object A");
+    expect(window.document.activeElement).toBe(textarea);
+    const label = container.querySelector("[data-annotation-target-label]");
+    expect(label?.textContent).toBe("Object A");
+    expect(label?.getAttribute("data-annotation-target-label")).toBe("");
     expect(state().selection).toEqual({
       kind: "objects",
       objectIds: ["object-a"],
     });
     expect(container.querySelector("[data-canvas-selection-box='true']")).toBeTruthy();
+    expect(changedDocuments(events)).toEqual([]);
     await type(textarea, "Make this more concise");
     await pressKey(textarea, { key: "Enter" });
 
-    const latestDocument = changedDocuments(events).at(-1);
+    const saved = changedDocuments(events);
+    expect(saved).toHaveLength(1);
+    const latestDocument = saved[0];
     expect(latestDocument?.annotations).toHaveLength(1);
     expect(latestDocument?.annotations?.[0]).toMatchObject({
       target: { kind: "object", objectId: "object-a" },

@@ -6,16 +6,10 @@
 // screen-space pattern.
 const GRID_BASE_STEP_PX = 8;
 /** Minimum screen-space pitch before the effective world step doubles. */
-const GRID_MIN_SCREEN_STEP_PX = 6.5;
-/** Reference comfort max; high zoom may exceed this to avoid dense subdivision. */
-const GRID_MAX_SCREEN_STEP_PX = 13;
+export const GRID_MIN_SCREEN_STEP_PX = 6.5;
 /** Dot diameter at 100% zoom, logical px. */
 const GRID_DOT_DIAMETER_PX = 2;
 
-/** @deprecated kept for callers still importing the old name; equals GRID_BASE_STEP_PX. */
-const BASE_GRID_STEP = GRID_BASE_STEP_PX;
-export const MIN_SCREEN_STEP_PX = GRID_MIN_SCREEN_STEP_PX;
-export const MAX_SCREEN_STEP_PX = GRID_MAX_SCREEN_STEP_PX;
 /** Dot radius at 100% zoom, screen px (FigJam's ~2 logical px diameter). */
 const BASE_DOT_RADIUS_PX = GRID_DOT_DIAMETER_PX / 2;
 /** Dots stay visible even when zoomed far out. */
