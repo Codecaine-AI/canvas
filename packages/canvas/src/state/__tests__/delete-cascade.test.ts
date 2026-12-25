@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   createInteractiveCanvasState,
   reduceInteractiveCanvasState,
+  type CanvasAction,
 } from "@codecaine-ai/canvas/actions";
 import type { InteractiveCanvasDocument } from "@codecaine-ai/canvas/schema";
 
@@ -63,4 +64,26 @@ test("deleting an endpoint reports the removed object and connector annotations"
 
   expect(deleted.document.annotations?.map(({ id }) => id)).toEqual(["on-bc", "on-b"]);
   expect(deleted.lastChange?.changedAnnotationIds).toEqual(["on-ab", "on-a"]);
+  expect(deleted.lastChange?.changedConnectionIds).toEqual(["ab"]);
+});
+
+test.each<[string, CanvasAction]>([
+  ["the delete key", { type: "canvas.deleteSelection" }],
+  ["a connector delete", { type: "canvas.deleteConnection", connectionId: "ab" }],
+  ["an agent connector delete", {
+    type: "canvas.applyAgentPatch", operations: [{ type: "removeConnection", connectionId: "ab" }],
+  }],
+  ["an agent object delete", {
+    type: "canvas.applyAgentPatch", operations: [{ type: "removeObject", objectId: "a" }],
+  }],
+])("%s reports the connector and the note it removed", (_name, action) => {
+  const selected = reduceInteractiveCanvasState(createInteractiveCanvasState(document), {
+    type: "canvas.select",
+    selection: { kind: "connection", connectionId: "ab" },
+  });
+
+  const deleted = reduceInteractiveCanvasState(selected, action);
+
+  expect(deleted.lastChange?.changedConnectionIds).toEqual(["ab"]);
+  expect(deleted.lastChange?.changedAnnotationIds).toEqual(["on-ab"]);
 });

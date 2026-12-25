@@ -39,7 +39,7 @@ import { sectionDescendantIds } from "../geometry";
 import { reconcileSectionMembership } from "../section-membership";
 import type { InteractiveCanvasDocument } from "../schema";
 import { hasValidEndpoint, removeConnection } from "./connections";
-import { nextId } from "./helpers";
+import { nextId, removedAnnotationIds } from "./helpers";
 import { withHistory } from "./history";
 import { mergeObjectPatch, withoutDetail } from "./objects";
 import type {
@@ -317,6 +317,7 @@ function applyOperation(
       };
       for (const id of idSet) accumulator.changedObjectIds.add(id);
       for (const id of removedConnectionIds) accumulator.changedConnectionIds.add(id);
+      for (const id of removedAnnotationIds(document, accumulator.document)) accumulator.changedAnnotationIds.add(id);
       return;
     }
     case "removeConnection": {
@@ -325,6 +326,7 @@ function applyOperation(
       }
       accumulator.document = removeConnection(document, operation.connectionId);
       accumulator.changedConnectionIds.add(operation.connectionId);
+      for (const id of removedAnnotationIds(document, accumulator.document)) accumulator.changedAnnotationIds.add(id);
       return;
     }
   }

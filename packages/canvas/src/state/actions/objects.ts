@@ -15,7 +15,7 @@ import {
   objectTypeLabel,
   shapeForType,
 } from "../schema/object-defaults";
-import { nextId, selectedObjectIds } from "./helpers";
+import { nextId, removedAnnotationIds, selectedObjectIds } from "./helpers";
 import { withHistory } from "./history";
 import type { CanvasAction, InteractiveCanvasState } from "./types";
 
@@ -386,15 +386,16 @@ export function handleDeleteSelection(
     if (!state.document.connections.some((connection) => connection.id === connectionId)) {
       return state;
     }
+    const document = removeConnection(state.document, connectionId);
     return withHistory(
       { ...state, selection: { kind: "none" } },
-      removeConnection(state.document, connectionId),
+      document,
       {
         source: "human",
         summary: "Deleted connector",
         changedObjectIds: [],
         changedConnectionIds: [connectionId],
-        changedAnnotationIds: [],
+        changedAnnotationIds: removedAnnotationIds(state.document, document),
       },
     );
   }
@@ -439,7 +440,7 @@ export function handleDeleteSelection(
     source: "human",
     summary: "Deleted selection",
     changedObjectIds: deletedIds,
-    changedConnectionIds: [],
+    changedConnectionIds: [...removedConnectionIds],
     changedAnnotationIds,
   });
 }

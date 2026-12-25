@@ -8,7 +8,7 @@ import type {
   InteractiveCanvasObject,
 } from "../schema";
 import { FIRST_USE_COLORS, objectTypeLabel } from "../schema/object-defaults";
-import { nextId } from "./helpers";
+import { nextId, removedAnnotationIds } from "./helpers";
 import { withHistory } from "./history";
 import type { CanvasAction, InteractiveCanvasState } from "./types";
 
@@ -250,15 +250,16 @@ export function handleDeleteConnection(
   const shouldClearSelection =
     state.selection.kind === "connection" &&
     state.selection.connectionId === action.connectionId;
+  const document = removeConnection(state.document, action.connectionId);
   return withHistory(
     shouldClearSelection ? { ...state, selection: { kind: "none" } } : state,
-    removeConnection(state.document, action.connectionId),
+    document,
     {
       source: "human",
       summary: "Deleted connector",
       changedObjectIds: [],
       changedConnectionIds: [action.connectionId],
-      changedAnnotationIds: [],
+      changedAnnotationIds: removedAnnotationIds(state.document, document),
     },
   );
 }
