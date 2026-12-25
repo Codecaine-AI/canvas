@@ -199,4 +199,24 @@ describe("a composition in a sticky", () => {
     await settle(30);
     expect(texts()).toEqual(["aX"]);
   });
+
+  it("takes the place of the selected text, and leaves that text when it is cancelled", async () => {
+    // happy-dom's own composition events carry no text.
+    const report = (editor: HTMLElement, type: string, data: string) =>
+      editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
+    for (const [data, expected] of [["Xyz", ["Xyz"]], ["", []]] as const) {
+      const { editor, texts } = await openNote("**abc**");
+      fireEvent.compositionStart(editor);
+      report(editor, "compositionupdate", "Xy");
+      report(editor, "compositionupdate", data);
+      // The browser wrote something else on screen.
+      (editor.querySelector("[data-sticky-markdown-leaf-key]")!.firstChild as Text).data = "XyzXyz";
+      report(editor, "compositionend", data);
+      await settle();
+      fireEvent.blur(editor);
+      await settle(30);
+      expect(texts()).toEqual([...expected]);
+      await unmountEditors();
+    }
+  });
 });
