@@ -549,7 +549,8 @@ export const CanvasViewerNoDeps = CanvasViewerDef.make({
       // An unmeasured stage has nothing to fit to.
       const screen = $.model.stageSize;
       if (!screen) return $.model;
-      const board = $.props.document;
+      // The board as drawn, so a card the viewer expanded is in the fit.
+      const board = boardAsDrawn($.props.document, flipsFor($.model, $.props.document.id));
       return $.evolve({
         viewport: fitViewport(viewBoundsOf(board, $.props.view) ?? documentFitBounds(board), screen),
       });
