@@ -71,6 +71,29 @@ describe("re-layout on a text-measure backend switch", () => {
     expect(after).toBe(world(fresh.container));
   });
 
+  it.each([
+    { name: "viewer", mount: () => mountView(CanvasViewer, { document: board, canvasStyle: { theme: "figjam" } }) },
+    { name: "editor", mount: () => mountEditor({ document: board, canvasStyle: { theme: "figjam" } }) },
+  ])("the $name follows a switch made right after its first draw", async ({ mount }) => {
+    await useHarfBuzz();
+    let drawnBefore = "";
+    const observer = new MutationObserver(() => {
+      const layer = document.querySelector<HTMLElement>(".interactive-canvas-world-layer");
+      if (!layer || drawnBefore) return;
+      drawnBefore = layer.innerHTML;
+      setBackend(wideBackend);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const early = await mount();
+    await settle();
+    observer.disconnect();
+    expect(drawnBefore).not.toBe("");
+
+    const fresh = await mount();
+    expect(world(early.container)).not.toBe(drawnBefore);
+    expect(world(early.container)).toBe(world(fresh.container));
+  });
+
   it("the editor draws the board again too, as a fresh editor does", async () => {
     await useHarfBuzz();
     const editor = await mountEditor({ document: board, canvasStyle: { theme: "figjam" } });

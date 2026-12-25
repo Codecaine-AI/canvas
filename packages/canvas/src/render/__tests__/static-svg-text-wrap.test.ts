@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { rasterizeSvgToPng } from "../rasterize";
 import { clampLines, renderDocumentToSvg, wrapTextLines } from "../static-svg";
 import { CENTER_TEXT_INSET_PX, SHAPE_TEXT_TYPOGRAPHY } from "../../objects/text-slots";
 import { DEFAULT_CANVAS_STYLE } from "../../theme/canvas-style";
@@ -51,6 +52,13 @@ const TYPOGRAPHY = {
   fontWeight: DEFAULT_CANVAS_STYLE.textFontWeight,
 };
 const width = (text: string) => measureWidth(text, NAME_FONT);
+
+it("paints text with control characters as an SVG that still rasterizes", () => {
+  // Pasted terminal output: ESC is no XML character, and a parser refuses the whole file.
+  const svg = render("red \u001b[31mtext", 300, 80);
+  expect(() => rasterizeSvgToPng(svg)).not.toThrow();
+  expect(tspanLines(svg)).toEqual(["red [31mtext"]);
+});
 
 describe("slot names wrap like the stage paints them", () => {
   it("breaks greedily: every line fits, no line could take the next word", () => {
