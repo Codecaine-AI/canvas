@@ -130,7 +130,10 @@ function plainText(status: number, message: string): HttpReply {
   return { status, headers: [["content-type", "text/plain; charset=utf-8"]], body: `${message}\n` };
 }
 
-/** GET/HEAD of the built renderer in `distDir`; every extensionless path is the SPA's index.html. */
+/** A board's page (src/_lib/route.ts). Its id can hold a dot, which is no file extension. */
+const BOARD_PAGE = /^\/(?:canvas|view|embed)\/[^/]+\/?$/;
+
+/** GET/HEAD of the built renderer in `distDir`; every extensionless path and board page is the SPA's index.html. */
 const serveStaticFile = Effect.fn("serveStaticFile")(function* (req: IncomingMessage, distDir: string) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return plainText(405, "Method not allowed.");
@@ -142,8 +145,8 @@ const serveStaticFile = Effect.fn("serveStaticFile")(function* (req: IncomingMes
   }).pipe(Effect.option);
   if (Option.isNone(pathname)) return plainText(400, "Bad request.");
 
-  const relativePath =
-    pathname.value === "/" || extname(pathname.value) === "" ? "index.html" : pathname.value.replace(/^\/+/, "");
+  const isAppPage = extname(pathname.value) === "" || BOARD_PAGE.test(pathname.value);
+  const relativePath = isAppPage ? "index.html" : pathname.value.replace(/^\/+/, "");
   const filePath = resolve(distDir, relativePath);
   const confinedRoot = distDir.endsWith(sep) ? distDir : `${distDir}${sep}`;
 
