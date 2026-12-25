@@ -236,7 +236,6 @@ function selectionEquals(a: StickyMarkdownSelection, b: StickyMarkdownSelection)
 export type MarkdownEditingResult =
   | { readonly _tag: "EditedSource"; readonly source: string; readonly selection: StickyMarkdownSelection }
   | { readonly _tag: "MovedSelection"; readonly selection: StickyMarkdownSelection }
-  | { readonly _tag: "ChangedComposition"; readonly composing: boolean }
   | { readonly _tag: "PressedEscape" };
 
 /**
@@ -344,13 +343,10 @@ export const TrackMarkdownEditing = Mount.makeStream(
         };
         const onCompositionStart = () => {
           composing = true;
-          send({ _tag: "ChangedComposition", composing });
         };
         const onCompositionEnd = () => {
           composing = false;
-          // The composed text goes first, so nothing commits without it.
           reconcileDomMutation();
-          send({ _tag: "ChangedComposition", composing });
         };
         const onPaste = (event: Event) => {
           // Paste fires before beforeinput; preventing it here suppresses the
@@ -361,9 +357,6 @@ export const TrackMarkdownEditing = Mount.makeStream(
         };
         const onKeyDown = (event: Event) => {
           const key = event as KeyboardEvent;
-          // A key of the input method: an edit here would work on the source
-          // from before the composition and lose the composed text.
-          if (composing || key.isComposing) return;
           if (key.key === "Tab") {
             // Tab must never focus-blur the editor and force-commit.
             event.preventDefault();
@@ -449,16 +442,11 @@ const MarkdownSlotTextEditorProps = Schema.Struct({
   style: CanvasStyleSchema,
 });
 
-const MarkdownSlotTextEditorModel = Schema.Struct({
-  selection: SelectionSchema,
-  /** `blurred`: the focus left during a composition, and its text is still on its way. */
-  composition: Schema.Literals(["none", "open", "blurred"]),
-});
+const MarkdownSlotTextEditorModel = Schema.Struct({ selection: SelectionSchema });
 
 const MarkdownSlotTextEditorMessage = UiSchema.TaggedEnum({
   EditedSource: { source: Schema.String, selection: SelectionSchema },
   MovedSelection: { selection: SelectionSchema },
-  ChangedComposition: { composing: Schema.Boolean },
   PressedEscape: {},
   BlurredEditor: {},
 });
@@ -466,8 +454,6 @@ type MarkdownSlotTextEditorMessage = typeof MarkdownSlotTextEditorMessage.Type;
 
 export const MarkdownSlotTextEditorEvents = UiSchema.TaggedEnum({
   Changed: { value: Schema.String },
-  /** An input method started or ended a composition; its text arrives as `Changed` at the end. */
-  ChangedComposition: { composing: Schema.Boolean },
   RequestedCommit: {},
 });
 export type MarkdownSlotTextEditorEvents = typeof MarkdownSlotTextEditorEvents.Type;
@@ -486,8 +472,6 @@ const toMessage = (result: MarkdownEditingResult): MarkdownSlotTextEditorMessage
       return MarkdownSlotTextEditorMessage.EditedSource({ source: result.source, selection: result.selection });
     case "MovedSelection":
       return MarkdownSlotTextEditorMessage.MovedSelection({ selection: result.selection });
-    case "ChangedComposition":
-      return MarkdownSlotTextEditorMessage.ChangedComposition({ composing: result.composing });
     case "PressedEscape":
       return MarkdownSlotTextEditorMessage.PressedEscape();
   }
@@ -651,25 +635,15 @@ const markdownSlotTextEditorView = MarkdownSlotTextEditorDef.view((h, model) => 
 });
 
 export const MarkdownSlotTextEditor = MarkdownSlotTextEditorDef.make({
-  init: () => ({ selection: { start: 0, end: 0 }, composition: "none" as const }),
+  init: () => ({ selection: { start: 0, end: 0 } }),
   update: {
     EditedSource: ($, { source, selection }) => {
       const step = $.evolve({ selection });
       return source === $.props.value ? step : step.emit(MarkdownSlotTextEditorEvents.Changed({ value: source }));
     },
     MovedSelection: ($, { selection }) => $.evolve({ selection }),
-    ChangedComposition: ($, { composing }) => {
-      const step = $.evolve({ composition: composing ? "open" : "none" }).emit(
-        MarkdownSlotTextEditorEvents.ChangedComposition({ composing }),
-      );
-      return !composing && $.model.composition === "blurred" ? step.emit(MarkdownSlotTextEditorEvents.RequestedCommit()) : step;
-    },
     PressedEscape: ($) => $.emit(MarkdownSlotTextEditorEvents.RequestedCommit()),
-    // The blur can overtake the composed text, so the commit waits for it.
-    BlurredEditor: ($) =>
-      $.model.composition === "none"
-        ? $.emit(MarkdownSlotTextEditorEvents.RequestedCommit())
-        : $.evolve({ composition: "blurred" }),
+    BlurredEditor: ($) => $.emit(MarkdownSlotTextEditorEvents.RequestedCommit()),
   },
   view: markdownSlotTextEditorView,
 });

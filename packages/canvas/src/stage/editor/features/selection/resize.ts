@@ -48,7 +48,7 @@ type ResizeResult = {
 /** Minimum object size enforced by direct (handle) resize. */
 export const MIN_DIRECT_RESIZE_SIZE = 48;
 /** How far a box edge can be from a guide line and still count as on it. */
-const GUIDE_EPSILON_PX = 0.5;
+const GUIDE_EPSILON_PX = 0.01;
 
 /**
  * Applies a resize handle drag to a start geometry, anchoring the opposite edge/
@@ -231,8 +231,8 @@ export function stepFromResize(
   const edgeY = affectsNorth ? drawn.y : drawn.y + drawn.height;
   const guides = snap.guides.filter((guide) =>
     guide.axis === "x"
-      ? (affectsWest || affectsEast) && Math.abs(edgeX - guide.position) < GUIDE_EPSILON_PX
-      : (affectsNorth || affectsSouth) && Math.abs(edgeY - guide.position) < GUIDE_EPSILON_PX);
+      ? snapsX && Math.abs(edgeX - guide.position) < GUIDE_EPSILON_PX
+      : snapsY && Math.abs(edgeY - guide.position) < GUIDE_EPSILON_PX);
 
   const nextState: ResizeGesture = { ...state, hasEmitted: true };
   return {

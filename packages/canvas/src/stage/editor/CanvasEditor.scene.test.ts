@@ -375,25 +375,6 @@ describe("CanvasEditor", () => {
       }),
     ));
 
-  test("scene: a press on the canvas commits an open sticky editor that never took the focus", () =>
-    run(
-      Effect.gen(function* () {
-        const sticky: InteractiveCanvasObject = { ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" } };
-        const { s } = yield* openEditor({ document: { ...board(), objects: [...board().objects, sticky] } });
-        s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
-        drainEvents(s);
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.Changed({ value: "typed" }));
-        drainEvents(s);
-
-        s.mounted(TrackStageInput, pointer("down", 150, 140, HIT_A));
-        expect(changedDocument(drainEvents(s))?.objects.at(-1)?.text).toBe("typed");
-        s.mounted(TrackStageInput, pointer("up", 150, 140, HIT_A));
-        // The keyboard is back with the board: Delete takes the pressed object.
-        s.mounted(TrackHotkeys, key("Delete"));
-        expect(changedDocument(drainEvents(s))?.objects.map((object) => object.id)).toEqual(["b", "note"]);
-      }),
-    ));
-
   test("scene: the context menu deletes the right-clicked object after a hotkey moved the selection", () =>
     run(
       Effect.gen(function* () {
@@ -406,31 +387,6 @@ describe("CanvasEditor", () => {
         const copy = changedDocument(drainEvents(s))?.objects.at(-1)?.id;
         s.childEmit(CanvasContextMenu, "object:a:150:140", CanvasContextMenuEvents.RequestedDelete());
         expect(changedDocument(drainEvents(s))?.objects.map((object) => object.id)).toEqual(["b", copy!]);
-      }),
-    ));
-
-  test.each(["a press on the canvas", "a reload"])("scene: %s during a composition keeps the sticky editor open for the composed text", (event) =>
-    run(
-      Effect.gen(function* () {
-        const withNote = (text: string): InteractiveCanvasDocument => ({
-          ...board(),
-          objects: [{ ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" }, text }],
-          connections: [],
-        });
-        const { s } = yield* openEditor({ document: withNote("old"), documentRevision: "1" });
-        s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: true }));
-        drainEvents(s);
-
-        if (event === "a reload") reload(s, withNote("agent"));
-        else s.mounted(TrackStageInput, pointer("down", 150, 140));
-        expect(changedDocument(drainEvents(s))).toBeUndefined();
-
-        // The browser ends the composition, then the editor loses the focus.
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.Changed({ value: "composed" }));
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: false }));
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.RequestedCommit());
-        expect(changedDocument(drainEvents(s))?.objects[0]?.text).toBe("composed");
       }),
     ));
 
@@ -512,21 +468,24 @@ describe("CanvasEditor", () => {
       }),
     ));
 
-  test("scene: a cancelled composition after a reload leaves the reloaded text", () =>
+  test("scene: a sticky editor stays open over a reload, writes nothing untouched, and commits the text that comes later", () =>
     run(
       Effect.gen(function* () {
         const withNote = (text: string): InteractiveCanvasDocument => ({
           ...board(),
           objects: [{ ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" }, text }],
+          connections: [],
         });
-        const { s } = yield* openEditor({ document: withNote("old"), documentRevision: "1" });
-        s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: true }));
-        drainEvents(s);
-        reload(s, withNote("agent"));
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: false }));
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.RequestedCommit());
-        expect(changedDocument(drainEvents(s))).toBeUndefined();
+        for (const later of [undefined, "composed"]) {
+          const { s } = yield* openEditor({ document: withNote("old"), documentRevision: "1" });
+          s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
+          drainEvents(s);
+          reload(s, withNote("agent"));
+          // An input method can hold the text back until its composition ends.
+          if (later) s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.Changed({ value: later }));
+          s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.RequestedCommit());
+          expect(changedDocument(drainEvents(s))?.objects[0]?.text).toBe(later);
+        }
       }),
     ));
 
@@ -545,13 +504,12 @@ describe("CanvasEditor", () => {
       }),
     ));
 
-  test("scene: a reload that replaces a composing sticky with another kind gives the keyboard back", () =>
+  test("scene: a reload that replaces an open sticky with another kind gives the keyboard back", () =>
     run(
       Effect.gen(function* () {
         const note: InteractiveCanvasObject = { ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" } };
         const { s } = yield* openEditor({ document: { ...board(), objects: [note] }, documentRevision: "1" });
         s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
-        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.ChangedComposition({ composing: true }));
         drainEvents(s);
         reload(s, { ...board(), objects: [{ ...processObject("note", 700, 400), type: "entity", rows: [{ id: "r", name: "Row" }] }] });
         s.mounted(TrackHotkeys, key("f"));

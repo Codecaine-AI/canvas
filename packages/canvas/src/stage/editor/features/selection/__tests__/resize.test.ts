@@ -90,6 +90,21 @@ describe("interaction: resize snapping", () => {
     expect(moved.overlay.guides).toEqual([]);
   });
 
+  it("shows no guide when the aspect lock moved the edge off its line by a fraction of a pixel", () => {
+    const context = {
+      ...makeContext(makeDocument([
+        makeObject({ id: "a", type: "octagon", geometry: { x: 100, y: 100, width: 200, height: 200 } }),
+        makeObject({ id: "b", geometry: { x: 302, y: 600, width: 900, height: 50 } }),
+      ])),
+      viewport: { x: 0, y: 0, zoom: 4 },
+    };
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 300, y: 300 }, { kind: "handle", objectId: "a", handle: "se" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 301, y: 302.25 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]?.width).toBe(202.25);
+    expect(moved.overlay.guides).toEqual([]);
+  });
+
   const start = { x: 100, y: 100, width: 300, height: 150 };
 
   // Each other box lines up with an edge or a center the handle does not move.
@@ -108,6 +123,21 @@ describe("interaction: resize snapping", () => {
 
     expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]).toEqual(geometry);
     expect(moved.overlay.guides?.map((guide) => guide.position)).toEqual([...guides]);
+  });
+
+  it("shows no guide for a snap that the minimum width refused, although the edge is almost on the line", () => {
+    const context = {
+      ...makeContext(makeDocument([
+        makeObject({ id: "a", geometry: start }),
+        makeObject({ id: "b", geometry: { x: 352.4, y: 600, width: 900, height: 50 } }),
+      ])),
+      viewport: { x: 0, y: 0, zoom: 4 },
+    };
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down({ x: 100, y: 175 }, { kind: "handle", objectId: "a", handle: "w" }), context);
+    const moved = stepInteraction(pressed.state, move({ x: 352, y: 175 }), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]).toEqual({ ...start, x: 352, width: 48 });
+    expect(moved.overlay.guides).toEqual([]);
   });
 });
 

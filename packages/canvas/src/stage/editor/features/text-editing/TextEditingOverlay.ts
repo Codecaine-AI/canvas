@@ -53,8 +53,6 @@ export interface TextEditingOverlayArgs<M> {
   readonly style: CanvasStyle;
   readonly sectionDepths?: ReadonlyMap<string, number> | undefined;
   readonly onChangeObjectText: (value: string) => M;
-  /** An input method started or ended a composition in the sticky editor. */
-  readonly onChangeObjectTextComposition: (composing: boolean) => M;
   readonly onCommitObjectText: () => M;
   readonly onCancelObjectText: () => M;
   readonly onChangeLabel: (value: string) => M;
@@ -274,7 +272,6 @@ export const TextEditingOverlay = <M>(h: Html.H<M>, args: TextEditingOverlayArgs
             props: { target, value: state.objectTextEditValue, style },
             onEmit: {
               Changed: ({ value }) => args.onChangeObjectText(value),
-              ChangedComposition: ({ composing }) => args.onChangeObjectTextComposition(composing),
               RequestedCommit: () => args.onCommitObjectText(),
             },
           })

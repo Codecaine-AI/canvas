@@ -16,7 +16,8 @@
  *     no `DocumentChanged` is sent for the loaded document. An open text or
  *     label editor closes with no write, unless the user changed its draft
  *     and its object or connector is still there on the same board: it then
- *     stays open, and commits as usual.
+ *     stays open, and commits as usual. A sticky editor stays open in any
+ *     case, and writes nothing while its draft is untouched.
  *     The document of a mount is never "loaded": leave the revision out, or
  *     keep the first value, until there is another document to load.
  *   - `title?`, `editableTitle?` (default false): the top bar's title.
@@ -157,7 +158,6 @@ import {
   cancelObjectTextEdit,
   changedConnectionLabel,
   changedObjectText,
-  changedObjectTextComposition,
   commitConnectionLabel,
   commitObjectText,
   initialTextEditingState,
@@ -375,7 +375,6 @@ export const CanvasEditorMessage = UiSchema.TaggedEnum({
   // Overlays.
   ChangedHoveredAnchor: { port: Schema.NullOr(ActivePortSchema) },
   UpdatedObjectText: { value: Schema.String },
-  ChangedObjectTextComposition: { composing: Schema.Boolean },
   CommittedObjectText: {},
   CancelledObjectText: {},
   UpdatedConnectionLabel: { value: Schema.String },
@@ -718,18 +717,6 @@ class Turn {
     return this.set({ textEditing });
   }
 
-  /** Commits and closes the object text editor; nothing when it is closed. */
-  commitObjectText(): this {
-    const step = commitObjectText(this.model.textEditing, this.document, this.style);
-    return this.set({ textEditing: step.state }).dispatch(step.actions);
-  }
-
-  /** Commits and closes the connector label editor; nothing when it is closed. */
-  commitConnectionLabel(): this {
-    const step = commitConnectionLabel(this.model.textEditing);
-    return this.set({ textEditing: step.state }).dispatch(step.actions);
-  }
-
   /** Starts fitting a section around its children (FigJam-style, animated unless motion is reduced). */
   fitSection(sectionId: string): this {
     const step = startSectionFit(this.model.sectionFits, this.document, sectionId, {
@@ -882,11 +869,6 @@ const transition = (turn: Turn, message: Message): void =>
     },
     PressedStage: ({ pointerId, point }) => {
       if (turn.cameraOnly) return;
-      // A press on the canvas commits an open editor. Its own blur does the
-      // same, but an editor that never took the focus sends none. A
-      // composition ends with that blur, and its text arrives before it.
-      if (!turn.model.textEditing.objectTextComposing) turn.commitObjectText();
-      turn.commitConnectionLabel();
       if (turn.annotateActive) {
         turn.set({ contextMenu: null });
         const step = annotatePointerDown(turn.model.annotate, {
@@ -1073,11 +1055,9 @@ const transition = (turn: Turn, message: Message): void =>
     UpdatedObjectText: ({ value }) => {
       turn.set({ textEditing: changedObjectText(turn.model.textEditing, value) });
     },
-    ChangedObjectTextComposition: ({ composing }) => {
-      turn.set({ textEditing: changedObjectTextComposition(turn.model.textEditing, composing) });
-    },
     CommittedObjectText: () => {
-      turn.commitObjectText();
+      const step = commitObjectText(turn.model.textEditing, turn.document, turn.style);
+      turn.set({ textEditing: step.state }).dispatch(step.actions);
     },
     CancelledObjectText: () => {
       turn.set({ textEditing: cancelObjectTextEdit(turn.model.textEditing) });
@@ -1086,7 +1066,8 @@ const transition = (turn: Turn, message: Message): void =>
       turn.set({ textEditing: changedConnectionLabel(turn.model.textEditing, value) });
     },
     CommittedConnectionLabel: () => {
-      turn.commitConnectionLabel();
+      const step = commitConnectionLabel(turn.model.textEditing);
+      turn.set({ textEditing: step.state }).dispatch(step.actions);
     },
     CancelledConnectionLabel: () => {
       turn.set({ textEditing: cancelConnectionLabelEdit(turn.model.textEditing) });
@@ -1441,7 +1422,6 @@ const canvasEditorView = CanvasEditorDef.view((h, model) => {
                 style,
                 sectionDepths: stageSectionDepths(board),
                 onChangeObjectText: (value) => Message.UpdatedObjectText({ value }),
-                onChangeObjectTextComposition: (composing) => Message.ChangedObjectTextComposition({ composing }),
                 onCommitObjectText: () => Message.CommittedObjectText(),
                 onCancelObjectText: () => Message.CancelledObjectText(),
                 onChangeLabel: (value) => Message.UpdatedConnectionLabel({ value }),

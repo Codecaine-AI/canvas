@@ -46,8 +46,6 @@ export const TextEditingStateSchema = Schema.Struct({
   objectTextEditValue: Schema.String,
   /** The value is still a copy of the object's old text, so a commit writes nothing. */
   objectTextUntouched: Schema.Boolean,
-  /** An input method composes in the object text editor: the value lags behind the text on screen. */
-  objectTextComposing: Schema.Boolean,
 });
 export type TextEditingState = typeof TextEditingStateSchema.Type;
 
@@ -57,7 +55,6 @@ export const initialTextEditingState: TextEditingState = {
   objectTextEditId: null,
   objectTextEditValue: "",
   objectTextUntouched: false,
-  objectTextComposing: false,
 };
 
 /** The next state and the canvas actions a commit dispatches. */
@@ -73,10 +70,12 @@ export function isInlineEditorOpen(state: TextEditingState): boolean {
 
 /**
  * The editors after `loaded` replaced `before` in place. A draft the user
- * changed or composes in stays open while its target is still there, and commits later. An
+ * changed stays open while its target is still there, and commits later. An
  * untouched draft is only a copy of the old text, so it closes, as does an
- * editor whose target is gone. On another board every editor closes: the same
- * id there names another object.
+ * editor whose target is gone. An untouched sticky stays open too: an input
+ * method can hold text there that the draft does not have yet. If no text
+ * comes, its commit writes nothing. On another board every editor closes: the
+ * same id there names another object.
  */
 export function textEditingAfterReload(
   state: TextEditingState,
@@ -89,16 +88,14 @@ export function textEditingAfterReload(
     document.connections.find((item) => item.id === state.labelEditConnectionId);
   const target = objectIn(loaded);
   const editing = target && objectDefFor(target)?.textEditing;
-  // A composition lives in the sticky editor: it ends when that editor goes.
-  const objectTextComposing = state.objectTextComposing && editing?.markdown === true;
   const objectTextUntouched = state.objectTextUntouched || state.objectTextEditValue === (objectIn(before)?.text ?? "");
   const keepsText =
     target !== undefined &&
     editing?.editable !== false &&
-    (objectTextComposing || !objectTextUntouched);
+    (editing?.markdown === true || !objectTextUntouched);
   const keepsLabel = connectionIn(loaded) && state.labelEditValue !== (connectionIn(before)?.label ?? "");
   const labelled = keepsLabel ? state : cancelConnectionLabelEdit(state);
-  return keepsText ? { ...labelled, objectTextUntouched, objectTextComposing } : cancelObjectTextEdit(labelled);
+  return keepsText ? { ...labelled, objectTextUntouched } : cancelObjectTextEdit(labelled);
 }
 
 // --- Connector labels ----------------------------------------------------------
@@ -180,7 +177,7 @@ export function openObjectTextEditor(
 ): TextEditingState {
   const object = document.objects.find((item) => item.id === objectId);
   if (object && objectDefFor(object)?.textEditing.editable === false) return state;
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextUntouched: true, objectTextComposing: false };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextUntouched: true };
 }
 
 /**
@@ -189,16 +186,11 @@ export function openObjectTextEditor(
  * object before it is in the rendered document (typing starts at once).
  */
 export function seedObjectTextEditor(state: TextEditingState, objectId: string, value: string): TextEditingState {
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextUntouched: false, objectTextComposing: false };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextUntouched: false };
 }
 
 export function changedObjectText(state: TextEditingState, value: string): TextEditingState {
   return { ...state, objectTextEditValue: value, objectTextUntouched: false };
-}
-
-/** An input method started or ended a composition in the object text editor. */
-export function changedObjectTextComposition(state: TextEditingState, composing: boolean): TextEditingState {
-  return { ...state, objectTextComposing: composing };
 }
 
 export function commitObjectText(
@@ -229,5 +221,5 @@ export function commitObjectText(
 }
 
 export function cancelObjectTextEdit(state: TextEditingState): TextEditingState {
-  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextUntouched: false, objectTextComposing: false };
+  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextUntouched: false };
 }

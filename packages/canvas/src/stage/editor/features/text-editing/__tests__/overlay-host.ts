@@ -17,7 +17,6 @@ import { TextEditingOverlay } from "../TextEditingOverlay";
 
 const OverlayHostMessage = UiSchema.TaggedEnum({
   ChangedText: { value: Schema.String },
-  ChangedComposition: { composing: Schema.Boolean },
   CommittedText: {},
   CancelledText: {},
 });
@@ -43,7 +42,6 @@ export const OverlayHost = Html.component({
   init: ($) => ({ value: $.props.initialValue, commits: [], cancels: 0 }),
   update: {
     ChangedText: ($, { value }) => $.evolve({ value }),
-    ChangedComposition: ($) => $,
     CommittedText: ($) => $.evolve({ commits: (commits) => [...commits, $.model.value] }),
     CancelledText: ($) => $.evolve({ cancels: (count) => count + 1 }),
   },
@@ -81,7 +79,6 @@ export const OverlayHost = Html.component({
             objectTextEditId: target.id,
             objectTextEditValue: model.value,
             objectTextUntouched: false,
-            objectTextComposing: false,
             labelEditConnectionId: null,
             labelEditValue: "",
           },
@@ -89,7 +86,6 @@ export const OverlayHost = Html.component({
           zoom,
           style,
           onChangeObjectText: (value) => OverlayHostMessage.ChangedText({ value }),
-          onChangeObjectTextComposition: (composing) => OverlayHostMessage.ChangedComposition({ composing }),
           onCommitObjectText: () => OverlayHostMessage.CommittedText(),
           onCancelObjectText: () => OverlayHostMessage.CancelledText(),
           onChangeLabel: (value) => OverlayHostMessage.ChangedText({ value }),
