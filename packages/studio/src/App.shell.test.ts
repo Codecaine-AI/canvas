@@ -37,6 +37,30 @@ it("the board list shows the canvas files in the shell, and New board opens the 
   }
 });
 
+it("New board skips an id whose file the list leaves out", async () => {
+  const posted: string[] = [];
+  const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
+  const api = spyOn(http, "fetch").mockImplementation(async (url, init) => {
+    if (String(url) !== "/api/canvases") return new Response(null, { status: 404 });
+    // board-1 is on disk but does not parse, so the list has no entry for it.
+    if (init?.method !== "POST") return Response.json({ canvases: [] });
+    const { id } = JSON.parse(String(init.body));
+    posted.push(id);
+    return id === "board-1" ? Response.json({}, { status: 409 }) : Response.json({ id });
+  });
+  try {
+    await withStudioWindow("/", async ({ container, window }) => {
+      expect(await waitFor(() => container.textContent?.includes("No canvas files yet") === true)).toBe(true);
+      [...container.querySelectorAll("button")].find((button) => button.textContent === "New board")!.click();
+      await waitFor(() => window.location.pathname !== "/");
+      expect(window.location.pathname).toBe("/canvas/board-2");
+      expect(posted).toEqual(["board-1", "board-2"]);
+    });
+  } finally {
+    api.mockRestore();
+  }
+});
+
 it("nav links route in place, and the theme toggle and sidebar toggle remember the choice", async () => {
   const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
   const api = spyOn(http, "fetch").mockImplementation(async (url) =>
