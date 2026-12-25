@@ -410,6 +410,16 @@ describe("SelectionToolbar connector current-value icons", () => {
     expect(actionIconPathData(node, "arrowhead")).toEqual(["M3 9H12.5", "M15 9L11 6.5V11.5Z"]);
   });
 
+  it("shows no arrowhead for a connector that draws its cardinality marks instead", async () => {
+    const { node } = await mountToolbar({
+      controls: CONNECTOR_CONTROLS,
+      variantLabel: "connector",
+      controlState: resolveConnectorControlState([connection({ cardinality: { from: "1" } })]),
+    });
+
+    expect(actionIconPathData(node, "arrowhead")).toEqual(["M3 9H15"]);
+  });
+
   it("layer feeds selected connector values into collapsed toolbar buttons", async () => {
     const { node } = await mountLayer(
       connectorLayerProps({ selectedConnection: connection({ style: "dashed", arrow: "back", color: "blue" }) }),
