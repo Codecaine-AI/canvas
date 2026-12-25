@@ -22,6 +22,7 @@ import {
   SelectionToolbarLayerEvents,
   type SelectionToolbarLayerProps,
 } from "./features/selection-toolbar/SelectionToolbarLayer";
+import { MarkdownSlotTextEditor, MarkdownSlotTextEditorEvents } from "./features/text-editing/MarkdownSlotTextEditor";
 import { SeatTextEditor } from "./features/text-editing/focus-mounts";
 import { TrackHotkeys } from "./hotkey-input";
 
@@ -339,6 +340,25 @@ describe("CanvasEditor", () => {
         // The paste lands 24 units down and right of the copy, and is selected.
         expect(pasted?.objects).toHaveLength(3);
         expect(pasted?.objects.at(-1)?.geometry).toMatchObject({ x: 504, y: 120 });
+      }),
+    ));
+
+  test("scene: a press on the canvas commits an open sticky editor that never took the focus", () =>
+    run(
+      Effect.gen(function* () {
+        const sticky: InteractiveCanvasObject = { ...processObject("note", 700, 400), type: "sticky", style: { shape: "note" } };
+        const { s } = yield* openEditor({ document: { ...board(), objects: [...board().objects, sticky] } });
+        s.mounted(TrackStageInput, doubleClick(750, 440, { kind: "object", objectId: "note", objectType: "sticky" }));
+        drainEvents(s);
+        s.childEmit(MarkdownSlotTextEditor, "note", MarkdownSlotTextEditorEvents.Changed({ value: "typed" }));
+        drainEvents(s);
+
+        s.mounted(TrackStageInput, pointer("down", 150, 140, HIT_A));
+        expect(changedDocument(drainEvents(s))?.objects.at(-1)?.text).toBe("typed");
+        s.mounted(TrackStageInput, pointer("up", 150, 140, HIT_A));
+        // The keyboard is back with the board: Delete takes the pressed object.
+        s.mounted(TrackHotkeys, key("Delete"));
+        expect(changedDocument(drainEvents(s))?.objects.map((object) => object.id)).toEqual(["b", "note"]);
       }),
     ));
 

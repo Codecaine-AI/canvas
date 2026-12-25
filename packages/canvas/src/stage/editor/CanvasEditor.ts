@@ -689,6 +689,18 @@ class Turn {
     });
   }
 
+  /** Commits and closes the object text editor; nothing when it is closed. */
+  commitObjectText(): this {
+    const step = commitObjectText(this.model.textEditing, this.document, this.style);
+    return this.set({ textEditing: step.state }).dispatch(step.actions);
+  }
+
+  /** Commits and closes the connector label editor; nothing when it is closed. */
+  commitConnectionLabel(): this {
+    const step = commitConnectionLabel(this.model.textEditing);
+    return this.set({ textEditing: step.state }).dispatch(step.actions);
+  }
+
   /** Starts fitting a section around its children (FigJam-style, animated unless motion is reduced). */
   fitSection(sectionId: string): this {
     const step = startSectionFit(this.model.sectionFits, this.document, sectionId, {
@@ -840,6 +852,9 @@ const transition = (turn: Turn, message: Message): void =>
     },
     PressedStage: ({ pointerId, point }) => {
       if (turn.cameraOnly) return;
+      // A press on the canvas commits an open editor. Its own blur does the
+      // same, but an editor that never took the focus sends none.
+      turn.commitObjectText().commitConnectionLabel();
       if (turn.annotateActive) {
         turn.set({ contextMenu: null });
         const step = annotatePointerDown(turn.model.annotate, {
@@ -1019,8 +1034,7 @@ const transition = (turn: Turn, message: Message): void =>
       turn.set({ textEditing: changedObjectText(turn.model.textEditing, value) });
     },
     CommittedObjectText: () => {
-      const step = commitObjectText(turn.model.textEditing, turn.document, turn.style);
-      turn.set({ textEditing: step.state }).dispatch(step.actions);
+      turn.commitObjectText();
     },
     CancelledObjectText: () => {
       turn.set({ textEditing: cancelObjectTextEdit(turn.model.textEditing) });
@@ -1029,8 +1043,7 @@ const transition = (turn: Turn, message: Message): void =>
       turn.set({ textEditing: changedConnectionLabel(turn.model.textEditing, value) });
     },
     CommittedConnectionLabel: () => {
-      const step = commitConnectionLabel(turn.model.textEditing);
-      turn.set({ textEditing: step.state }).dispatch(step.actions);
+      turn.commitConnectionLabel();
     },
     CancelledConnectionLabel: () => {
       turn.set({ textEditing: cancelConnectionLabelEdit(turn.model.textEditing) });
