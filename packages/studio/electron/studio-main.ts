@@ -87,7 +87,6 @@ export interface StudioWindow {
   /** `details` is what the renderer asked to open; the program decodes it. */
   readonly setWindowOpenHandler: (handler: (details: unknown) => WindowOpenAnswer) => void;
   readonly loadURL: (url: string) => Effect.Effect<void, ElectronError>;
-  readonly onClosed: (listener: () => void) => void;
 }
 
 /** The Electron surface the main process uses: app, BrowserWindow, shell and Menu. */
@@ -275,7 +274,7 @@ const APPLICATION_MENU = (appName: string): ReadonlyArray<MenuSection> => [
 const openStudioWindow = Effect.fn("openStudioWindow")(function* (studioUrl: string) {
   const electron = yield* ElectronShell;
   const run = yield* FiberSet.makeRuntime<never>();
-  let mainWindow: StudioWindow | null = yield* electron.createWindow({
+  const mainWindow = yield* electron.createWindow({
     width: 1440,
     height: 900,
     minWidth: 900,
@@ -297,10 +296,6 @@ const openStudioWindow = Effect.fn("openStudioWindow")(function* (studioUrl: str
       );
     }
     return { action: "deny" };
-  });
-
-  mainWindow.onClosed(() => {
-    mainWindow = null;
   });
 
   run(mainWindow.loadURL(studioUrl).pipe(Effect.ignore));

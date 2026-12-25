@@ -361,16 +361,6 @@ const TOOLKIT_DECLARATIONS: CanvasToolDeclaration[] = toolkitTools.map((tool) =>
 
 const TOOLKIT_NAMES = new Set(toolkitTools.map((tool) => tool.name));
 
-let servedTextHook: ((text: string) => string) | undefined;
-/**
- * Test hook: rewrite the text `canvas_guidance` serves for a topic, so the
- * mutation test can strip one unit and watch its contract fail. Call with no
- * argument to restore the served text.
- */
-export function setServedTextHook(hook?: (text: string) => string): void {
-  servedTextHook = hook;
-}
-
 /** The topic text `canvas_guidance` serves: its heading, then its text. */
 const servedTopic = (topic: { title: string; text: string }) => `# ${topic.title}\n\n${topic.text}`;
 
@@ -704,8 +694,7 @@ export function createCanvasService(options: CanvasServiceOptions) {
       );
     }
     if (found.id === "core") workflowRead = snapshot.snapshotId;
-    const served = servedTopic(found);
-    return text(servedTextHook ? servedTextHook(served) : served);
+    return text(servedTopic(found));
   }
 
   function boardCount(): number {

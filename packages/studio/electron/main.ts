@@ -34,7 +34,6 @@ const ElectronShellLive = Layer.succeed(ElectronShell, {
             try: () => window.loadURL(url),
             catch: (cause) => new ElectronError({ operation: "loadURL", cause }),
           }),
-        onClosed: (listener) => void window.on("closed", listener),
       };
     }),
   openExternal: (url) =>

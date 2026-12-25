@@ -1,14 +1,15 @@
-import { readdir, rename, stat, writeFile } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 
-import { InvalidInput, IoFailed, isNotFound, parseJsonRaw, readText } from "../lib/files.ts";
+import { asRecord, atomicWrite, InvalidInput, IoFailed, isNotFound, parseJsonRaw, readText, type JsonRecord } from "../lib/files.ts";
 
-import type {
-  AnyJudgeEnvelope,
-  ToolCallCap,
-  ToolCallCapSource,
+import {
+  isErrorFlag,
+  type AnyJudgeEnvelope,
+  type ToolCallCap,
+  type ToolCallCapSource,
 } from "../contract.ts";
 
 const DEFAULT_EVAL_SUITE_DIR = resolve(
@@ -17,8 +18,6 @@ const DEFAULT_EVAL_SUITE_DIR = resolve(
 );
 const DEFAULT_AXES_DIR = join(DEFAULT_EVAL_SUITE_DIR, "axes-system");
 const RUN_SUPPORT_DIRECTORIES = new Set(["refs", "services"]);
-
-type JsonRecord = Record<string, unknown>;
 
 interface AxisDefinition {
   code: string;
@@ -321,8 +320,8 @@ export const assembleScorecard = Effect.fn("assembleScorecard")(function* (
   });
   const markdownPath = join(runDir, "scorecard.md");
   const jsonPath = join(runDir, "scorecard.json");
-  yield* writeAtomic(markdownPath, markdown);
-  yield* writeAtomic(jsonPath, `${JSON.stringify(json, null, 2)}\n`);
+  yield* atomicWrite(markdownPath, markdown);
+  yield* atomicWrite(jsonPath, `${JSON.stringify(json, null, 2)}\n`);
 
   const result: ScorecardResult = { markdown, json, markdownPath, jsonPath };
   return result;
@@ -1167,10 +1166,6 @@ function unique(values: string[]): string[] {
   return [...new Set(values.filter((value) => value.trim() !== ""))];
 }
 
-function isErrorFlag(flag: string): boolean {
-  return /^ERROR(?:\b|\()/i.test(flag.trim());
-}
-
 function emptyCounts(): SessionCounts {
   return { ok: 0, rejected: 0, abandoned: 0, invalidInfra: 0 };
 }
@@ -1190,14 +1185,6 @@ function numericCount(value: unknown): number {
 
 function round(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-function asRecord(value: unknown, source: string): Effect.Effect<JsonRecord, InvalidInput> {
-  const record = recordValue(value);
-  if (record === null) {
-    return Effect.fail(new InvalidInput({ message: `${source} must contain a JSON object` }));
-  }
-  return Effect.succeed(record);
 }
 
 function recordValue(value: unknown): JsonRecord | null {
@@ -1228,10 +1215,3 @@ const pathIsFile = (path: string) =>
     Effect.map((info) => info.isFile()),
     Effect.catchTag("IoFailed", (error) => isNotFound(error) ? Effect.succeed(false) : Effect.fail(error)),
   );
-
-/** Write through a temp file next to the target, then rename it over the target. */
-const writeAtomic = Effect.fn("writeAtomic")(function* (path: string, contents: string) {
-  const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
-  yield* Effect.tryPromise({ try: () => writeFile(temporaryPath, contents, "utf8"), catch: (cause) => new IoFailed({ path: temporaryPath, cause }) });
-  yield* Effect.tryPromise({ try: () => rename(temporaryPath, path), catch: (cause) => new IoFailed({ path, cause }) });
-});

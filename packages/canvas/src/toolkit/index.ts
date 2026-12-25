@@ -287,7 +287,6 @@ export const openCanvasFileEffect = Effect.fn("canvas.toolkit.openCanvasFile")(f
     canvasId,
     canvasPath,
     baseline,
-    baselineHash,
     scopeResolution,
     scopeIds: new Set(scopeResolution.scopeObjectIds),
     draft,
@@ -295,9 +294,7 @@ export const openCanvasFileEffect = Effect.fn("canvas.toolkit.openCanvasFile")(f
     proposal: null,
     status: "running",
     error: null,
-    instruction: "",
     annotations: [],
-    viewport: undefined,
     containerId: `canvas-file:${canvasId}`,
     sessionDir: "",
     events: [],
@@ -318,7 +315,6 @@ export const openCanvasFileEffect = Effect.fn("canvas.toolkit.openCanvasFile")(f
   const runtime = createToolRuntime({
     currentSession: () => session,
     emit: () => {},
-    onRender: () => {},
   });
 
   const file: CanvasFileSession = {
@@ -579,7 +575,6 @@ export const persistCanvasFileEffect = Effect.fn("canvas.toolkit.persistCanvasFi
   file.diskHash = sha256(contents);
   // A round trip of the document just serialized: the same plain JSON tree.
   file.persisted = JSON.parse(contents) as InteractiveCanvasDocument;
-  file.session.baselineHash = file.diskHash;
   const written: PersistResult = {
     written: true,
     operations,

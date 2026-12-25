@@ -1,36 +1,26 @@
 import { basename, dirname, resolve } from "node:path";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 import { canvasContentHash } from "./canvas-file-api";
 // Relative import for the same Vite/Electron bundling reason as canvas-file-api.ts.
 import { CANVAS_STYLE_FILENAME } from "../../canvas/src/theme/canvas-style.ts";
 import { readFile } from "./node-fs";
 
-/** Vite HMR custom event Studio listens for (see App.tsx). */
+/** Vite HMR custom event Studio listens for (see src/App.ts). */
 export const CANVAS_FILE_CHANGED_EVENT = "canvas:file-changed";
 
-export const CanvasFileChangedPayload = Schema.Struct({
-  id: Schema.mutableKey(Schema.String),
+export type CanvasFileChangedPayload = {
+  id: string;
   /** sha256 of the new file bytes — the revision the client should reload. */
-  hash: Schema.mutableKey(Schema.String)
-})
-export type CanvasFileChangedPayload = typeof CanvasFileChangedPayload.Type
+  hash: string;
+};
 
 /** Vite HMR custom event for canvas-style.json (the workspace style settings). */
 export const CANVAS_STYLE_CHANGED_EVENT = "canvas:style-changed";
 
-export const CanvasStyleChangedPayload = Schema.Struct({
+export type CanvasStyleChangedPayload = {
   /** sha256 of the new file bytes, or null when the file was deleted. */
-  hash: Schema.mutableKey(Schema.NullOr(Schema.String))
-})
-export type CanvasStyleChangedPayload = typeof CanvasStyleChangedPayload.Type
-
-// Types `import.meta.hot.on("canvas:file-changed", ...)` in the client.
-declare module "vite/types/customEvent.d.ts" {
-  interface CustomEventMap {
-    "canvas:file-changed": CanvasFileChangedPayload;
-    "canvas:style-changed": CanvasStyleChangedPayload;
-  }
-}
+  hash: string | null;
+};
 
 const CANVAS_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const CANVAS_SUFFIX = ".canvas.json";

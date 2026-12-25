@@ -10,17 +10,7 @@ export type ReasoningEffort =
   | "medium"
   | "high"
   | "xhigh";
-export const SUT_THINKING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-] as const;
-export type SutThinkingLevel = (typeof SUT_THINKING_LEVELS)[number];
-export const TOOL_CALL_CAPS = [1, 2, 3] as const;
-export type ToolCallCap = (typeof TOOL_CALL_CAPS)[number];
+export type ToolCallCap = 1 | 2 | 3;
 export type ToolCallCapSource = "agent default" | "--tool-call-cap";
 
 export interface JudgeIdentity {
@@ -49,6 +39,9 @@ export interface JudgeEnvelope<A extends AxisCode, V> {
   usage: JudgeUsage;
   flags: string[];
 }
+
+/** True for the flag the runner writes on a verdict whose judge failed: "ERROR", alone or before details. */
+export const isErrorFlag = (flag: string): boolean => /^ERROR(?:\b|\()/i.test(flag.trim());
 
 export type RDSubCheckName =
   | "corridors_and_air"
@@ -322,37 +315,3 @@ export type AnyJudgeEnvelope =
   | JudgeEnvelope<"cf", CraftVerdict>
   | JudgeEnvelope<"sd", ScopeDisciplineVerdict>
   | JudgeEnvelope<"ph", PHVerdict>;
-
-export type ScenarioProgressStatus =
-  | "pending"
-  | "building"
-  | "sessions_done"
-  | "judging"
-  | "graded"
-  | "failed"
-  | "invalid_infra";
-
-export interface ScenarioProgress {
-  status: ScenarioProgressStatus;
-  stages_done: StageId[];
-  pid: number | null;
-  finished_at: string | null;
-}
-
-export interface RunProgress {
-  run_id: string;
-  tier: "system";
-  sut_thinking: SutThinkingLevel;
-  tool_call_cap: ToolCallCap;
-  tool_call_cap_source: ToolCallCapSource;
-  status: "running" | "completed" | "failed";
-  started_at: string;
-  finished_at: string | null;
-  scenarios: Record<ScenarioId, ScenarioProgress>;
-}
-
-export type ScenarioOutcome =
-  | "committed"
-  | "rejected"
-  | "invalid-infra"
-  | "agent-abandon";

@@ -52,14 +52,6 @@ export function faceById(id: FaceId): BundledFace {
 }
 
 /**
- * The face CSS font matching picks for `weight` among the family's bundled
- * weights (CSS Fonts 4, section 5.2, font-weight step): weights in 400..500
- * look up to 500 first, then down, then up; below 400 look down, then up;
- * above 500 look up, then down. That is the face the browser paints, so it is
- * the face we measure. It equals "nearest weight" except at ties and between
- * bundled weights above 500 (620 paints 700 when 700 exists).
- */
-/**
  * Whether the browser paints `face` as is for a requested `weight`: the
  * weight is a valid CSS font-weight (1..1000; browsers drop others) and does
  * not trigger synthetic bold, which Chromium applies when the request is 600
@@ -72,6 +64,14 @@ export function paintsAsIs(weight: number, face: BundledFace): boolean {
   return weight >= 1 && weight <= 1000 && !(weight >= 600 && face.weight < 600);
 }
 
+/**
+ * The face CSS font matching picks for `weight` among the family's bundled
+ * weights (CSS Fonts 4, section 5.2, font-weight step): weights in 400..500
+ * look up to 500 first, then down, then up; below 400 look down, then up;
+ * above 500 look up, then down. That is the face the browser paints, so it is
+ * the face we measure. It equals "nearest weight" except at ties and between
+ * bundled weights above 500 (620 paints 700 when 700 exists).
+ */
 export function matchFace(family: BundledFamily, weight: number): BundledFace {
   const faces = facesOf(family);
   const exact = faces.find((face) => face.weight === weight);

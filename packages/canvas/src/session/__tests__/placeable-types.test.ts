@@ -2,9 +2,8 @@
  * The folded `type` vocabulary. The model-facing roster is the
  * object-preference registry's names — shapes first, then glyphs — and the
  * document model's `{ type: "icon", icon }` split never crosses the tool
- * boundary: every placeable name round-trips through the mapping, and the
- * glyph and shape rosters are disjoint so a bare name always means exactly
- * one drawing.
+ * boundary: every placeable name round-trips through the mapping. The module
+ * itself refuses to load when a glyph and a shape share a name.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -37,10 +36,6 @@ describe("the registry-driven roster", () => {
     expect(([...PLACEABLE_SHAPE_TYPES] as string[]).sort()).toEqual(
       [...SHAPE_OBJECT_TYPES].filter((type) => type !== "icon").sort(),
     );
-  });
-
-  test("the glyph and shape rosters are disjoint — one string, one drawing", () => {
-    expect(GLYPHS.filter((glyph) => SHAPE_OBJECT_TYPES.has(glyph))).toEqual([]);
   });
 
   test("never offers the document model's carrier type or kind names", () => {

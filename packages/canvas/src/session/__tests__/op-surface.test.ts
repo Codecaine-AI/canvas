@@ -4,7 +4,7 @@
  * A document diff cannot name the gesture that caused it — `move` to, `move`
  * by, and `arrange` in either mode all land as the same geometry change —
  * so the diff speaks a separate, neutral vocabulary: added / changed / removed
- * per entity kind, plus the one section-fit shape. This file pins that
+ * per entity kind. This file pins that
  * vocabulary from both directions: internal patch ops classify into the right
  * delta verb against the right entity kind, real gestures land as the delta
  * their edit implies, and every verb can name the id it touched.
@@ -195,7 +195,6 @@ describe("target ids", () => {
     addSection: { type: "addSection", section: { id: "s2" } },
     updateSection: { type: "updateSection", sectionId: "home", patch: { text: "Renamed" } },
     removeSection: { type: "removeSection", sectionId: "home" },
-    fitSection: { type: "fitSection", sectionId: "home" },
     addSticky: { type: "addSticky", sticky: { id: "n2" } },
     updateSticky: { type: "updateSticky", stickyId: "note", patch: { color: "yellow" } },
     removeSticky: { type: "removeSticky", stickyId: "note" },
@@ -209,7 +208,7 @@ describe("target ids", () => {
 
   test("every delta verb names the id it created or touched", () => {
     expect(DELTA_KINDS.map((kind) => deltaTargetId(DELTAS[kind]))).toEqual([
-      "s2", "home", "home", "home", "n2", "note", "note",
+      "s2", "home", "home", "n2", "note", "note",
       "gamma", "alpha", "orphan", "e2", "alpha-beta", "alpha-beta",
     ]);
   });

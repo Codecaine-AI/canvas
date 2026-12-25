@@ -10,9 +10,8 @@ import type { EditorSnapshot } from "./types";
 import { annotationRect, rectsIntersect, selectedObjectIds, toRect, unionRects } from "./utils";
 
 /**
- * The dev rail (HARNESS-SETUP-PLAN.md §2b "The dev rail") — a right-docked
- * sidebar on the canvas route, behind the dev-pages flag, showing live editor
- * internals: selection, viewport, last change (halo debugging), annotations,
+ * The dev rail — a right-docked sidebar on the canvas route, behind the
+ * dev-pages flag, showing live editor internals: selection, viewport, last change (halo debugging), annotations,
  * and the agent snapshot — the invoke payload the agent would receive right
  * now. The session section is a placeholder until the agent service exists.
  *
@@ -69,7 +68,7 @@ export const DevRail = <M>(h: Html.H<M>, { board, editorState, open, onOpen, onC
     })
     : [];
 
-  // The invoke payload as the plan defines it (§4 POST .../agent/sessions).
+  // The invoke payload the agent service would get.
   // TODO(next wave): instruction comes from the invoke popover and
   // baselineHash from the saved file once the agent service exists.
   const agentSnapshot = {

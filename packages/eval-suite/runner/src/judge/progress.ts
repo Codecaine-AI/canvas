@@ -1,10 +1,8 @@
 import { resolve } from "node:path";
 import { Effect } from "effect";
 
-import { AXIS_CODES } from "../contract.ts";
-import { atomicWrite, InvalidInput, isNotFound, parseJsonRaw, readText } from "../lib/files.ts";
-
-type JsonRecord = Record<string, unknown>;
+import { AXIS_CODES, isErrorFlag } from "../contract.ts";
+import { asRecord, atomicWrite, InvalidInput, isNotFound, parseJsonRaw, readText, type JsonRecord } from "../lib/files.ts";
 
 export interface JudgeProgressResult {
   gradedScenarios: string[];
@@ -87,17 +85,10 @@ const hasVerdict = Effect.fn("hasVerdict")(function* (runDir: string, runId: str
     envelope.axis === axis &&
     Array.isArray(flags) &&
     flags.every((flag) =>
-      typeof flag === "string" && !/^ERROR(?:\b|\()/i.test(flag.trim())
+      typeof flag === "string" && !isErrorFlag(flag)
     );
 });
 
 const hasCompleteVerdictSet = (runDir: string, runId: string, scenario: string) =>
   Effect.forEach(AXIS_CODES, (axis) => hasVerdict(runDir, runId, scenario, axis), { concurrency: "unbounded" })
     .pipe(Effect.map((complete) => complete.every(Boolean)));
-
-function asRecord(value: unknown, source: string): Effect.Effect<JsonRecord, InvalidInput> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return Effect.fail(new InvalidInput({ message: `${source} must contain a JSON object` }));
-  }
-  return Effect.succeed(value as JsonRecord);
-}

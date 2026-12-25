@@ -3,7 +3,6 @@ import {
   objectDefForType,
   objectTypeDefaults,
   textPlacementName,
-  type CanvasGeometry,
   type InteractiveCanvasConnection,
   type InteractiveCanvasDocument,
   type InteractiveCanvasObject,
@@ -141,11 +140,10 @@ function makeBelowLongDocument(
   text: string,
 ): InteractiveCanvasDocument {
   const mainDefaults = objectTypeDefaults(type);
-  const longObject = makeGalleryObject(type, text, `${type}-long`, {
+  const main = makeGalleryObject(type, text, `${type}-long`, {
     x: GALLERY_MARGIN,
     y: GALLERY_MARGIN,
   });
-  const main = longObject;
   const mainBounds = belowExtendedBoundsPx(main);
 
   const processDefaults = objectTypeDefaults("process");
@@ -204,7 +202,7 @@ function makeGalleryObject(
   type: InteractiveCanvasObjectType,
   text: string,
   id: string,
-  geometryOverrides: Partial<CanvasGeometry>,
+  position: { x: number; y: number },
   options?: { icon?: InteractiveCanvasObject["icon"] },
 ): InteractiveCanvasObject {
   const defaults = objectTypeDefaults(type);
@@ -213,10 +211,10 @@ function makeGalleryObject(
     type,
     text,
     geometry: {
-      x: geometryOverrides.x ?? GALLERY_MARGIN,
-      y: geometryOverrides.y ?? GALLERY_MARGIN,
-      width: geometryOverrides.width ?? defaults.geometry.width,
-      height: geometryOverrides.height ?? defaults.geometry.height,
+      x: position.x,
+      y: position.y,
+      width: defaults.geometry.width,
+      height: defaults.geometry.height,
     },
     style: { shape: defaults.shape },
     ...(type === "icon" ? { icon: options?.icon ?? "config" } : null),

@@ -19,27 +19,18 @@ import { toolFinalize } from "./workflow/finalize";
 import { toolLook } from "./workflow/look";
 import { toolResolveRequest } from "./workflow/resolve-request";
 
-interface LayoutToolState {
-  renderCount: number;
-}
-
 export interface LayoutToolHost {
   currentSession(): LayoutSession;
   emit(session: LayoutSession, event: AgentSessionEvent): void;
-  onRender(sessionId: string, png: Buffer, index: number): void;
-}
-
-function createLayoutToolState(): LayoutToolState {
-  return { renderCount: 0 };
 }
 
 /**
  * Dispatch one typed operation against the current draft. An unknown name can
  * only mean the registered surface and the spec table have drifted apart.
  *
- * There is no render sink here: an edit returns text, while the operation
- * pipeline eagerly refreshes the session's current-board raster. `look`
- * produces requested close-ups and crops in its own result.
+ * An edit returns text, while the operation pipeline eagerly refreshes the
+ * session's current-board raster. `look` produces requested close-ups and
+ * crops in its own result.
  */
 function toolOperation(
   session: LayoutSession,
@@ -60,20 +51,12 @@ function toolOperation(
 }
 
 export function createToolRuntime(host: LayoutToolHost): LayoutToolRuntime {
-  const state = createLayoutToolState();
-  const pushRender = (session: LayoutSession) => (png: Buffer) => {
-    state.renderCount += 1;
-    host.onRender(session.id, png, state.renderCount);
-  };
   return {
     operation: (name, params) => {
       const session = host.currentSession();
       return toolOperation(session, name, params, host.emit);
     },
-    look: (request) => {
-      const session = host.currentSession();
-      return toolLook(session, request, pushRender(session));
-    },
+    look: (request) => toolLook(host.currentSession(), request),
     describeBoard: (fields) =>
       toolDescribeBoard(host.currentSession(), fields, host.emit),
     annotate: (fields) =>

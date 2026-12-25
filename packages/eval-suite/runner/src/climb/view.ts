@@ -39,8 +39,7 @@ export interface ViewModules {
   render: {
     renderBoardView(document: unknown, opts: { width: number; canvasStyle?: unknown }): { svg: string; camera: WorldRect };
     renderSectionView(document: unknown, sectionId: string, opts: { width: number; canvasStyle?: unknown }): { svg: string; camera: WorldRect };
-    /** Optional in the type only: every canvas checkout's render/index.ts exports it. Without it a board gets no tiles. */
-    renderDocumentToSvg?(document: unknown, options: { cropRect: WorldRect; width: number; padding: number; canvasStyle?: unknown }): { svg: string };
+    renderDocumentToSvg(document: unknown, options: { cropRect: WorldRect; width: number; padding: number; canvasStyle?: unknown }): { svg: string };
   };
   rasterize: { rasterizeSvgToPng(svg: string): { png: Buffer; width: number; height: number } };
 }
@@ -187,17 +186,15 @@ type Crop = { name: string; section: string } | { name: string; rect: WorldRect 
 /** The crops of a board's judge view: the tiles when `tilesBoard` says so, else one per `viewSections` section. */
 function cropsOf(canvas: ViewModules, document: unknown, canvasStyle: unknown): Crop[] {
   const objects = objectsOf(document);
-  if (canvas.render.renderDocumentToSvg) {
-    const camera = boardCamera(canvas, document, canvasStyle);
-    if (tilesBoard(objects, Math.max(camera.width, camera.height))) return boardTiles(camera);
-  }
+  const camera = boardCamera(canvas, document, canvasStyle);
+  if (tilesBoard(objects, Math.max(camera.width, camera.height))) return boardTiles(camera);
   const sections = viewSections(objects);
   return sections.map((section, index) => ({ name: sectionCropName(section.id, index, sections.length), section: section.id }));
 }
 
 function renderCrop(canvas: ViewModules, document: unknown, crop: Crop, canvasStyle: unknown) {
   if ("section" in crop) return renderSectionCrop(canvas, document, crop.section, canvasStyle);
-  const rendered = canvas.render.renderDocumentToSvg!(document, { cropRect: crop.rect, width: cropWidth(crop.rect), padding: 0, canvasStyle });
+  const rendered = canvas.render.renderDocumentToSvg(document, { cropRect: crop.rect, width: cropWidth(crop.rect), padding: 0, canvasStyle });
   return canvas.rasterize.rasterizeSvgToPng(rendered.svg);
 }
 

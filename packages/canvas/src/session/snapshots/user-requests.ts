@@ -9,25 +9,15 @@
  * its own outstanding questions, labelled by author; only user-authored
  * threads gate a committed finalize.
  *
- * This module renders the queue in its two homes: section ③'s <requests>
- * block, re-rendered from the live queue on every request by the
- * layout-editor's state/ sidecar (and seeded from the store's pre-formatted
- * `sessionData.userRequests` when the live session is out of reach), and the
- * REQUESTS block that resolve_request / annotate return. Both render the
- * thread: the opening post with its author, then one indented line per reply,
- * oldest first.
- *
- * The `user-requests` context loader that used to own the first of those
- * retired with the state layer: the queue moves while the agent works, so it
- * belongs to the re-rendered section, not to a pinned spawn block.
+ * This module renders the queue as the REQUESTS block that look,
+ * resolve_request and annotate return. It renders each thread: the opening
+ * post with its author, then one indented line per reply, oldest first.
  */
 import type {
   AgentRect,
   AgentSessionAnnotation,
   AgentSessionAnnotationReply,
 } from "../protocol";
-
-export const USER_REQUESTS_EMPTY = "(none — no user comments or requests on this board)";
 
 type RequestStatus = "open" | "done" | "declined";
 
@@ -99,12 +89,6 @@ function formatRequestThread(entry: RequestQueueEntry): string[] {
     ...entry.replies.map((reply) =>
       `    ↳ ${reply.author} — ${JSON.stringify(oneLine(reply.body))}`),
   ];
-}
-
-/** Section ③'s <requests> body: one thread per entry, or the empty marker. */
-export function formatRequestQueue(entries: readonly RequestQueueEntry[]): string {
-  if (entries.length === 0) return USER_REQUESTS_EMPTY;
-  return entries.flatMap((entry) => formatRequestThread(entry)).join("\n");
 }
 
 /**

@@ -1,8 +1,9 @@
 import { get as httpGet } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve, sep } from "node:path";
-import { Data, Effect, Option, Schema } from "effect";
-import { access, readdirEntries, readdirNames, readFileUtf8, realpath, stat } from "./node-fs";
+import { Effect, Option, Schema } from "effect";
+import { decodeJson, decodeSegment } from "./http-input";
+import { pathExists, readdirEntries, readdirNames, readFileUtf8, realpath, stat } from "./node-fs";
 import { jsonReply, runMiddleware, type HttpReply } from "./send-json";
 
 /**
@@ -76,11 +77,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/** A request URL with a malformed escape. Answered 400 with the message. */
-class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
-
-const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-
 /** A run artifact's JSON, or null when it is missing, unreadable, or malformed. */
 const readJsonFile = (filePath: string): Effect.Effect<unknown> =>
   readFileUtf8(filePath).pipe(
@@ -94,12 +90,6 @@ const readTextFile = (filePath: string): Effect.Effect<string | null> =>
 const fileExists = (filePath: string): Effect.Effect<boolean> =>
   stat(filePath).pipe(
     Effect.map((fileStat) => fileStat.isFile()),
-    Effect.orElseSucceed(() => false),
-  );
-
-const canAccess = (filePath: string): Effect.Effect<boolean> =>
-  access(filePath).pipe(
-    Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
 
@@ -132,7 +122,7 @@ const listScenarioDirs = Effect.fn("listScenarioDirs")(function* (runDir: string
   for (const entry of entries.value) {
     if (!entry.isDirectory() || !FILE_SEGMENT_PATTERN.test(entry.name)) continue;
     const markers = ["scenario_result.json", "scenario.log", "sessions.md"];
-    const present = yield* Effect.forEach(markers, (marker) => canAccess(join(runDir, entry.name, marker)), {
+    const present = yield* Effect.forEach(markers, (marker) => pathExists(join(runDir, entry.name, marker)), {
       concurrency: "unbounded",
     });
     if (present.some(Boolean)) names.push(entry.name);
@@ -331,12 +321,6 @@ const handleRunFile = Effect.fn("handleRunFile")(function* (
   });
   return yield* reply.pipe(Effect.orElseSucceed(() => NOT_FOUND));
 });
-
-const decodeSegment = (segment: string) =>
-  Effect.try({
-    try: () => decodeURIComponent(segment),
-    catch: (cause) => new BadRequest({ message: cause instanceof Error ? cause.message : String(cause) }),
-  });
 
 const handleEvalsRequest = Effect.fn("handleEvalsRequest")(function* (
   req: IncomingMessage,

@@ -42,12 +42,6 @@ export interface AgentSessionAnnotation {
   [key: string]: unknown;
 }
 
-/** The editor viewport at invoke time (world-space rect + zoom). */
-export interface AgentSessionViewport {
-  rect: AgentRect;
-  zoom?: number;
-}
-
 export type AgentSessionStatus =
   | "running"
   | "proposal-ready"

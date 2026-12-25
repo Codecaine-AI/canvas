@@ -26,7 +26,7 @@ import { JUDGE_PNG_MAX_EDGE, renderAtJudgeSize, type PngSize } from "../../../..
 import { CommandFailed, InvalidInput, MissingPath, messageOf, parseJsonRaw, readText, writeBytes, writeText } from "../lib/files.ts";
 import type { DrawRecord } from "./draw.ts";
 import { CANVAS_REPO_ROOT, DEFAULT_CLIMB_ROOT, parseDrawDir, parseFlags, roundDir, roundNumber } from "./paths.ts";
-import { sha256File, writeJudgeView } from "./view.ts";
+import { sha256File, writeJudgeView, type ViewModules } from "./view.ts";
 
 /** The slice of `@codecaine-ai/canvas` this command calls. */
 export interface CanvasFile { session: { canvasStyle: unknown }; persisted: unknown }
@@ -39,15 +39,10 @@ interface Lints {
   sessionDiagnostics(session: unknown, rules: readonly unknown[]): Array<{ rule: string; severity: string }>;
 }
 interface Headless { useHarfBuzz(): Promise<void> }
-interface WorldRect { x: number; y: number; width: number; height: number }
-interface Render {
-  renderBoardView(board: unknown, opts: { width: number; canvasStyle?: unknown }): { svg: string; camera: WorldRect };
-  renderSectionView(board: unknown, sectionId: string, opts: { width: number; canvasStyle?: unknown }): { svg: string; camera: WorldRect };
-}
 interface Rasterize { rasterizeSvgToPng(svg: string): { png: Buffer; width: number; height: number } }
 interface Views { BOARD_VIEW_WIDTH: number }
 
-export interface CanvasModules { toolkit: Toolkit; lints: Lints; render: Render; rasterize: Rasterize; views: Views }
+export interface CanvasModules { toolkit: Toolkit; lints: Lints; render: ViewModules["render"]; rasterize: Rasterize; views: Views }
 interface Layout { layoutNumbers(board: unknown, canvasStyle?: unknown): LayoutNumbersSlice }
 
 /** The slice of canvas `LayoutNumbers` (board/layout-numbers.ts) that metrics.json keeps. */
@@ -115,7 +110,7 @@ export const loadCanvas = (root: string): Effect.Effect<CanvasModules, CanvasLoa
       return {
         toolkit: (await import(resolve(packages, "canvas/src/toolkit/index.ts"))) as Toolkit,
         lints: (await import(resolve(packages, "canvas/src/lints.ts"))) as Lints,
-        render: (await import(resolve(packages, "canvas/src/render/index.ts"))) as Render,
+        render: (await import(resolve(packages, "canvas/src/render/index.ts"))) as ViewModules["render"],
         rasterize: (await import(resolve(packages, "canvas/src/render/rasterize.ts"))) as Rasterize,
         views: (await import(resolve(packages, "canvas/src/session/perception/views.ts"))) as Views,
       };

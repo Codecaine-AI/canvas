@@ -47,7 +47,6 @@ function fakeElectron() {
             window.openHandler = handler;
           },
           loadURL: (url) => Effect.sync(() => resolveLoaded(url)),
-          onClosed: () => {},
         };
       }),
     openExternal: (url) => Effect.sync(() => void openedExternally.push(url)),
