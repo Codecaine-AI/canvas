@@ -88,6 +88,7 @@ const OBJECT_CHANNEL_FIELDS: readonly ChannelField[] = [
   { field: "color", fallback: "gray" },
   { field: "parentId" },
   { field: "style" },
+  { field: "direction" },
   { field: "locked" },
 ];
 

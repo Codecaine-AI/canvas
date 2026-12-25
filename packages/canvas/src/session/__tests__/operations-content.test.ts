@@ -242,6 +242,7 @@ describe("change_shape", () => {
     expect(result.isError).toBeUndefined();
     expect(objectOf(session, "step").type).toBe("arrow-shape");
     expect(objectOf(session, "step").direction).toBe("left");
+    expect(result.text).toContain("step  direction right → left");
   });
 
   test("a direction the new type cannot hold is dropped, with a note", () => {
