@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Component, View } from "@effect/ui";
-import { HtmlScene } from "@effect/ui/html/testing";
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { Effect, type Scope } from "effect";
 import { setClipboardMemory } from "../../interaction/clipboard";
@@ -21,6 +21,7 @@ import {
   SelectionToolbarLayerEvents,
   type SelectionToolbarLayerProps,
 } from "./features/selection-toolbar/SelectionToolbarLayer";
+import { SeatTextEditor } from "./features/text-editing/focus-mounts";
 import { TrackHotkeys } from "./hotkey-input";
 
 // Scenes of the editor core: board input arrives as the stage input mount's
@@ -123,6 +124,23 @@ function openEditor(props: CanvasEditorProps) {
     return { s, opened };
   });
 }
+
+/** A double-click report at a stage point. */
+function doubleClick(x: number, y: number, hit: StageDomHit, sectionObjectId: string | null = null) {
+  const { client, screen, world, button, modifiers } = pointer("down", x, y);
+  return StageInputResult.DoubleClicked({ client, screen, world, button, modifiers, hit, sectionObjectId });
+}
+
+/** Loads `document` in place, as a host does after a write from outside. */
+function reload(s: EditorScene, document: InteractiveCanvasDocument): void {
+  s.props({ document, documentRevision: "2" }).subscription(
+    "document-revision",
+    CanvasEditorMessage.ChangedDocumentRevision(),
+  );
+  drainEvents(s);
+}
+
+const HIT_A: StageDomHit = { kind: "object", objectId: "a", objectType: "process" };
 
 describe("CanvasEditor", () => {
   test("scene: opens on the board and reports the editor state once", () =>
@@ -314,6 +332,87 @@ describe("CanvasEditor", () => {
         // The loaded document has no undo history: undo changes nothing.
         s.mounted(TrackHotkeys, key("z", { meta: true }));
         expect(drainEvents(s)).toEqual([]);
+      }),
+    ));
+
+  test.each([
+    ["object text", HIT_A, "Object text"],
+    ["connector label", { kind: "connection", connectionId: "c" } satisfies StageDomHit, "Connector label"],
+  ] as const)("scene: a reload closes the open %s editor, and its old draft never reaches the loaded board", (_name, hit, field) =>
+    run(
+      Effect.gen(function* () {
+        const labelled = (text: string): InteractiveCanvasDocument => ({
+          ...board(),
+          objects: [{ ...processObject("a", 96, 96), text }, processObject("b", 480, 96)],
+          connections: [{ id: "c", from: { objectId: "a" }, to: { objectId: "b" }, label: text }],
+        });
+        const { s } = yield* openEditor({ document: labelled("old"), documentRevision: "1" });
+        s.mounted(TrackStageInput, doubleClick(150, 140, hit)).mounted(SeatTextEditor, Component.noop);
+        const input = HtmlLocator.role("textbox", { name: field });
+        s.expect(input).toHaveValue("old");
+        drainEvents(s);
+
+        reload(s, labelled("agent"));
+        if (s.query(input)) s.blur(input);
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+        // The keyboard is back with the board: D reaches the dock.
+        s.mounted(TrackHotkeys, key("f"));
+        expect(drainEvents(s)).toMatchObject([{ tool: "hand" }]);
+      }),
+    ));
+
+  test.each([
+    ["a drag", HIT_A, true],
+    ["a held resize handle", { kind: "handle", objectId: "a", handle: "se" } satisfies StageDomHit, false],
+  ] as const)("scene: a reload ends %s, so neither Escape nor a move writes the old geometry", (_name, hit, moves) =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board(), documentRevision: "1" });
+        s.mounted(TrackStageInput, pointer("down", 150, 140, hit));
+        drainEvents(s);
+        if (moves) s.mounted(TrackStageInput, pointer("move", 310, 300, hit));
+        drainEvents(s);
+
+        reload(s, {
+          ...board(),
+          objects: [{ ...processObject("a", 800, 800), geometry: { x: 800, y: 800, width: 300, height: 200 } }],
+        });
+        s.mounted(TrackHotkeys, key("Escape"));
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+        s.mounted(TrackStageInput, pointer("move", 330, 320, hit));
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+      }),
+    ));
+
+  test("scene: a reload ends a running section fit", () =>
+    run(
+      Effect.gen(function* () {
+        const section = (geometry: InteractiveCanvasObject["geometry"]): InteractiveCanvasObject => ({
+          id: "section",
+          type: "section",
+          text: "Section",
+          geometry,
+        });
+        const first: InteractiveCanvasDocument = {
+          ...board(),
+          objects: [
+            section({ x: 0, y: 0, width: 800, height: 600 }),
+            { ...processObject("child", 96, 128), parentId: "section" },
+          ],
+        };
+        const { s } = yield* openEditor({ document: first, documentRevision: "1" });
+        s.mounted(TrackStageInput, doubleClick(500, 500, { kind: "none" }, "section")).frame(16);
+        drainEvents(s);
+        s.frame(60);
+        const midway = changedDocument(drainEvents(s))?.objects[0]?.geometry.width;
+        expect(midway).toBeLessThan(800);
+
+        reload(s, { ...board(), objects: [section({ x: 1000, y: 1000, width: 400, height: 320 })] });
+        s.mounted(TrackStageInput, pointer("down", 10, 10));
+        drainEvents(s);
+        s.frame(200);
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+        s.expectIgnored();
       }),
     ));
 });
