@@ -44,11 +44,10 @@ type ProjectBoardHandle = {
 
 type SaveOptions = {
   keepalive?: boolean | undefined;
-  /** Local boards only: skip the If-Match revision check ("Keep mine"). */
-  force?: boolean | undefined;
 };
 
-type SaveResult = "saved" | "blocked" | "failed";
+/** `replaced`: another board or a newer load took over while the save ran, so its answer changes nothing. */
+type SaveResult = "saved" | "blocked" | "failed" | "replaced";
 
 const AUTOSAVE_DELAY = "800 millis";
 
@@ -105,6 +104,16 @@ export class BoardSession extends Context.Service<BoardSession, {
       let saveInFlight: Deferred.Deferred<SaveResult> | null = null;
       let saveTimer: Fiber.Fiber<boolean> | null = null;
       let savedSnapshot: string | null = null;
+      /** Counts the documents the session took over. A save answers only for the one it started under. */
+      let generation = 0;
+      /** The generation of the save in flight, or of the last one. */
+      let savingIn = 0;
+      /**
+       * "Keep mine" on a disk conflict: the generation whose next save may
+       * skip the revision check. One save uses it up, however often the user
+       * clicks, and a newer document ends it.
+       */
+      let overwriteIn: number | null = null;
 
       const publish = Effect.suspend(() => SubscriptionRef.set(issues, { diskConflict, projectSaveIssue }));
       const setDiskConflict = (value: boolean) =>
@@ -133,7 +142,7 @@ export class BoardSession extends Context.Service<BoardSession, {
        * the docs-side wire shape and PUT to the linked docs-server with the
        * tracked content hash. Both rotate their hash on success.
        */
-      const saveDocument = (document: InteractiveCanvasDocument, options: SaveOptions) =>
+      const saveDocument = (document: InteractiveCanvasDocument, options: SaveOptions, force: boolean) =>
         Effect.gen(function* () {
           const project = projectBoard;
           if (project) {
@@ -147,17 +156,27 @@ export class BoardSession extends Context.Service<BoardSession, {
           }
           const id = activeCanvasId;
           if (!id) return;
-          const contentHash = yield* putCanvas(id, document, { ...options, baseHash: canvasHash });
-          if (activeCanvasId === id) canvasHash = contentHash;
+          const startedIn = generation;
+          const contentHash = yield* putCanvas(id, document, { ...options, force, baseHash: canvasHash });
+          if (generation === startedIn) canvasHash = contentHash;
         });
 
-      const saveOnce = (document: InteractiveCanvasDocument, options: SaveOptions): Effect.Effect<SaveResult> =>
-        saveDocument(document, options).pipe(
+      const saveOnce = (document: InteractiveCanvasDocument, options: SaveOptions): Effect.Effect<SaveResult> => {
+        const startedIn = generation;
+        const force = overwriteIn === startedIn;
+        return saveDocument(document, options, force).pipe(
           Effect.flatMap(() => {
+            if (generation !== startedIn) return Effect.succeed("replaced" as const);
             savedSnapshot = JSON.stringify(document);
-            return options.force ? Effect.as(setDiskConflict(false), "saved" as const) : Effect.succeed("saved" as const);
+            // The file holds the user's board now: "Keep mine" is done, also
+            // when it was clicked behind a save that still went through.
+            const kept = overwriteIn === startedIn;
+            overwriteIn = null;
+            return kept ? Effect.as(setDiskConflict(false), "saved" as const) : Effect.succeed("saved" as const);
           }),
           Effect.catch((error) => {
+            if (generation !== startedIn) return Effect.succeed("replaced" as const);
+            if (force) overwriteIn = null;
             if (!pending) pending = document;
             switch (error._tag) {
               case "CanvasSaveConflictError":
@@ -171,6 +190,7 @@ export class BoardSession extends Context.Service<BoardSession, {
             }
           }),
         );
+      };
 
       const flush = (options: SaveOptions = {}): Effect.Effect<boolean> =>
         Effect.gen(function* () {
@@ -179,9 +199,8 @@ export class BoardSession extends Context.Service<BoardSession, {
             const existingSave = saveInFlight;
             if (existingSave) {
               const result = yield* Deferred.await(existingSave);
-              if (saveInFlight === existingSave) saveInFlight = null;
               // Let the notice reach the user before a waiting caller retries the draft.
-              if (result === "blocked" && !options.force) return false;
+              if (result === "blocked" && overwriteIn !== generation) return false;
               continue;
             }
             const id = activeCanvasId;
@@ -193,10 +212,13 @@ export class BoardSession extends Context.Service<BoardSession, {
             // goes away (a page change, an unmount) never strands it.
             const save = yield* Deferred.make<SaveResult>();
             saveInFlight = save;
-            runFork(Effect.flatMap(saveOnce(document, options), (result) => Deferred.succeed(save, result)));
+            savingIn = generation;
+            runFork(Effect.flatMap(saveOnce(document, options), (result) => {
+              saveInFlight = null;
+              return Deferred.succeed(save, result);
+            }));
             const result = yield* Deferred.await(save);
-            if (saveInFlight === save) saveInFlight = null;
-            if (result !== "saved") return false;
+            if (result === "blocked" || result === "failed") return false;
           }
         });
 
@@ -232,7 +254,9 @@ export class BoardSession extends Context.Service<BoardSession, {
 
       const enterRoute = (route: Route) =>
         Effect.gen(function* () {
-          activeCanvasId = route.name === "canvas" ? route.id : null;
+          const id = route.name === "canvas" ? route.id : null;
+          if (id !== activeCanvasId || projectBoard !== null) generation += 1;
+          activeCanvasId = id;
           if (route.name !== "project") {
             projectBoard = null;
             yield* setProjectSaveIssue(null);
@@ -250,6 +274,7 @@ export class BoardSession extends Context.Service<BoardSession, {
 
       const applyLoaded = (document: InteractiveCanvasDocument): BoardLoad => {
         pending = null;
+        generation += 1;
         savedSnapshot = JSON.stringify(document);
         return { _tag: "Loaded", document };
       };
@@ -305,6 +330,7 @@ export class BoardSession extends Context.Service<BoardSession, {
           }
           yield* clearSaveTimer;
           pending = null;
+          generation += 1;
           canvasHash = result.contentHash;
           const document = clone(result.canvas);
           savedSnapshot = JSON.stringify(document);
@@ -333,8 +359,13 @@ export class BoardSession extends Context.Service<BoardSession, {
         reloadLocalCanvas,
         keepLocalCanvas: (document) =>
           Effect.suspend(() => {
-            if (!pending && !saveInFlight && document) pending = clone(document);
-            return Effect.asVoid(flush({ force: true }));
+            // A click after the conflict ended (a double click) has nothing left to overwrite.
+            if (diskConflict) {
+              overwriteIn = generation;
+              // A save of this document that is under way already holds the board.
+              if (!pending && !(saveInFlight && savingIn === generation) && document) pending = clone(document);
+            }
+            return Effect.asVoid(flush());
           }),
         canvasFileChanged: (payload) =>
           Effect.suspend(() => {

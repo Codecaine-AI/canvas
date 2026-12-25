@@ -114,6 +114,245 @@ it("Keep mine force-saves over a disk conflict", async () => {
   }
 });
 
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 850));
+
+/**
+ * A board file that another writer also saves, behind a server that checks
+ * If-Match. A held save reaches the file at once and its answer waits. A held
+ * load reads the file at once (`readsEarly`) or when it answers.
+ */
+function sharedBoard(options: { readsEarly?: boolean } = {}) {
+  let disk = createStarterCanvasDocument({ id: "history", title: "Original" });
+  let revision = "original";
+  const puts: { title: string; basedOn: string | null }[] = [];
+  const holds = new Map<"GET" | "PUT", PromiseWithResolvers<number | "network error">>();
+  const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
+  const api = spyOn(http, "fetch").mockImplementation(async (_url, init) => {
+    const method = init?.method === "PUT" ? "PUT" : "GET";
+    const hold = holds.get(method);
+    holds.delete(method);
+    if (method === "GET") {
+      const early = { canvas: disk, contentHash: revision };
+      await hold?.promise;
+      return Response.json(options.readsEarly ? early : { canvas: disk, contentHash: revision });
+    }
+    const { canvas } = JSON.parse(String(init!.body));
+    const basedOn = new Headers(init!.headers).get("If-Match")?.replaceAll('"', "") ?? null;
+    const written = `put-${puts.push({ title: canvas.title, basedOn })}`;
+    const accepts = basedOn === null || basedOn === revision;
+    const before = { disk, revision };
+    if (accepts) [disk, revision] = [canvas, written];
+    const answer = await hold?.promise;
+    if (typeof answer === "number" && answer !== 200) {
+      // The save failed on the server: the file is as it was, unless someone wrote it since.
+      if (accepts && revision === written) ({ disk, revision } = before);
+      return Response.json({ currentHash: revision }, { status: answer });
+    }
+    // The save went through, and only its answer was lost.
+    if (answer === "network error") throw new TypeError("Failed to fetch");
+    return accepts ? Response.json({ contentHash: written }) : Response.json({ currentHash: revision }, { status: 412 });
+  });
+  return {
+    puts,
+    title: () => disk.title,
+    /** Another writer saves the board. */
+    write: (title: string) => {
+      disk = { ...disk, title };
+      revision = title;
+    },
+    /** Holds the answer to the next request of this kind. */
+    hold: (method: "GET" | "PUT") => {
+      const hold = Promise.withResolvers<number | "network error">();
+      holds.set(method, hold);
+      return hold.resolve;
+    },
+    restore: () => api.mockRestore(),
+  };
+}
+
+/** The user's edit met another writer's, and the notice with Reload and Keep mine shows. */
+async function openConflict(board: ReturnType<typeof sharedBoard>) {
+  const { session, document, run } = await openSession(local);
+  const mine = { ...document, title: "Mine" };
+  board.write("Theirs");
+  await run(session.queueAutosave(mine));
+  expect(await run(session.flush())).toBe(false);
+  let conflict = true;
+  Effect.runFork(Stream.runForEach(session.issues, (issues) => Effect.sync(() => (conflict = issues.diskConflict))));
+  await turn();
+  return { session, run, mine, conflict: () => conflict };
+}
+
+const ORDER = ["the reload lands", "the save answers", "a second click", "an edit", "another writer saves"] as const;
+const orders = <A>(items: readonly A[]): A[][] =>
+  items.length === 0 ? [[]] : items.flatMap((item, at) => orders(items.toSpliced(at, 1)).map((rest) => [item, ...rest]));
+
+it.each([
+  ["Reload, then Keep mine", 200],
+  ["Reload, then Keep mine", 412],
+  ["Reload, then Keep mine", 503],
+  ["Reload, then Keep mine", "network error"],
+  ["Keep mine alone", 200],
+  ["Keep mine alone", 503],
+] as const)("%s, and the save answers %j: in every order, only a click on the notice overwrites", async (clicks, answer) => {
+  const withReload = clicks !== "Keep mine alone";
+  const steps = orders(ORDER.filter((step) => withReload || step !== "the reload lands"));
+  for (const [order, readsEarly] of steps.flatMap((order) => (withReload ? [true, false] : [false]).map((early) => [order, early] as const))) {
+    const name = `${order.join(" > ")}${readsEarly ? " (the load reads early)" : ""}`;
+    const board = sharedBoard({ readsEarly });
+    try {
+      const { session, run, mine, conflict } = await openConflict(board);
+      const landReload = board.hold("GET");
+      const answerSave = board.hold("PUT");
+      let shown = mine;
+      const running: Promise<unknown>[] = [];
+      if (withReload) {
+        running.push(run(session.reloadLocalCanvas()).then((loaded) => (shown = loaded ?? shown)));
+        await turn();
+      }
+      running.push(run(session.keepLocalCanvas(mine)));
+      await turn();
+      expect(board.puts.at(-1), name).toEqual({ title: "Mine", basedOn: null });
+
+      // How many saves may leave without a revision: one for each click that a notice asked for.
+      let allowed = 1;
+      let answered = false;
+      let othersLast: string | null = null;
+      for (const step of order) {
+        if (step === "the reload lands") landReload(200);
+        else if (step === "the save answers") {
+          answered = true;
+          answerSave(answer);
+        } else if (step === "a second click") {
+          // After a failed save the notice still stands, so the click is a new choice.
+          if (conflict() && answered) {
+            allowed += 1;
+            othersLast = null;
+          }
+          running.push(run(session.keepLocalCanvas(shown)));
+        } else if (step === "an edit") {
+          shown = { ...shown, title: `${shown.title}, edited` };
+          await run(session.queueAutosave(shown));
+        } else {
+          othersLast = "Theirs again";
+          board.write(othersLast);
+        }
+        await turn();
+        await turn();
+      }
+      await Promise.all(running);
+      await run(session.flush());
+
+      expect(board.puts.filter((put) => put.basedOn === null).length, name).toBeLessThanOrEqual(allowed);
+      // Their board stands, or an edit that was made on it.
+      if (othersLast !== null) expect(board.title(), name).toStartWith(othersLast);
+    } finally {
+      board.restore();
+    }
+  }
+}, 30_000);
+
+it("two clicks on Keep mine during a slow save overwrite one time, also when the next edit is refused", async () => {
+  const board = sharedBoard();
+  try {
+    const { session, run, mine } = await openConflict(board);
+    const answerFirst = board.hold("PUT");
+    const clicks = [run(session.keepLocalCanvas(mine)), run(session.keepLocalCanvas(mine))];
+    await turn();
+    await run(session.queueAutosave({ ...mine, title: "Mine, edited" }));
+    board.write("Theirs again");
+    const answerSecond = board.hold("PUT");
+    answerFirst(200);
+    await turn();
+    board.write("Theirs, the last");
+    answerSecond(412);
+    await Promise.all(clicks);
+    await quiet();
+    expect(board.puts.slice(1)).toEqual([
+      { title: "Mine", basedOn: null },
+      { title: "Mine, edited", basedOn: "put-2" },
+    ]);
+    expect(board.title()).toBe("Theirs, the last");
+  } finally {
+    board.restore();
+  }
+});
+
+it("Keep mine saves one time, and an edit made while it runs follows with a revision check", async () => {
+  for (const edited of [false, true]) {
+    const board = sharedBoard();
+    try {
+      const { session, run, mine, conflict } = await openConflict(board);
+      const answer = board.hold("PUT");
+      const click = run(session.keepLocalCanvas(mine));
+      await turn();
+      if (edited) await run(session.queueAutosave({ ...mine, title: "Mine, edited" }));
+      answer(200);
+      await click;
+      await quiet();
+      expect(board.puts.slice(1)).toEqual([
+        { title: "Mine", basedOn: null },
+        ...(edited ? [{ title: "Mine, edited", basedOn: "put-2" }] : []),
+      ]);
+      expect(conflict()).toBe(false);
+    } finally {
+      board.restore();
+    }
+  }
+});
+
+it("a save that never answers lets nothing out without a revision check", async () => {
+  const board = sharedBoard();
+  try {
+    const { session, run, mine } = await openConflict(board);
+    const landReload = board.hold("GET");
+    const giveUp = board.hold("PUT");
+    const reload = run(session.reloadLocalCanvas());
+    await turn();
+    void run(session.keepLocalCanvas(mine));
+    await turn();
+    board.write("Theirs again");
+    landReload(200);
+    const loaded = await reload;
+    await run(session.queueAutosave({ ...loaded!, title: "Theirs, edited" }));
+    void run(session.keepLocalCanvas(loaded!));
+    await quiet();
+    expect(board.puts).toHaveLength(2);
+    giveUp("network error");
+    await turn();
+    await turn();
+    expect(board.puts.slice(2)).toEqual([{ title: "Theirs, edited", basedOn: "Theirs again" }]);
+  } finally {
+    board.restore();
+  }
+});
+
+it("Keep mine clicked behind a save that still goes through ends the notice and overwrites nothing", async () => {
+  const board = sharedBoard();
+  try {
+    const { session, document, run } = await openSession(local);
+    const answer = board.hold("PUT");
+    await run(session.queueAutosave({ ...document, title: "Mine" }));
+    const saving = run(session.flush());
+    await turn();
+    // The file watcher reports the session's own save before its answer.
+    await run(session.canvasFileChanged({ id: "history", hash: "put-1" }));
+    const click = run(session.keepLocalCanvas({ ...document, title: "Mine" }));
+    await turn();
+    answer(200);
+    await Promise.all([saving, click]);
+    expect(Array.from(await run(Stream.runCollect(Stream.take(session.issues, 1))))).toEqual([{ diskConflict: false, projectSaveIssue: null }]);
+    board.write("Theirs");
+    await run(session.queueAutosave({ ...document, title: "Mine, edited" }));
+    expect(await run(session.flush())).toBe(false);
+    expect(board.puts.map((put) => put.basedOn)).toEqual(["original", "put-1"]);
+    expect(board.title()).toBe("Theirs");
+  } finally {
+    board.restore();
+  }
+});
+
 it("an edit autosaves after a quiet moment, and an unchanged document saves nothing", async () => {
   const server = fakeServer({ project: false, statuses: [] });
   try {
