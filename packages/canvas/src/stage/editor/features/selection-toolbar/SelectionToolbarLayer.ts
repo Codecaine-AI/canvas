@@ -1,4 +1,4 @@
-import { Component, Mount, UiSchema } from "@effect/ui";
+import { Component, Mount, Subscription, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Effect, Queue, Schema, Stream } from "effect";
 import {
@@ -112,6 +112,7 @@ const SelectionToolbarLayerModel = Schema.Struct({
 type SelectionToolbarLayerModel = typeof SelectionToolbarLayerModel.Type;
 
 const SelectionToolbarLayerMessage = UiSchema.TaggedEnum({
+  ChangedSignature: {},
   RequestedActionToolbar: { action: Schema.String },
   EnteredFlyoutItem: { item: Schema.String },
   LeftFlyoutItem: { item: Schema.String },
@@ -267,6 +268,7 @@ export const SelectionToolbarLayer = SelectionToolbarLayerDef.make({
     flyoutLeft: 0,
   }),
   update: {
+    ChangedSignature: ($) => $.evolve({ openFlyout: null, hoveredItem: null }),
     RequestedActionToolbar: ($, { action }) => {
       if (!toolbarActionOpensFlyout($.props.flyoutKind, action)) {
         return $.emit(SelectionToolbarLayerEvents.RequestedAction({ action }));
@@ -306,6 +308,13 @@ export const SelectionToolbarLayer = SelectionToolbarLayerDef.make({
         : $.evolve({ toolbarSize: { width, height } }).emit(SelectionToolbarLayerEvents.Resized({ width, height })),
     PlacedFlyout: ($, { left }) => (Math.abs($.model.flyoutLeft - left) < 0.5 ? $.model : $.evolve({ flyoutLeft: left })),
   },
+  subscriptions: ({ model, props }) => [
+    // A props change never reaches `update`: without this the flyout is only
+    // hidden, and it opens again when its selection comes back.
+    model.openFlyout !== null &&
+      model.openFlyout.signature !== props.signature &&
+      Subscription.make("signature", Stream.succeed(SelectionToolbarLayerMessage.ChangedSignature())),
+  ],
   view: (h, model) => {
     const props = h.props;
     const size = model.toolbarSize;
