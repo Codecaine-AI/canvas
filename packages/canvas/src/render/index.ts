@@ -4,7 +4,8 @@
  * ./download and is deliberately NOT re-exported here.
  */
 
-export { connectionLabelChipRect, renderDocumentToSvg, renderSceneToSvg } from "./static-svg";
+export { connectionLabelChipRect } from "../connectors/label-chip";
+export { renderDocumentToSvg, renderSceneToSvg } from "./static-svg";
 export type { RenderScene } from "./static-svg";
 export {
   connectionPaintedBounds,

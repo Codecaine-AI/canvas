@@ -1,7 +1,7 @@
 /**
  * Connection label chip geometry + typography — the ONE source for the chip
- * the live connector draws (connectors/Connector.tsx), the static renderer
- * draws (render/static-svg.ts connectionLabelChipRect), and the agent's lints
+ * the live connector draws (connectors/Connector.ts), the static renderer
+ * draws (render/static-svg.ts), and the agent's lints
  * reason about (board/lints/geometry.ts), so a chip is the same
  * size everywhere under every theme.
  *
@@ -91,7 +91,11 @@ export function connectionLabelChipMetrics(
   };
 }
 
-/** World rect of `label`'s chip centered on `center` (the connection's label point). */
+/**
+ * World rect of `label`'s chip centered on `center` (the connection's label
+ * point). It does not counter-scale with zoom, so callers treat it as fixed
+ * world geometry. Pass the board's style.
+ */
 export function connectionLabelChipRect(
   label: string,
   center: { x: number; y: number },
