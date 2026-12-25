@@ -50,6 +50,13 @@ type SaveOptions = {
 
 type SaveResult = "saved" | "blocked" | "failed";
 
+/** Which editable board a route opens: two routes with the same key share one draft. Null for a route that saves nothing. */
+const draftKey = (route: Route): string | null => {
+  if (route.name === "canvas") return JSON.stringify([route.id]);
+  if (route.name === "project") return JSON.stringify([route.server ?? getProjectServerOrigin(), route.src]);
+  return null;
+};
+
 const AUTOSAVE_DELAY = "800 millis";
 
 class AdapterUnavailable extends Data.TaggedError("AdapterUnavailable")<{ readonly cause: unknown }> {}
@@ -102,6 +109,8 @@ export class BoardSession extends Context.Service<BoardSession, {
       let activeCanvasId: string | null = null;
       let projectBoard: ProjectBoardHandle | null = null;
       let pending: InteractiveCanvasDocument | null = null;
+      /** The board `pending` belongs to (draftKey). */
+      let draftBoard: string | null = null;
       let saveInFlight: Deferred.Deferred<SaveResult> | null = null;
       let saveTimer: Fiber.Fiber<boolean> | null = null;
       let savedSnapshot: string | null = null;
@@ -241,11 +250,15 @@ export class BoardSession extends Context.Service<BoardSession, {
             canvasHash = null;
             yield* setDiskConflict(false);
           }
-          if (route.name !== "canvas" && route.name !== "project") {
+          // A draft held by a conflict or lock never follows to another board:
+          // the next save would write it there.
+          const board = draftKey(route);
+          if (board === null || board !== draftBoard) {
             yield* clearSaveTimer;
             pending = null;
             savedSnapshot = null;
           }
+          draftBoard = board;
         });
 
       const applyLoaded = (document: InteractiveCanvasDocument): BoardLoad => {
