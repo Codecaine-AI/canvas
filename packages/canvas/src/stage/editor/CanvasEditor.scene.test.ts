@@ -530,6 +530,21 @@ describe("CanvasEditor", () => {
       }),
     ));
 
+  test("scene: an edit back to the opening text after a reload is still an edit", () =>
+    run(
+      Effect.gen(function* () {
+        const withText = (text: string): InteractiveCanvasDocument => ({ ...board(), objects: [{ ...processObject("a", 96, 96), text }] });
+        const { s } = yield* openEditor({ document: withText(""), documentRevision: "1" });
+        s.mounted(TrackStageInput, doubleClick(150, 140, HIT_A)).mounted(SeatTextEditor, Component.noop);
+        const input = HtmlLocator.role("textbox", { name: "Object text" });
+        drainEvents(s);
+        s.type(input, "draft");
+        reload(s, withText("agent"));
+        s.type(input, "").blur(input);
+        expect(changedDocument(drainEvents(s))?.objects[0]?.text).toBe("");
+      }),
+    ));
+
   test("scene: a reload that replaces a composing sticky with another kind gives the keyboard back", () =>
     run(
       Effect.gen(function* () {

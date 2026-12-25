@@ -80,7 +80,7 @@ export const OverlayHost = Html.component({
           state: {
             objectTextEditId: target.id,
             objectTextEditValue: model.value,
-            objectTextEditStart: null,
+            objectTextUntouched: false,
             objectTextComposing: false,
             labelEditConnectionId: null,
             labelEditValue: "",

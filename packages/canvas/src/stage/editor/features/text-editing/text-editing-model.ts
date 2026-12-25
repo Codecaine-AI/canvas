@@ -44,8 +44,8 @@ export const TextEditingStateSchema = Schema.Struct({
   /** Object whose text is being edited in place, or null when closed. */
   objectTextEditId: Schema.NullOr(Schema.String),
   objectTextEditValue: Schema.String,
-  /** The text the editor opened with: a draft equal to it is untouched. Null for a new object. */
-  objectTextEditStart: Schema.NullOr(Schema.String),
+  /** The value is still a copy of the object's old text, so a commit writes nothing. */
+  objectTextUntouched: Schema.Boolean,
   /** An input method composes in the object text editor: the value lags behind the text on screen. */
   objectTextComposing: Schema.Boolean,
 });
@@ -56,7 +56,7 @@ export const initialTextEditingState: TextEditingState = {
   labelEditValue: "",
   objectTextEditId: null,
   objectTextEditValue: "",
-  objectTextEditStart: null,
+  objectTextUntouched: false,
   objectTextComposing: false,
 };
 
@@ -91,13 +91,14 @@ export function textEditingAfterReload(
   const editing = target && objectDefFor(target)?.textEditing;
   // A composition lives in the sticky editor: it ends when that editor goes.
   const objectTextComposing = state.objectTextComposing && editing?.markdown === true;
+  const objectTextUntouched = state.objectTextUntouched || state.objectTextEditValue === (objectIn(before)?.text ?? "");
   const keepsText =
     target !== undefined &&
     editing?.editable !== false &&
-    (objectTextComposing || state.objectTextEditValue !== (state.objectTextEditStart ?? objectIn(before)?.text ?? ""));
+    (objectTextComposing || !objectTextUntouched);
   const keepsLabel = connectionIn(loaded) && state.labelEditValue !== (connectionIn(before)?.label ?? "");
   const labelled = keepsLabel ? state : cancelConnectionLabelEdit(state);
-  return keepsText ? { ...labelled, objectTextComposing } : cancelObjectTextEdit(labelled);
+  return keepsText ? { ...labelled, objectTextUntouched, objectTextComposing } : cancelObjectTextEdit(labelled);
 }
 
 // --- Connector labels ----------------------------------------------------------
@@ -179,7 +180,7 @@ export function openObjectTextEditor(
 ): TextEditingState {
   const object = document.objects.find((item) => item.id === objectId);
   if (object && objectDefFor(object)?.textEditing.editable === false) return state;
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextEditStart: object?.text ?? "", objectTextComposing: false };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: object?.text ?? "", objectTextUntouched: true, objectTextComposing: false };
 }
 
 /**
@@ -188,11 +189,11 @@ export function openObjectTextEditor(
  * object before it is in the rendered document (typing starts at once).
  */
 export function seedObjectTextEditor(state: TextEditingState, objectId: string, value: string): TextEditingState {
-  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextEditStart: null, objectTextComposing: false };
+  return { ...state, objectTextEditId: objectId, objectTextEditValue: value, objectTextUntouched: false, objectTextComposing: false };
 }
 
 export function changedObjectText(state: TextEditingState, value: string): TextEditingState {
-  return { ...state, objectTextEditValue: value };
+  return { ...state, objectTextEditValue: value, objectTextUntouched: false };
 }
 
 /** An input method started or ended a composition in the object text editor. */
@@ -210,7 +211,7 @@ export function commitObjectText(
   const closed = cancelObjectTextEdit(state);
   const value = state.objectTextEditValue;
   // An untouched draft writes nothing, also when a reload changed the text under it.
-  if (value === state.objectTextEditStart) return { state: closed, actions: [] };
+  if (state.objectTextUntouched) return { state: closed, actions: [] };
   const target = document.objects.find((object) => object.id === objectId);
   // Sections keep their previous title when the editor is committed empty —
   // a section chip with no text at all is unreadable (legacy behavior).
@@ -228,5 +229,5 @@ export function commitObjectText(
 }
 
 export function cancelObjectTextEdit(state: TextEditingState): TextEditingState {
-  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextEditStart: null, objectTextComposing: false };
+  return { ...state, objectTextEditId: null, objectTextEditValue: "", objectTextUntouched: false, objectTextComposing: false };
 }
