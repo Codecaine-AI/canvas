@@ -16,12 +16,32 @@
 import { describe, expect, test } from "bun:test";
 
 import { formatBoardDigest } from "../../board/digest";
+import { formatNumberedRoute } from "../../board/edge-route";
 import { pageFrameOf } from "../../board/helpers";
-import { draftWithPageFrame, wreckedDocumentError } from "..";
+import { boardStateSnapshot, draftWithPageFrame, wreckedDocumentError } from "..";
 import { FIGJAM_CANVAS_STYLE, look, makeTestSession, runOp } from "./helpers";
 import { box, connect, makeDocument } from "./synthetic";
 
 describe("session operations", () => {
+  test("every printed route of a wire is the one the workspace theme draws", () => {
+    const board = makeDocument([
+      { ...box("ic", 0, 0, 120, 120, "icon"), icon: "database", text: "Store" },
+      { ...box("st", 0, 400, 200, 120, "process"), text: "Step" },
+    ], [connect("e1", "ic", "st")]);
+    const session = makeTestSession(board, ["ic", "st"], { canvasStyle: FIGJAM_CANVAS_STYLE });
+    const drawn = formatNumberedRoute(board.connections[0]!, board, FIGJAM_CANVAS_STYLE);
+    // The caption under the icon is sized by the theme, so the default theme turns elsewhere.
+    expect(drawn).not.toBe(formatNumberedRoute(board.connections[0]!, board));
+
+    const looked = look(session, "ic").text;
+    expect({
+      edges: looked.slice(looked.indexOf("EDGES"), looked.indexOf("BOARD DIFF")).includes(drawn),
+      routes: looked.slice(looked.indexOf("ROUTES")).includes(drawn),
+      opened: boardStateSnapshot(session).includes(drawn),
+      noop: runOp(session, "route", { id: "e1", reset: true }).text.includes(drawn),
+    }).toEqual({ edges: true, routes: true, opened: true, noop: true });
+  });
+
   test("look returns the standing text truth and its one framed render, without editing", () => {
     const section = { ...box("home", 0, 0, 480, 320, "section"), text: "Home" };
     const child = { ...box("child", 64, 96), parentId: "home" };

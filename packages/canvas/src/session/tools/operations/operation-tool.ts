@@ -94,11 +94,12 @@ function operationTarget(params: Record<string, unknown>): string | undefined {
 function noopRouteLine(
   document: InteractiveCanvasDocument,
   target: string | undefined,
+  canvasStyle: OpContext["canvasStyle"],
 ): string | null {
   if (target === undefined) return null;
   const connection = document.connections.find((entry) => entry.id === target);
   if (!connection) return null;
-  const route = formatNumberedRoute(connection, document);
+  const route = formatNumberedRoute(connection, document, canvasStyle);
   return route === "" ? null : `  route ${route}`;
 }
 
@@ -129,7 +130,7 @@ function runOperation<TFields extends OperationFields>(
   const noop = (note: string): LayoutToolRenderResult => {
     const target = operationTarget(params as Record<string, unknown>);
     const subject = target === undefined ? spec.name : `${spec.name} ${target}`;
-    const route = noopRouteLine(before, target);
+    const route = noopRouteLine(before, target, ctx.canvasStyle);
     return {
       text: [`NO-OP · ${subject} — ${note}`, ...(route ? [route] : [])].join("\n"),
       details: { ...details, status: "noop" },

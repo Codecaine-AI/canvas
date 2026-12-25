@@ -18,6 +18,7 @@ import { formatDiagnostics, sessionDiagnostics } from "../../board/lints/run";
 import type { Diagnostic } from "../../board/lints";
 import { rectIntersectionArea } from "../../board/measure";
 
+import { sessionCanvasStyle } from "../canvas-style";
 import { formatBoardDescription } from "./board-state";
 import type { EditorStateSnapshot } from "./editor-state";
 import {
@@ -255,7 +256,7 @@ export function boardStateSnapshot(session: LayoutSession): string {
   session.lastDiagnostics = diagnostics;
   return [
     formatBoardDescription(session.draft.description),
-    formatBoardDigest(session.draft),
+    formatBoardDigest(session.draft, sessionCanvasStyle(session)),
     formatDiagnostics(diagnostics),
   ].join("\n\n");
 }
