@@ -209,6 +209,53 @@ test.each([["End", "abc한글이"], ["Control+a", "한글이"]] as const)("compo
   }
 }, 30_000);
 
+test("Korean typed at speed keeps every syllable when the page draws in the middle of one", async () => {
+  // One entry for each key. A syllable is confirmed by the key that starts the next one.
+  const keys = [["ㅎ"], ["하"], ["한"], ["한!", "ㄱ"], ["그"], ["글"], ["글!", "ㅇ"], ["이"], ["이!"]];
+  const type = async (stall: number, at: number, before: "" | "Enter") => {
+    const tab = await browser.newPage();
+    tab.setDefaultTimeout(5_000);
+    try {
+      await tab.goto(`${address}?text=abc`);
+      await tab.waitForFunction(() => "__t" in globalThis);
+      await tab.dblclick('[data-canvas-object-id="note"]');
+      await tab.click("[role=textbox]");
+      await tab.keyboard.press("End");
+      const input = await tab.context().newCDPSession(tab);
+      const sent: Array<Promise<unknown>> = [];
+      for (const [index, key] of keys.entries()) {
+        if (index === at) {
+          sent.push(tab.evaluate((ms) => {
+            setTimeout(() => {
+              const end = performance.now() + ms;
+              while (performance.now() < end);
+            }, 0);
+          }, stall));
+          if (before) sent.push(tab.keyboard.press(before));
+        }
+        for (const text of key) {
+          sent.push(text.endsWith("!")
+            ? input.send("Input.insertText", { text: text.slice(0, -1) })
+            : input.send("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 }));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      await Promise.all(sent);
+      await tab.waitForTimeout(100);
+      await tab.click("#outside");
+      await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
+      expect(await saved(tab), JSON.stringify({ stall, at, before })).toEqual([before ? "abc\n한글이" : "abc한글이"]);
+    } finally {
+      await tab.close();
+    }
+  };
+  const runs = [150, 200, 300].flatMap((stall) => [3, 5].map((at) => () => type(stall, at, "")));
+  runs.push(() => type(150, 0, "Enter"), () => type(250, 0, "Enter"));
+  await Promise.all([0, 1].map(async (lane) => {
+    for (const run of runs.filter((_, index) => index % 2 === lane)) await run();
+  }));
+}, 60_000);
+
 test("composed text replaces a selection inside and across formatting and lines as a typed key does", async () => {
   const cases = ["one **two** three", "one\ntwo\nthree", "- a1\n- b2\n\nend"].flatMap((text) =>
     ([[0, 3], [1, 3], [2, 1], [2, 9], [5, 1], [5, 6]] as const).map(([start, length]) => ({ text, start, length })));

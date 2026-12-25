@@ -232,4 +232,66 @@ describe("a composition in a sticky", () => {
     await settle(30);
     expect(texts()).toEqual(["你好"]);
   });
+
+  // Chromium drops an open composition that a draw wiped off the screen, and
+  // reports no end. Its text then comes as a typed key or a new composition.
+  it.each(["a typed key", "a new composition", "nothing more"])("a draw that wipes it off the screen loses no text when %s follows", async (next) => {
+    const { editor, texts } = await openNote("abc");
+    const report = (type: string, data: string) => editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
+    const caretAtEnd = () => {
+      const text = editor.querySelector("[data-sticky-markdown-leaf-key]")!.firstChild as Text;
+      document.getSelection()!.collapse(text, text.data.length);
+      return text;
+    };
+    caretAtEnd();
+    fireEvent.keyUp(editor, { key: "End" });
+    await settle();
+    editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "한" }));
+    fireEvent.compositionStart(editor);
+    report("compositionupdate", "ㄱ");
+    // The draw of 한 comes now, and the letter on screen is gone.
+    await settle();
+    expect(editor.textContent).toBe("abc한");
+    if (next === "a typed key") {
+      editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "글" }));
+      await settle();
+    } else if (next === "a new composition") {
+      fireEvent.compositionStart(editor);
+      report("compositionupdate", "글");
+      caretAtEnd().data += "글";
+      report("compositionend", "글");
+      await settle();
+    }
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual([next === "nothing more" ? "abc한" : "abc한글"]);
+  });
+
+  it("a cancel that only the end reports leaves a selection across two lines", async () => {
+    const { editor, texts } = await openNote("one\ntwo");
+    const report = (type: string, data: string) => editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
+    fireEvent.compositionStart(editor);
+    report("compositionupdate", "ni");
+    report("compositionend", "");
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual([]);
+  });
+
+  it("stays on screen for the next one when the draw would not change it", async () => {
+    const { editor, compose, texts } = await openNote("abc");
+    fireEvent.compositionStart(editor);
+    compose("abcX");
+    fireEvent.compositionEnd(editor);
+    // Before the draw: the next composition writes on the text it sees.
+    expect(editor.textContent).toBe("abcX");
+    fireEvent.compositionStart(editor);
+    compose("abcXY");
+    fireEvent.compositionEnd(editor);
+    await settle();
+    expect(editor.textContent).toBe("abcXY");
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["abcXY"]);
+  });
 });
