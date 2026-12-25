@@ -41,13 +41,13 @@ import { ThemeCard } from "./_components/ThemeCard";
  * The rail owns which groups are open (remembered in localStorage) and the
  * text of a focused field. The settings are the caller's.
  *
- * | React callback                          | Event                                 |
+ * | Control                                 | Event                                 |
  * |-----------------------------------------|---------------------------------------|
- * | onSelectTheme(theme)                    | SelectedTheme { theme }               |
- * | onChange(key, value, paletteColor?)     | Changed { key, value, paletteColor? } |
- * | onResetKey(key, paletteColor?)          | RequestedResetKey { key, paletteColor? } |
- * | onResetTheme()                          | RequestedResetTheme {}                |
- * | onClose()                               | RequestedClose {}                     |
+ * | theme card                              | SelectedTheme { theme }               |
+ * | token control                           | Changed { key, value, paletteColor? } |
+ * | override dot                            | RequestedResetKey { key, paletteColor? } |
+ * | reset footer                            | RequestedResetTheme {}                |
+ * | collapse button                         | RequestedClose {}                     |
  */
 
 export const StyleRailProps = Schema.Struct({

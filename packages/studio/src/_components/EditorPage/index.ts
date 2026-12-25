@@ -27,20 +27,20 @@ import { StyleRail } from "./_components/StyleRail";
  * Dev rail. App owns the board, the panels and the style settings; the page
  * owns the dev rail and the editor's live state it shows.
  *
- * | React callback / control       | Event                                  |
- * |--------------------------------|----------------------------------------|
- * | editor onDocumentChange(doc)   | DocumentChanged { document }           |
- * | onBack()                       | RequestedBack {}                       |
- * | Inspect (panels.toggleInspector) | RequestedInspectorToggle {}          |
- * | Style (panels.toggleStyle)     | RequestedStyleToggle {}                |
- * | Style rail onClose()           | RequestedStyleClose {}                 |
- * | Style rail onSelectTheme(theme) | SelectedTheme { theme }               |
- * | Style rail onChange(key, value, paletteColor?) | Changed { key, value, paletteColor? } |
- * | Style rail onResetKey(key, paletteColor?) | RequestedResetKey { key, paletteColor? } |
- * | Style rail onResetTheme()      | RequestedResetTheme {}                 |
- * | board.reloadProjectBoard()     | RequestedProjectReload {}              |
- * | board.reloadLocalCanvas()      | RequestedLocalReload {}                |
- * | board.keepLocalCanvas()        | RequestedKeepMine {}                   |
+ * | Part and control                | Event                                    |
+ * |---------------------------------|------------------------------------------|
+ * | editor, on each document change | DocumentChanged { document }             |
+ * | Back button                     | RequestedBack {}                         |
+ * | Inspect button                  | RequestedInspectorToggle {}              |
+ * | Style button                    | RequestedStyleToggle {}                  |
+ * | Style rail: close               | RequestedStyleClose {}                   |
+ * | Style rail: theme card          | SelectedTheme { theme }                  |
+ * | Style rail: token control       | Changed { key, value, paletteColor? }    |
+ * | Style rail: override dot        | RequestedResetKey { key, paletteColor? } |
+ * | Style rail: reset footer        | RequestedResetTheme {}                   |
+ * | Reload, project board           | RequestedProjectReload {}                |
+ * | Reload, local board             | RequestedLocalReload {}                  |
+ * | Keep mine                       | RequestedKeepMine {}                     |
  */
 
 const EditorSnapshotSchema = Schema.declare(

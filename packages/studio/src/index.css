@@ -1,7 +1,7 @@
 @import "tailwindcss";
 /*
  * @codecaine-ai/design-system, in its load order (guide/consume.md): fonts (imported first, from
- * main.tsx), tokens, the strict reset (drops Tailwind's own palette and scales), the design-system
+ * main.ts), tokens, the strict reset (drops Tailwind's own palette and scales), the design-system
  * utilities, the shell layout. tailwind.css also sets `@custom-variant dark` to data-theme="dark"
  * (or .dark) on the element or an ancestor, so `dark:` follows the theme the page sets, not the OS.
  */
