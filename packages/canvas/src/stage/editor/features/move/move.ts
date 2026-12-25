@@ -36,8 +36,6 @@ export type MoveGesture = {
   objectIds: string[];
   startGeometries: Record<string, CanvasGeometry>;
   hasEmitted: boolean;
-  /** Section that the projected primary object would geometrically adopt. */
-  dropTargetId: string | null;
 };
 
 type MoveContext = {
@@ -52,6 +50,7 @@ type MoveOverlay = {
   guides?: SnapGuide[] | undefined;
   distributionGuides?: DistributionGuideSegment[] | undefined;
   spacing?: SpacingHint[] | undefined;
+  /** Section that the projected primary object would geometrically adopt. */
   dropTargetId?: string | null | undefined;
 };
 
@@ -127,7 +126,6 @@ export function createMoveGesture(
     objectIds: finalObjectIds,
     startGeometries,
     hasEmitted: false,
-    dropTargetId: null,
   };
 }
 
@@ -246,7 +244,6 @@ export function stepFromMove(
   const nextState: MoveGesture = {
     ...state,
     hasEmitted: true,
-    dropTargetId,
   };
   return {
     state: nextState,

@@ -12,7 +12,6 @@ const props: AnchorDotProps = {
   anchor: "right",
   x: 140,
   y: 30,
-  interactive: true,
   visible: true,
   active: false,
   accent: "#0d99ff",

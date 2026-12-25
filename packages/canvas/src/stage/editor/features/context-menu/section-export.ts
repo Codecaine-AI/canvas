@@ -4,7 +4,6 @@ import {
   sanitizeExportFilename,
   type CanvasExportError,
 } from "../../../../render/download";
-import { runPromiseFacade } from "../../../../lib/facade";
 import { renderDocumentToSvg } from "../../../../render/static-svg";
 import type { InteractiveCanvasDocument } from "../../../../state/schema";
 import type { CanvasStyle } from "../../../../theme/canvas-style";
@@ -95,14 +94,4 @@ export function exportCanvasSectionEffect(
   return format === "svg"
     ? exportSectionAsSvg(document, sectionId, canvasStyle)
     : exportSectionAsPng(document, sectionId, canvasStyle);
-}
-
-/** Promise facade of `exportCanvasSectionEffect` for the context menu. */
-function exportCanvasSection(
-  document: InteractiveCanvasDocument,
-  sectionId: string,
-  format: SectionExportFormat,
-  canvasStyle?: Partial<CanvasStyle>,
-): Promise<void> {
-  return runPromiseFacade(exportCanvasSectionEffect(document, sectionId, format, canvasStyle));
 }

@@ -43,7 +43,7 @@ export type { ResizeGesture } from "../features/selection/resize";
 export type InteractionOverlay = {
   dragSelect?: CanvasBounds | undefined;
   guides?: SnapGuide[] | undefined;
-  /** Equal-spacing ("distribution") guides from the ported AFFiNE snap-overlay algorithm — see snapping.ts's computeSnapCorrection. Rendered in AFFiNE's magenta distribution color, distinct from `guides`' purple alignment color. */
+  /** Equal-spacing ("distribution") guides from the ported AFFiNE snap-overlay algorithm — see snapping.ts's computeSnapCorrection. Rendered in AFFiNE's magenta distribution color, distinct from `guides`' board ink. */
   distributionGuides?: DistributionGuideSegment[] | undefined;
   spacing?: SpacingHint[] | undefined;
   dropTargetId?: string | null | undefined;
@@ -80,8 +80,6 @@ export type PressPending = {
   startWorld: CanvasPoint;
   hit: CanvasHit;
   shiftKey: boolean;
-  /** Selection to apply if the gesture resolves as a click (no drag threshold crossed). */
-  clickSelection: CanvasSelection | null;
   /**
    * True when the pointer-down deliberately deferred the shift-toggle dispatch
    * (shift-clicking an object that was already selected — see stepFromIdle).
