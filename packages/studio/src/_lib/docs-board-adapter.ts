@@ -122,9 +122,11 @@ export function adaptProjectCanvasToStudio(raw: unknown): AdaptToStudioResult {
   return { ok: true, document: validation.document };
 }
 
+/** `shown` is `original` as the editor loaded it. */
 function adaptObjectToDocs(
   object: InteractiveCanvasObject,
   original: Record<string, unknown> | undefined,
+  shown: InteractiveCanvasObject | undefined,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {
     ...(original ?? {}),
@@ -154,9 +156,10 @@ function adaptObjectToDocs(
     ? { ...original.style }
     : {};
   for (const key of ["fill", "stroke", "tone", "paletteToken"]) delete mergedStyle[key];
-  if (object.style?.shape !== undefined) mergedStyle.shape = object.style.shape;
-  if (object.style?.strokeWidth !== undefined) mergedStyle.strokeWidth = object.style.strokeWidth;
-  if (object.style?.strokeStyle !== undefined) mergedStyle.strokeStyle = object.style.strokeStyle;
+  for (const key of ["shape", "strokeWidth", "strokeStyle"] as const) {
+    if (object.style?.[key] !== undefined) mergedStyle[key] = object.style[key];
+    else if (shown?.style?.[key] !== undefined) delete mergedStyle[key];
+  }
   if (Object.keys(mergedStyle).length > 0) out.style = mergedStyle;
   else delete out.style;
 
@@ -188,8 +191,15 @@ export function adaptStudioDocumentToProject(
     }
   }
 
+  // What the editor was shown of the saved board. A value it could not read
+  // stays in the sidecar: the editor never cleared it.
+  const loaded = adaptProjectCanvasToStudio(rawDoc);
+  const shownObjects = new Map(loaded.ok ? loaded.document.objects.map((object) => [object.id, object]) : []);
+  const shownConnections = new Map(
+    loaded.ok ? loaded.document.connections.map((connection) => [connection.id, connection]) : [],
+  );
   const objects = framedDocument.objects.map((object) =>
-    adaptObjectToDocs(object, originalObjects.get(object.id)),
+    adaptObjectToDocs(object, originalObjects.get(object.id), shownObjects.get(object.id)),
   );
   const connections = framedDocument.connections.map((connection) => {
     const out: Record<string, unknown> = {
@@ -199,6 +209,11 @@ export function adaptStudioDocumentToProject(
     // Reconnecting clears waypoints so the router can pick a new path.
     if (connection.waypoints === undefined) delete out.waypoints;
     if (connection.cardinality === undefined) delete out.cardinality;
+    // Explicitly clear the other optional fields removed by an edit.
+    const shown = shownConnections.get(connection.id);
+    for (const key of ["label", "labelPosition", "color"] as const) {
+      if (connection[key] === undefined && shown?.[key] !== undefined) delete out[key];
+    }
     return out;
   });
 
