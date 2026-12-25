@@ -77,6 +77,26 @@ function reconcileSectionActions(actions: CanvasAction[]) {
   );
 }
 
+describe("interaction: resize snapping", () => {
+  const start = { x: 100, y: 100, width: 300, height: 150 };
+
+  // Each other box lines up with an edge or a center the handle does not move.
+  it.each([
+    ["ignores a line near the fixed edge", "e", { x: 105, y: 600, width: 900, height: 50 }, { x: 401, y: 175 }, { ...start, width: 301 }, []],
+    ["ignores a line near the center", "e", { x: 253, y: 600, width: 900, height: 50 }, { x: 401, y: 175 }, { ...start, width: 301 }, []],
+    ["snaps the moving edge although the fixed edge is aligned", "e", { x: 100, y: 600, width: 302, height: 50 }, { x: 401, y: 175 }, { ...start, width: 302 }, [402]],
+    ["snaps a north-west corner by its own two edges", "nw", { x: 98, y: 98, width: 900, height: 900 }, { x: 99, y: 99 }, { x: 98, y: 98, width: 302, height: 152 }, [98, 98]],
+  ] as const)("%s", (_name, handle, other, to, geometry, guides) => {
+    const context = makeContext(makeDocument([makeObject({ id: "a", geometry: start }), makeObject({ id: "b", geometry: other })]));
+    const from = handle === "e" ? { x: 400, y: 175 } : { x: 100, y: 100 };
+    const pressed = stepInteraction(IDLE_INTERACTION_STATE, down(from, { kind: "handle", objectId: "a", handle }), context);
+    const moved = stepInteraction(pressed.state, move(to), context);
+
+    expect(updateGeometriesActions(moved.dispatch)[0]?.geometries["a"]).toEqual(geometry);
+    expect(moved.overlay.guides?.map((guide) => guide.position)).toEqual([...guides]);
+  });
+});
+
 describe("interaction: applyResizeHandle", () => {
   const start = { x: 100, y: 100, width: 200, height: 150 };
 

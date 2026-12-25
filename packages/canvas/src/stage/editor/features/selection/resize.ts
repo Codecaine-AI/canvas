@@ -187,12 +187,14 @@ export function stepFromResize(
   // already clamps it, so we correct just the moving edge(s) toward alignment).
   const candidates = gatherSnapCandidates(ctx.document, [state.objectId], ctx.canvasStyle);
   const threshold = SNAP_THRESHOLD_SCREEN_PX / ctx.viewport.zoom;
-  const snap = computeSnapGuides(snapBounds, candidates, threshold);
-
   const affectsWest = state.handle === "w" || state.handle === "nw" || state.handle === "sw";
   const affectsEast = state.handle === "e" || state.handle === "ne" || state.handle === "se";
   const affectsNorth = state.handle === "n" || state.handle === "nw" || state.handle === "ne";
   const affectsSouth = state.handle === "s" || state.handle === "sw" || state.handle === "se";
+  const snap = computeSnapGuides(snapBounds, candidates, threshold, {
+    x: affectsWest ? "start" : affectsEast ? "end" : undefined,
+    y: affectsNorth ? "start" : affectsSouth ? "end" : undefined,
+  });
 
   let geometry = rawGeometry;
   if (snap.dx !== 0 && (affectsWest || affectsEast)) {
