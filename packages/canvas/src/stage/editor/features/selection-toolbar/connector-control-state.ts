@@ -1,8 +1,9 @@
 import type { SelectionToolbarActionId, ToolbarControlState } from "./SelectionToolbar";
-import type {
-  CanvasArrowDirection,
-  CanvasConnectionStyle,
-  InteractiveCanvasConnection,
+import {
+  connectionArrow,
+  type CanvasArrowDirection,
+  type CanvasConnectionStyle,
+  type InteractiveCanvasConnection,
 } from "../../../../state/schema";
 
 const DEFAULT_CONNECTOR_STYLE: CanvasConnectionStyle = "solid";
@@ -33,7 +34,7 @@ export function resolveConnectorControlState(
       variant: commonConnectorValue(connections, (connection) => connection.style, DEFAULT_CONNECTOR_STYLE),
     },
     arrowhead: {
-      variant: commonConnectorValue(connections, (connection) => connection.arrow, DEFAULT_CONNECTOR_ARROW),
+      variant: commonConnectorValue(connections, connectionArrow, DEFAULT_CONNECTOR_ARROW),
     },
   };
 }

@@ -161,6 +161,7 @@ import {
   openObjectTextEditor,
   seedObjectTextEditor,
   TextEditingStateSchema,
+  type TextEditingState,
 } from "./features/text-editing/text-editing-model";
 import { HotkeyKeySchema, TrackHotkeys } from "./hotkey-input";
 import { isLockedForManipulation } from "./pipeline/core";
@@ -686,6 +687,16 @@ class Turn {
     });
   }
 
+  /**
+   * The toolbar's text button opens an inline editor. The editors are not
+   * drawn with the hand tool, so it hands over to select first: an open
+   * editor nobody sees would keep every hotkey off.
+   */
+  openToolbarEditor(textEditing: TextEditingState): this {
+    if (this.activeTool === "hand") this.dispatch([{ type: "canvas.setTool", tool: "select" }]);
+    return this.set({ textEditing });
+  }
+
   /** Starts fitting a section around its children (FigJam-style, animated unless motion is reduced). */
   fitSection(sectionId: string): this {
     const step = startSectionFit(this.model.sectionFits, this.document, sectionId, {
@@ -1086,12 +1097,12 @@ const transition = (turn: Turn, message: Message): void =>
           turn.dispatch(outcome.actions);
           return;
         case "OpenObjectTextEditor":
-          turn.set({ textEditing: openObjectTextEditor(turn.model.textEditing, turn.document, outcome.objectId) });
+          turn.openToolbarEditor(openObjectTextEditor(turn.model.textEditing, turn.document, outcome.objectId));
           return;
         case "OpenConnectionLabelEditor":
-          turn.set({
-            textEditing: openConnectionLabelEditor(turn.model.textEditing, turn.document, outcome.connectionId),
-          });
+          turn.openToolbarEditor(
+            openConnectionLabelEditor(turn.model.textEditing, turn.document, outcome.connectionId),
+          );
           return;
         case "FitSection":
           turn.fitSection(outcome.sectionId);
