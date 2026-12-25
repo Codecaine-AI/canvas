@@ -191,6 +191,12 @@ export function adaptStudioDocumentToProject(
   const objects = framedDocument.objects.map((object) =>
     adaptObjectToDocs(object, originalObjects.get(object.id)),
   );
+  // What the editor was shown of the saved connections. A value it could not
+  // read stays in the sidecar: the editor never cleared it.
+  const loaded = adaptProjectCanvasToStudio(rawDoc);
+  const shownConnections = new Map(
+    loaded.ok ? loaded.document.connections.map((connection) => [connection.id, connection]) : [],
+  );
   const connections = framedDocument.connections.map((connection) => {
     const out: Record<string, unknown> = {
       ...(originalConnections.get(connection.id) ?? {}),
@@ -199,6 +205,11 @@ export function adaptStudioDocumentToProject(
     // Reconnecting clears waypoints so the router can pick a new path.
     if (connection.waypoints === undefined) delete out.waypoints;
     if (connection.cardinality === undefined) delete out.cardinality;
+    // Explicitly clear the other optional fields removed by an edit.
+    const shown = shownConnections.get(connection.id);
+    for (const key of ["label", "labelPosition", "color"] as const) {
+      if (connection[key] === undefined && shown?.[key] !== undefined) delete out[key];
+    }
     return out;
   });
 
