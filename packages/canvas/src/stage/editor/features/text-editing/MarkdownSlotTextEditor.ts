@@ -108,18 +108,11 @@ function lastLeaf(node: Node | null): HTMLElement | null {
   return lastLeaf(node.parentElement);
 }
 
-interface OffsetOptions {
-  readonly allowTextOffsetOverflow?: boolean;
-}
-
-function offsetFromLeaf(leaf: HTMLElement, textOffset: number, options?: OffsetOptions): number {
+function offsetFromLeaf(leaf: HTMLElement, textOffset: number): number {
   const start = sourceNumber(leaf, SOURCE_START_ATTR);
   const end = sourceNumber(leaf, SOURCE_END_ATTR);
   if (end === start) return start;
-  const normalizedOffset = options?.allowTextOffsetOverflow
-    ? Math.max(textOffset, 0)
-    : clamp(textOffset, 0, end - start);
-  return start + normalizedOffset;
+  return start + clamp(textOffset, 0, end - start);
 }
 
 function domPointToSourceOffset(
@@ -127,10 +120,9 @@ function domPointToSourceOffset(
   node: Node,
   nodeOffset: number,
   fallback: number,
-  options?: OffsetOptions,
 ): number {
   const leaf = closestLeaf(node, root);
-  if (leaf) return offsetFromLeaf(leaf, nodeOffset, options);
+  if (leaf) return offsetFromLeaf(leaf, nodeOffset);
 
   if (node.nodeType === ELEMENT_NODE) {
     const next = node.childNodes.item(nodeOffset);
@@ -152,15 +144,14 @@ function documentSelection(root: HTMLElement): Selection | null {
 function currentDomSelection(
   root: HTMLElement,
   fallback: StickyMarkdownSelection,
-  options?: OffsetOptions,
 ): StickyMarkdownSelection {
   const selection = documentSelection(root);
   if (!selection || selection.rangeCount === 0) return fallback;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return fallback;
 
-  const start = domPointToSourceOffset(root, range.startContainer, range.startOffset, fallback.start, options);
-  const end = domPointToSourceOffset(root, range.endContainer, range.endOffset, fallback.end, options);
+  const start = domPointToSourceOffset(root, range.startContainer, range.startOffset, fallback.start);
+  const end = domPointToSourceOffset(root, range.endContainer, range.endOffset, fallback.end);
   return { start: Math.min(start, end), end: Math.max(start, end) };
 }
 
@@ -201,19 +192,69 @@ function restoreDomSelection(
   selection.addRange(range);
 }
 
-function serializeMarkdownSourceFromDom(root: HTMLElement): string {
-  const lines = Array.from(root.querySelectorAll<HTMLElement>(`[${LINE_ATTR}]`));
-  return lines
-    .map((line) =>
-      Array.from(line.querySelectorAll<HTMLElement>(`[${LEAF_KEY_ATTR}]`))
-        .map((leaf) => {
-          const text = leaf.textContent ?? "";
-          if (leaf.getAttribute(LEAF_ROLE_ATTR) === "placeholder" && text === NBSP) return "";
-          return text;
-        })
-        .join(""),
-    )
-    .join("\n");
+/**
+ * The markdown source the DOM shows, and the source offset of a DOM point in
+ * it. The browser can write outside the leaves: an input method that replaces
+ * a bold word removes its leaf spans and leaves the new text in the bare
+ * `<strong>`. So every text node counts, wherever it is.
+ */
+function readMarkdownSource(root: HTMLElement): {
+  readonly source: string;
+  readonly offsetOf: (node: Node, nodeOffset: number) => number | null;
+} {
+  let source = "";
+  let lines = 0;
+  /** Where each node starts in the source, and what it adds. */
+  const spans = new Map<Node, { readonly start: number; readonly text: string }>();
+  const read = (node: Node) => {
+    if (node.nodeType === ELEMENT_NODE && (node as Element).hasAttribute(LINE_ATTR)) {
+      if (lines > 0) source += "\n";
+      lines += 1;
+    }
+    const start = source.length;
+    if (node.nodeType === TEXT_NODE) {
+      const data = (node as Text).data;
+      // A placeholder's own character is not text, also next to what the user typed.
+      source += closestLeaf(node, root)?.getAttribute(LEAF_ROLE_ATTR) === "placeholder" ? data.replace(NBSP, "") : data;
+    } else {
+      node.childNodes.forEach(read);
+    }
+    spans.set(node, { start, text: source.slice(start) });
+  };
+  root.childNodes.forEach(read);
+  return {
+    source,
+    offsetOf: (node, nodeOffset) => {
+      if (node.nodeType === TEXT_NODE) {
+        const span = spans.get(node);
+        return span ? span.start + Math.min(nodeOffset, span.text.length) : null;
+      }
+      const next = spans.get(node.childNodes.item(nodeOffset));
+      if (next) return next.start;
+      const last = spans.get(node.childNodes.item(nodeOffset - 1));
+      return last ? last.start + last.text.length : (spans.get(node)?.start ?? null);
+    },
+  };
+}
+
+/**
+ * Remembers the nodes the view rendered below `root`. The returned function
+ * puts them back, the same nodes with the same text, so that the next render
+ * updates the tree it knows and not what the browser made of it.
+ */
+function keepRenderedNodes(root: Node): () => void {
+  const children = Array.from(root.childNodes);
+  const data = root.nodeType === TEXT_NODE ? (root as Text).data : null;
+  const restores = children.map(keepRenderedNodes);
+  return () => {
+    if (data !== null) {
+      if ((root as Text).data !== data) (root as Text).data = data;
+      return;
+    }
+    const unchanged = root.childNodes.length === children.length && children.every((child, index) => root.childNodes.item(index) === child);
+    if (!unchanged) (root as Element).replaceChildren(...children);
+    for (const restore of restores) restore();
+  };
 }
 
 function normalizeCollapsedSelection(
@@ -236,13 +277,16 @@ function selectionEquals(a: StickyMarkdownSelection, b: StickyMarkdownSelection)
 export type MarkdownEditingResult =
   | { readonly _tag: "EditedSource"; readonly source: string; readonly selection: StickyMarkdownSelection }
   | { readonly _tag: "MovedSelection"; readonly selection: StickyMarkdownSelection }
-  | { readonly _tag: "PressedEscape" };
+  | { readonly _tag: "PressedEscape" }
+  | { readonly _tag: "BlurredEditor" };
 
 /**
  * Owns the contentEditable's input: `beforeinput` edits, the DOM-reconcile
  * fallback for `input` and composition (IME), paste, Enter, Tab/Shift+Tab,
- * Escape, and the selection after a key, a mouse release and a focus. Each
+ * Escape, blur, and the selection after a key, a mouse release and a focus. Each
  * new rendered `source` restores the selection the last edit asked for.
+ * The blur is reported here, not by the view, so it stays behind the text
+ * the editor reported before it.
  *
  * An edit the view has not rendered yet stays the base of the next one (its
  * source and selection), so keys typed faster than a render are not lost.
@@ -264,6 +308,8 @@ export const TrackMarkdownEditing = Mount.makeStream(
         let selection: StickyMarkdownSelection = { start: 0, end: 0 };
         let desired: StickyMarkdownSelection | null = null;
         let composing = false;
+        /** Puts back the nodes the view rendered, as they were when the composition started. */
+        let restoreRendered = () => {};
 
         const pending = () => source !== rendered;
 
@@ -296,26 +342,19 @@ export const TrackMarkdownEditing = Mount.makeStream(
         };
 
         const reconcileDomMutation = () => {
-          // IME/composition support is intentionally defensive rather than
-          // clever: during composition the browser mutates the
-          // contentEditable so it can show the platform candidate UI, then
-          // the leaf text is serialized back to source. If the platform
-          // leaves a mappable DOM selection, keep it in raw source
-          // coordinates; otherwise fall back to the end of the composed source.
-          const nextSource = serializeMarkdownSourceFromDom(node);
-          const mappedSelection = currentDomSelection(node, { start: -1, end: -1 }, {
-            // The DOM leaves still have the previous source-start/end
-            // attributes while their text may already include the mutation.
-            allowTextOffsetOverflow: true,
-          });
-          const nextSelection =
-            mappedSelection.start < 0 || mappedSelection.end < 0
-              ? { start: nextSource.length, end: nextSource.length }
-              : {
-                  start: clamp(mappedSelection.start, 0, nextSource.length),
-                  end: clamp(mappedSelection.end, 0, nextSource.length),
-                };
-          applyEditResult({ source: nextSource, selection: nextSelection });
+          // The browser wrote into the contentEditable itself: an input
+          // method, or an edit that `beforeinput` does not name. Read the
+          // text on screen back as the source, with the caret where it is.
+          const read = readMarkdownSource(node);
+          // Nothing changed on screen, such as an `input` after the
+          // composition was already read.
+          if (read.source === rendered) return;
+          const range = documentSelection(node);
+          const at = range && range.rangeCount > 0 ? range.getRangeAt(0) : null;
+          const start = at && node.contains(at.startContainer) ? read.offsetOf(at.startContainer, at.startOffset) : null;
+          const end = at && node.contains(at.endContainer) ? read.offsetOf(at.endContainer, at.endOffset) : null;
+          const last = read.source.length;
+          applyEditResult({ source: read.source, selection: { start: start ?? last, end: end ?? last } });
         };
 
         const onBeforeInput = (event: Event) => {
@@ -342,11 +381,32 @@ export const TrackMarkdownEditing = Mount.makeStream(
           if (!composing) reconcileDomMutation();
         };
         const onCompositionStart = () => {
+          // A second start with no end between them: the first nodes still count.
+          if (!composing) restoreRendered = keepRenderedNodes(node);
           composing = true;
         };
-        const onCompositionEnd = () => {
+        /** Takes the text on screen as the source, and gives the view its own nodes back. */
+        const finishComposition = () => {
+          if (!composing) return;
           composing = false;
           reconcileDomMutation();
+          restoreRendered();
+          restoreRendered = () => {};
+        };
+        const onCompositionEnd = () => {
+          finishComposition();
+          // A cancelled composition renders nothing new: put the caret back now.
+          if (!pending()) restoreDomSelection(node, renderedDocument, selection);
+        };
+        const onBlur = () => {
+          if (composing) {
+            // No composition outlives the focus, and a browser may send no
+            // `compositionend` for this one: the text on screen is the text.
+            finishComposition();
+            // A selection restored now would pull the focus back.
+            desired = null;
+          }
+          send({ _tag: "BlurredEditor" });
         };
         const onPaste = (event: Event) => {
           // Paste fires before beforeinput; preventing it here suppresses the
@@ -357,6 +417,12 @@ export const TrackMarkdownEditing = Mount.makeStream(
         };
         const onKeyDown = (event: Event) => {
           const key = event as KeyboardEvent;
+          // A key of the input method (229 is its key code) is never an edit:
+          // it would work on the source from before the composition.
+          if (key.isComposing || key.keyCode === 229) return;
+          // Any other key shows that the composition is over, also when no
+          // `compositionend` came.
+          finishComposition();
           if (key.key === "Tab") {
             // Tab must never focus-blur the editor and force-commit.
             event.preventDefault();
@@ -372,7 +438,7 @@ export const TrackMarkdownEditing = Mount.makeStream(
           }
         };
         const settleSelection = (direction: -1 | 0 | 1) => {
-          if (pending()) return;
+          if (pending() || composing) return;
           const current = currentDomSelection(node, selection);
           const next = normalizeCollapsedSelection(renderedDocument, current, direction);
           if (!selectionEquals(current, next)) restoreDomSelection(node, renderedDocument, next);
@@ -400,6 +466,7 @@ export const TrackMarkdownEditing = Mount.makeStream(
           ["keyup", onKeyUp],
           ["mouseup", onMouseUp],
           ["focus", onFocus],
+          ["blur", onBlur],
         ];
         yield* Effect.acquireRelease(
           Effect.sync(() => {
@@ -417,6 +484,8 @@ export const TrackMarkdownEditing = Mount.makeStream(
             if (next.source === rendered) return;
             rendered = next.source;
             renderedDocument = parseStickyMarkdown(rendered);
+            // An edit from right before a composition: these are its nodes now.
+            if (composing) restoreRendered = keepRenderedNodes(node);
             // A source the editor did not type (a later edit is still on its
             // way, or the value came from elsewhere) keeps the newest base.
             if (!pending() || source === rendered) source = rendered;
@@ -474,6 +543,8 @@ const toMessage = (result: MarkdownEditingResult): MarkdownSlotTextEditorMessage
       return MarkdownSlotTextEditorMessage.MovedSelection({ selection: result.selection });
     case "PressedEscape":
       return MarkdownSlotTextEditorMessage.PressedEscape();
+    case "BlurredEditor":
+      return MarkdownSlotTextEditorMessage.BlurredEditor();
   }
 };
 
@@ -597,7 +668,6 @@ const markdownSlotTextEditorView = MarkdownSlotTextEditorDef.view((h, model) => 
         .attr("aria-multiline", "true")
         .attr("contenteditable", "true")
         .attr(SOURCE_ATTR, value)
-        .on("blur", MarkdownSlotTextEditorMessage.BlurredEditor())
         .onMount(TrackMarkdownEditing({ source: value }).pipe(Mount.map(toMessage)))
         .style({
           display: "block",

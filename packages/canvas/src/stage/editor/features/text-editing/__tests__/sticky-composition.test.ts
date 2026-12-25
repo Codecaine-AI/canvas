@@ -1,0 +1,202 @@
+/**
+ * An input-method composition in a sticky, in the whole mounted editor: the
+ * composed text reaches the board once, whatever way the user leaves the text
+ * and also when the browser sends no `compositionend`.
+ */
+import { afterEach, describe, expect, it } from "bun:test";
+import { fireEvent, screen } from "@testing-library/dom";
+import type { InteractiveCanvasDocument } from "../../../../../state/schema";
+import { changedDocuments, mountEditor, settle, unmountEditors } from "../../../__tests__/editor-mount";
+
+afterEach(unmountEditors);
+
+const board = (text = "abc"): InteractiveCanvasDocument => ({
+  schemaVersion: 1,
+  id: "sticky-composition",
+  mode: "diagram",
+  objects: [{ id: "note", type: "sticky", text, geometry: { x: 80, y: 80, width: 240, height: 220 }, style: { shape: "note" } }],
+  connections: [],
+});
+
+const openTextbox = () => screen.queryByRole("textbox", { name: "Object text" });
+
+async function openNote(text = "abc") {
+  const view = await mountEditor({ document: board(text), documentRevision: "1" });
+  const note = view.container.querySelector('[data-canvas-object-id="note"]')!;
+  fireEvent.doubleClick(note, { button: 0, clientX: 200, clientY: 190 });
+  await settle();
+  const editor = openTextbox()!;
+  fireEvent.focus(editor);
+  await settle();
+  /** What the input method does to the text on screen. */
+  const compose = (text: string) => {
+    (editor.querySelector("[data-sticky-markdown-leaf-key]")!.firstChild as Text).data = text;
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  };
+  const texts = () => changedDocuments(view.events).map((document) => document.objects[0]?.text);
+  const pressCanvas = () => {
+    const stage = view.container.querySelector('[data-canvas-stage="true"]')!;
+    fireEvent.pointerDown(stage, { button: 0, pointerId: 1, clientX: 900, clientY: 700 });
+    // The browser moves the focus on the mouse press that follows.
+    fireEvent.blur(editor);
+    fireEvent.pointerUp(window, { button: 0, pointerId: 1, clientX: 900, clientY: 700 });
+  };
+  return { ...view, editor, compose, texts, pressCanvas };
+}
+
+describe("a composition in a sticky", () => {
+  it("is saved once when it ends and the focus leaves", async () => {
+    const { editor, compose, texts } = await openNote();
+    fireEvent.compositionStart(editor);
+    await settle();
+    compose("Xabc");
+    fireEvent.compositionEnd(editor);
+    await settle();
+    expect(texts()).toEqual([]);
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["Xabc"]);
+    expect(openTextbox()).toBeNull();
+  });
+
+  it.each([
+    ["ends before the blur", ["compositionend", "blur"]],
+    ["ends after the blur", ["blur", "compositionend"]],
+  ])("is saved once when it %s and nothing settles in between", async (_name, order) => {
+    const { editor, compose, texts } = await openNote();
+    fireEvent.compositionStart(editor);
+    compose("Xabc");
+    for (const type of order) editor.dispatchEvent(new Event(type));
+    await settle(30);
+    expect(texts()).toEqual(["Xabc"]);
+    expect(openTextbox()).toBeNull();
+  });
+
+  it.each(["blur", "Escape", "a press on the canvas"])("is saved once by %s when no compositionend comes", async (exit) => {
+    const { editor, compose, texts, pressCanvas } = await openNote();
+    fireEvent.compositionStart(editor);
+    await settle();
+    compose("Xabc");
+    await settle();
+    if (exit === "blur") fireEvent.blur(editor);
+    else if (exit === "Escape") fireEvent.keyDown(editor, { key: "Escape" });
+    else pressCanvas();
+    await settle(30);
+    expect(texts()).toEqual(["Xabc"]);
+    expect(openTextbox()).toBeNull();
+    // The keyboard is back with the board.
+    fireEvent.keyDown(window, { key: "s" });
+    await settle();
+    expect(document.querySelector("[data-shapes-panel]")).not.toBeNull();
+  });
+
+  it("keeps the text typed before it when it is cancelled", async () => {
+    const { editor, compose, texts } = await openNote();
+    fireEvent.paste(editor, { clipboardData: { getData: () => "typed" } });
+    await settle();
+    fireEvent.compositionStart(editor);
+    compose("typedX");
+    compose("typed");
+    fireEvent.compositionEnd(editor);
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["typed"]);
+  });
+
+  it("changes nothing when it is cancelled in an untouched note and no compositionend comes", async () => {
+    const { editor, compose, texts } = await openNote();
+    fireEvent.compositionStart(editor);
+    compose("Xabc");
+    compose("abc");
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual([]);
+    expect(openTextbox()).toBeNull();
+  });
+
+  it("is saved after the board loaded again under it and no compositionend comes", async () => {
+    const { editor, compose, texts, setProps } = await openNote();
+    fireEvent.compositionStart(editor);
+    await settle();
+    compose("Xabc");
+    await setProps({ document: board("agent"), documentRevision: "2" });
+    await settle();
+    expect(openTextbox()).toBe(editor);
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["Xabc"]);
+  });
+
+  // Chromium replaces a selected bold word with a bare `<strong>`: the spans the view rendered are gone.
+  it.each(["**abc**", "# abc", "- abc"])("keeps the text that replaced the whole note %j, outside the spans of the view", async (text) => {
+    const { editor, texts } = await openNote(text);
+    fireEvent.compositionStart(editor);
+    const line = editor.querySelector("[data-sticky-markdown-line]")!;
+    const bare = document.createElement("strong");
+    bare.textContent = "Xyz";
+    line.replaceChildren(bare);
+    fireEvent.compositionEnd(editor);
+    await settle();
+    expect(editor.textContent).toBe("Xyz");
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["Xyz"]);
+  });
+
+  it("leaves a formatted note as it was when it is cancelled after the browser removed its spans", async () => {
+    const { editor, texts } = await openNote("**abc** d");
+    const before = editor.innerHTML;
+    fireEvent.compositionStart(editor);
+    const line = editor.querySelector("[data-sticky-markdown-line]")!;
+    line.replaceChildren(document.createTextNode("X"));
+    // The input method gives the old text back, not the old spans.
+    line.replaceChildren(document.createTextNode("**abc** d"));
+    fireEvent.compositionEnd(editor);
+    await settle();
+    expect(editor.innerHTML).toBe(before);
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual([]);
+  });
+
+  it("is saved once when the browser sends one more input after compositionend, as Firefox does", async () => {
+    const { editor, compose, texts } = await openNote();
+    fireEvent.compositionStart(editor);
+    compose("Xabc");
+    fireEvent.compositionEnd(editor);
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText" }));
+    await settle();
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["Xabc"]);
+  });
+
+  it.each(["Enter", "Tab", "Escape"])("takes no edit from the input method's own %s, before or after compositionend", async (key) => {
+    const { editor, compose, texts } = await openNote();
+    fireEvent.compositionStart(editor);
+    compose("Xabc");
+    fireEvent.keyDown(editor, { key, isComposing: true });
+    fireEvent.compositionEnd(editor);
+    // Safari sends the key that confirmed the text after the end, with the key code 229.
+    fireEvent.keyDown(editor, { key, keyCode: 229 });
+    await settle();
+    expect(texts()).toEqual([]);
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["Xabc"]);
+  });
+
+  it("is saved when it started right after a typed key, before that key was drawn", async () => {
+    const { editor, texts } = await openNote("");
+    editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "a" }));
+    fireEvent.compositionStart(editor);
+    await settle();
+    (editor.querySelector("[data-sticky-markdown-leaf-key]")!.firstChild as Text).data = "aX";
+    fireEvent.compositionEnd(editor);
+    await settle();
+    expect(editor.textContent).toBe("aX");
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual(["aX"]);
+  });
+});
