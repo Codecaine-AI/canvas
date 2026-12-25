@@ -452,11 +452,10 @@ export function pipelineDoubleClick(
   sectionObjectId: string | null,
   context: PipelineContext,
 ): DoubleClickIntent {
-  if (context.readOnly) return { kind: "none" };
+  if (context.readOnly || context.tool === "hand") return { kind: "none" };
   if (sample.hit.kind === "connection") {
     return { kind: "edit-connection-label", connectionId: sample.hit.connectionId };
   }
-  if (context.tool === "hand") return { kind: "none" };
   if (sample.hit.kind === "section-title-chip") {
     return { kind: "edit-object-text", objectId: sample.hit.sectionId };
   }

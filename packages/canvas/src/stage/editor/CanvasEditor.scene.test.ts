@@ -343,6 +343,37 @@ describe("CanvasEditor", () => {
       }),
     ));
 
+  test("scene: with the hand tool, the toolbar's Edit text opens an editor the user can see", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        s.mounted(TrackStageInput, pointer("down", 150, 140, HIT_A));
+        drainEvents(s);
+        s.mounted(TrackStageInput, pointer("up", 150, 140, HIT_A)).mounted(TrackHotkeys, key("f"));
+        drainEvents(s);
+        s.childEmit(SelectionToolbarLayer, SelectionToolbarLayerEvents.RequestedAction({ action: "text" }));
+        s.expect(HtmlLocator.role("textbox", { name: "Object text" })).toExist();
+        drainEvents(s);
+        s.mounted(SeatTextEditor, Component.noop);
+      }),
+    ));
+
+  test("scene: with the hand tool, a double-click on a connector opens nothing and the hotkeys stay on", () =>
+    run(
+      Effect.gen(function* () {
+        const document: InteractiveCanvasDocument = {
+          ...board(),
+          connections: [{ id: "c", from: { objectId: "a" }, to: { objectId: "b" } }],
+        };
+        const { s } = yield* openEditor({ document });
+        s.mounted(TrackHotkeys, key("f"));
+        drainEvents(s);
+        s.mounted(TrackStageInput, doubleClick(400, 144, { kind: "connection", connectionId: "c" }))
+          .mounted(TrackHotkeys, key("d"));
+        expect(drainEvents(s)).toMatchObject([{ _tag: "EditorStateChanged", tool: "select" }]);
+      }),
+    ));
+
   test("scene: a press on the canvas commits an open sticky editor that never took the focus", () =>
     run(
       Effect.gen(function* () {
