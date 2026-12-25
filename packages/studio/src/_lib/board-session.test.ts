@@ -126,7 +126,7 @@ function sharedBoard(options: { readsEarly?: boolean } = {}) {
   let disk = createStarterCanvasDocument({ id: "history", title: "Original" });
   let revision = "original";
   const puts: { title: string; basedOn: string | null }[] = [];
-  const holds = new Map<"GET" | "PUT", PromiseWithResolvers<number | "network error">>();
+  const holds = new Map<"GET" | "PUT", { promise: Promise<number | "network error"> }>();
   const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
   const api = spyOn(http, "fetch").mockImplementation(async (_url, init) => {
     const method = init?.method === "PUT" ? "PUT" : "GET";
@@ -181,7 +181,7 @@ async function openConflict(board: ReturnType<typeof sharedBoard>) {
   let conflict = true;
   Effect.runFork(Stream.runForEach(session.issues, (issues) => Effect.sync(() => (conflict = issues.diskConflict))));
   await turn();
-  return { session, run, mine, conflict: () => conflict };
+  return { session, run, document, mine, conflict: () => conflict };
 }
 
 const ORDER = ["the reload lands", "the save answers", "a second click", "an edit", "another writer saves"] as const;
@@ -202,10 +202,10 @@ it.each([
     const name = `${order.join(" > ")}${readsEarly ? " (the load reads early)" : ""}`;
     const board = sharedBoard({ readsEarly });
     try {
-      const { session, run, mine, conflict } = await openConflict(board);
+      const { session, run, document, mine, conflict } = await openConflict(board);
       const landReload = board.hold("GET");
       const answerSave = board.hold("PUT");
-      let shown = mine;
+      let shown: typeof document = mine;
       const running: Promise<unknown>[] = [];
       if (withReload) {
         running.push(run(session.reloadLocalCanvas()).then((loaded) => (shown = loaded ?? shown)));
