@@ -457,6 +457,36 @@ describe("CanvasEditor", () => {
     ));
 
   test.each([
+    ["object text", HIT_A, "Object text"],
+    ["connector label", { kind: "connection", connectionId: "c" } satisfies StageDomHit, "Connector label"],
+  ] as const)("scene: a reload keeps %s the user typed while its target is there, and closes the editor when it is gone", (_name, hit, field) =>
+    run(
+      Effect.gen(function* () {
+        const labelled = (text: string): InteractiveCanvasDocument => ({
+          ...board(),
+          objects: [{ ...processObject("a", 96, 96), text }, processObject("b", 480, 96)],
+          connections: [{ id: "c", from: { objectId: "a" }, to: { objectId: "b" }, label: text }],
+        });
+        const input = HtmlLocator.role("textbox", { name: field });
+        for (const gone of [false, true]) {
+          const { s } = yield* openEditor({ document: labelled("old"), documentRevision: "1" });
+          s.mounted(TrackStageInput, doubleClick(150, 140, hit)).mounted(SeatTextEditor, Component.noop);
+          drainEvents(s);
+          s.type(input, "typed");
+          reload(s, gone ? { ...board(), objects: [processObject("b", 480, 96)] } : labelled("agent"));
+          if (gone) {
+            s.mounted(TrackHotkeys, key("f"));
+            expect(drainEvents(s)).toMatchObject([{ tool: "hand" }]);
+            continue;
+          }
+          s.expect(input).toHaveValue("typed").blur(input);
+          const saved = changedDocument(drainEvents(s));
+          expect(hit.kind === "object" ? saved?.objects[0]?.text : saved?.connections[0]?.label).toBe("typed");
+        }
+      }),
+    ));
+
+  test.each([
     ["a drag", HIT_A, true],
     ["a held resize handle", { kind: "handle", objectId: "a", handle: "se" } satisfies StageDomHit, false],
   ] as const)("scene: a reload ends %s, so neither Escape nor a move writes the old geometry", (_name, hit, moves) =>

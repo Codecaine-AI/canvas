@@ -65,6 +65,26 @@ export function isInlineEditorOpen(state: TextEditingState): boolean {
   return state.labelEditConnectionId !== null || state.objectTextEditId !== null;
 }
 
+/**
+ * The editors after `loaded` replaced `before` in place. A draft the user
+ * changed stays open while its target is still there, and commits later. An
+ * untouched draft is only a copy of the old text, so it closes, as does an
+ * editor whose target is gone.
+ */
+export function textEditingAfterReload(
+  state: TextEditingState,
+  before: InteractiveCanvasDocument,
+  loaded: InteractiveCanvasDocument,
+): TextEditingState {
+  const objectIn = (document: InteractiveCanvasDocument) => objectTextEditTarget(state, document);
+  const connectionIn = (document: InteractiveCanvasDocument) =>
+    document.connections.find((item) => item.id === state.labelEditConnectionId);
+  const keepsText = objectIn(loaded) && state.objectTextEditValue !== (objectIn(before)?.text ?? "");
+  const keepsLabel = connectionIn(loaded) && state.labelEditValue !== (connectionIn(before)?.label ?? "");
+  const labelled = keepsLabel ? state : cancelConnectionLabelEdit(state);
+  return keepsText ? labelled : cancelObjectTextEdit(labelled);
+}
+
 // --- Connector labels ----------------------------------------------------------
 
 export function openConnectionLabelEditor(

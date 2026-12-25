@@ -11,10 +11,12 @@
  *     mounts, and again when `documentRevision` changes.
  *   - `documentRevision?`: a new value loads `document` in place, as the
  *     React handle's `loadDocument` did: the undo history, the selection and
- *     the tool reset, an open text editor (with its draft), a gesture in
- *     flight and a running section fit end, the live camera is kept (a
- *     document with another id is fitted again), and no `DocumentChanged` is
- *     sent for the loaded document.
+ *     the tool reset, a gesture in flight and a running section fit end, the
+ *     live camera is kept (a document with another id is fitted again), and
+ *     no `DocumentChanged` is sent for the loaded document. An open text or
+ *     label editor closes with no write, unless the user changed its draft
+ *     and its object or connector is still there: it then stays open, and
+ *     commits as usual.
  *     The document of a mount is never "loaded": leave the revision out, or
  *     keep the first value, until there is another document to load.
  *   - `title?`, `editableTitle?` (default false): the top bar's title.
@@ -162,6 +164,7 @@ import {
   openConnectionLabelEditor,
   openObjectTextEditor,
   seedObjectTextEditor,
+  textEditingAfterReload,
   TextEditingStateSchema,
   type TextEditingState,
 } from "./features/text-editing/text-editing-model";
@@ -985,10 +988,15 @@ const transition = (turn: Turn, message: Message): void =>
       // An external reload bypasses the camera lock: it must land even while
       // an agent session locks editing.
       turn.loaded = true;
-      // An open text editor, the gesture in flight and a running section fit
-      // hold values of the old document. They end here with no write, or the
-      // next blur, move or frame would put those values on the loaded one.
-      turn.set({ pipeline: initialPipelineState, textEditing: initialTextEditingState, sectionFits: [] });
+      // An untouched text editor, the gesture in flight and a running section
+      // fit hold values of the old document. They end here with no write, or
+      // the next blur, move or frame would put those values on the loaded one.
+      // A draft the user changed is the user's own text, so it stays.
+      turn.set({
+        pipeline: initialPipelineState,
+        textEditing: textEditingAfterReload(turn.model.textEditing, turn.document, turn.props.document),
+        sectionFits: [],
+      });
       turn.dispatchUngated([{ type: "canvas.reset", document: turn.props.document }]);
     },
     ChangedCameraOnly: () => {
