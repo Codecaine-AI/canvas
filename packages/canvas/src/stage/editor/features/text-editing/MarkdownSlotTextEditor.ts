@@ -357,6 +357,9 @@ export const TrackMarkdownEditing = Mount.makeStream(
         };
         const onKeyDown = (event: Event) => {
           const key = event as KeyboardEvent;
+          // A key of the input method: an edit here would work on the source
+          // from before the composition and lose the composed text.
+          if (composing || key.isComposing) return;
           if (key.key === "Tab") {
             // Tab must never focus-blur the editor and force-commit.
             event.preventDefault();

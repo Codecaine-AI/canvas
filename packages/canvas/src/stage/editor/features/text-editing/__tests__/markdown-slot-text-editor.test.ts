@@ -441,4 +441,24 @@ describe("MarkdownSlotTextEditor", () => {
 
     expect(view.commits()).toEqual(["Blurred **rename**"]);
   });
+
+  it.each(["Enter", "Tab", "Escape"])("leaves %s to the input method during a composition and keeps the composed text", async (key) => {
+    const view = await renderHarness("abc");
+    const editor = textbox();
+    await setSourceCaret(editor, 0);
+    fireEvent.compositionStart(editor);
+    const text = leafForSourceOffset(editor, 0).firstChild as Text;
+    text.data = "Xabc";
+    setCollapsedDomSelection(editor, text, 1);
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    await settle();
+
+    dispatchKeyDown(editor, { key, isComposing: true });
+    await settle();
+    fireEvent.compositionEnd(editor);
+    await settle();
+
+    expect(source(editor)).toBe("Xabc");
+    expect(view.commits()).toEqual([]);
+  });
 });
