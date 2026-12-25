@@ -69,13 +69,15 @@ export function isInlineEditorOpen(state: TextEditingState): boolean {
  * The editors after `loaded` replaced `before` in place. A draft the user
  * changed stays open while its target is still there, and commits later. An
  * untouched draft is only a copy of the old text, so it closes, as does an
- * editor whose target is gone.
+ * editor whose target is gone. On another board every editor closes: the same
+ * id there names another object.
  */
 export function textEditingAfterReload(
   state: TextEditingState,
   before: InteractiveCanvasDocument,
   loaded: InteractiveCanvasDocument,
 ): TextEditingState {
+  if (loaded.id !== before.id) return initialTextEditingState;
   const objectIn = (document: InteractiveCanvasDocument) => objectTextEditTarget(state, document);
   const connectionIn = (document: InteractiveCanvasDocument) =>
     document.connections.find((item) => item.id === state.labelEditConnectionId);

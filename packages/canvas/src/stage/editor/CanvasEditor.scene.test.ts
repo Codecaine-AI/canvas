@@ -459,7 +459,7 @@ describe("CanvasEditor", () => {
   test.each([
     ["object text", HIT_A, "Object text"],
     ["connector label", { kind: "connection", connectionId: "c" } satisfies StageDomHit, "Connector label"],
-  ] as const)("scene: a reload keeps %s the user typed while its target is there, and closes the editor when it is gone", (_name, hit, field) =>
+  ] as const)("scene: a reload keeps %s the user typed while its target is there, and closes the editor when it is gone or on another board", (_name, hit, field) =>
     run(
       Effect.gen(function* () {
         const labelled = (text: string): InteractiveCanvasDocument => ({
@@ -468,13 +468,18 @@ describe("CanvasEditor", () => {
           connections: [{ id: "c", from: { objectId: "a" }, to: { objectId: "b" }, label: text }],
         });
         const input = HtmlLocator.role("textbox", { name: field });
-        for (const gone of [false, true]) {
+        for (const next of [
+          labelled("agent"),
+          { ...board(), objects: [processObject("b", 480, 96)] },
+          { ...labelled("agent"), id: "another-board" },
+        ]) {
+          const closes = next.id !== board().id || next.objects.length === 1;
           const { s } = yield* openEditor({ document: labelled("old"), documentRevision: "1" });
           s.mounted(TrackStageInput, doubleClick(150, 140, hit)).mounted(SeatTextEditor, Component.noop);
           drainEvents(s);
           s.type(input, "typed");
-          reload(s, gone ? { ...board(), objects: [processObject("b", 480, 96)] } : labelled("agent"));
-          if (gone) {
+          reload(s, next);
+          if (closes) {
             s.mounted(TrackHotkeys, key("f"));
             expect(drainEvents(s)).toMatchObject([{ tool: "hand" }]);
             continue;

@@ -15,8 +15,8 @@
  *     live camera is kept (a document with another id is fitted again), and
  *     no `DocumentChanged` is sent for the loaded document. An open text or
  *     label editor closes with no write, unless the user changed its draft
- *     and its object or connector is still there: it then stays open, and
- *     commits as usual.
+ *     and its object or connector is still there on the same board: it then
+ *     stays open, and commits as usual.
  *     The document of a mount is never "loaded": leave the revision out, or
  *     keep the first value, until there is another document to load.
  *   - `title?`, `editableTitle?` (default false): the top bar's title.
