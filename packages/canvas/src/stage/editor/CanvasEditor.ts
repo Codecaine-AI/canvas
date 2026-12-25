@@ -191,7 +191,7 @@ import {
   type PipelineContext,
   type PipelineStep,
 } from "./pipeline/interaction-pipeline";
-import { advanceSectionFits, SectionFitAnimationSchema, startSectionFit } from "./section-fit-animation";
+import { advanceSectionFits, finishSectionFits, SectionFitAnimationSchema, startSectionFit, type SectionFitStep } from "./section-fit-animation";
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -672,9 +672,22 @@ class Turn {
     return canvas === this.model.canvas ? this : this.set({ canvas });
   }
 
-  /** The editor's dispatch: the camera lock drops every action. */
+  /** The editor's dispatch: the camera lock drops every action, and an edit first ends the running section fits. */
   dispatch(actions: ReadonlyArray<CanvasAction>): this {
-    return this.cameraOnly ? this : this.dispatchUngated(actions);
+    if (this.cameraOnly) return this;
+    const edits = actions.some(({ type }) => type !== "canvas.select" && type !== "canvas.setTool");
+    return (edits ? this.finishFits() : this).dispatchUngated(actions);
+  }
+
+  /** Applies a step of the section fits: the fits left, then their own actions. */
+  fitStep(step: SectionFitStep): this {
+    this.set({ sectionFits: step.fits });
+    return this.cameraOnly ? this : this.dispatchUngated(step.actions);
+  }
+
+  /** Commits the running section fits now. */
+  finishFits(): this {
+    return this.model.sectionFits.length > 0 ? this.fitStep(finishSectionFits(this.model.sectionFits)) : this;
   }
 
   /** Applies a pipeline step: its state, its actions and its "open the text editor" signal. */
@@ -708,7 +721,7 @@ class Turn {
     const step = startSectionFit(this.model.sectionFits, this.document, sectionId, {
       animate: !this.model.reducedMotion,
     });
-    return this.set({ sectionFits: step.fits }).dispatch(step.actions);
+    return this.fitStep(step);
   }
 
   /**
@@ -858,6 +871,8 @@ const transition = (turn: Turn, message: Message): void =>
         if (step.startsHintTimer) turn.run(WaitBeforeHidingHint.make());
         return;
       }
+      // A gesture starts from the fitted section, not from a frame of its animation.
+      turn.finishFits();
       const context = turn.pipelineContext;
       if (!startsGesture(point, context)) return;
       // Any primary press on the stage closes an open context menu.
@@ -955,8 +970,7 @@ const transition = (turn: Turn, message: Message): void =>
         turn.pipeline(pipelineRestep(turn.model.pipeline, turn.pipelineContext));
       }
       if (turn.model.sectionFits.length > 0) {
-        const step = advanceSectionFits(turn.model.sectionFits, delta);
-        turn.set({ sectionFits: step.fits }).dispatch(step.actions);
+        turn.fitStep(advanceSectionFits(turn.model.sectionFits, delta));
       }
     },
     ChangedDocumentRevision: () => {
