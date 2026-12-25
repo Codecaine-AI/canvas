@@ -12,10 +12,15 @@ afterEach(async () => {
   for (const scope of scopes.splice(0)) await Effect.runPromise(Scope.close(scope, Exit.void));
 });
 
-/** A fake file API (or a linked project's) that answers each PUT with the next status, then 200. */
-function fakeServer(options: { project: boolean; statuses: number[] }) {
+/**
+ * A fake file API (or a linked project's) that answers each PUT with the next status, then 200.
+ * The board "other" answers a load with the status `other`, and takes every PUT.
+ */
+function fakeServer(options: { project: boolean; statuses: number[]; other?: number }) {
   let disk = createStarterCanvasDocument({ id: "history", title: "Original" });
   const attempted: string[] = [];
+  const basedOn: (string | null)[] = [];
+  const writtenToOther: string[] = [];
   const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
   const api = spyOn(http, "fetch").mockImplementation(async (url, init) => {
     const target = String(url);
@@ -23,15 +28,21 @@ function fakeServer(options: { project: boolean; statuses: number[] }) {
       if (init?.method === "PUT") {
         const { canvas } = JSON.parse(String(init.body));
         attempted.push(canvas.title);
+        basedOn.push(new Headers(init.headers).get("If-Match"));
         const status = options.statuses.shift() ?? 200;
         if (status !== 200) return Response.json({}, { status });
         disk = canvas;
       }
       return Response.json({ canvas: disk, contentHash: "revision", content_hash: "revision" });
     }
+    if (target === "/api/canvases/other") {
+      if (init?.method !== "PUT") return new Response(null, { status: options.other ?? 404 });
+      writtenToOther.push(JSON.parse(String(init.body)).canvas.title);
+      return Response.json({ contentHash: "revision" });
+    }
     return new Response(null, { status: 404 });
   });
-  return { attempted, disk: () => disk, restore: () => api.mockRestore() };
+  return { attempted, basedOn, writtenToOther, disk: () => disk, restore: () => api.mockRestore() };
 }
 
 async function openSession(route: Route) {
@@ -94,6 +105,59 @@ it.each([
     const { session, document, run } = await openSession(route);
     await run(session.queueAutosave({ ...document, title: "Revised" }));
     expect(await run(session.flush())).toBe(false);
+    expect(server.disk().title).toBe("Original");
+  } finally {
+    server.restore();
+  }
+});
+
+it.each([
+  { name: "local conflict, the next board is missing", route: local, status: 412, nextLoad: 404 },
+  { name: "local conflict, the next board does not load", route: local, status: 412, nextLoad: 503 },
+  { name: "project conflict, the next board does not load", route: project, status: 409, nextLoad: 503 },
+])("$name: the held draft is never written to the next board", async ({ route, status, nextLoad }) => {
+  const server = fakeServer({ project: route.name === "project", statuses: [status], other: nextLoad });
+  try {
+    const { session, document, run } = await openSession(route);
+    await run(session.queueAutosave({ ...document, title: "Revised" }));
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    const next: Route = { name: "canvas", id: "other" };
+    await run(session.enterRoute(next));
+    expect((await run(session.load(next)))._tag).toBe(nextLoad === 404 ? "NotFound" : "Failed");
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    expect(server.writtenToOther).toEqual([]);
+  } finally {
+    server.restore();
+  }
+});
+
+it("a move that stays on the board keeps its held draft", async () => {
+  const server = fakeServer({ project: false, statuses: [412] });
+  try {
+    const { session, document, run } = await openSession(local);
+    await run(session.queueAutosave({ ...document, title: "Revised" }));
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    await run(session.enterRoute(local));
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    expect(server.disk().title).toBe("Revised");
+  } finally {
+    server.restore();
+  }
+});
+
+it("a held draft keeps its revision while the same board loads again", async () => {
+  const server = fakeServer({ project: false, statuses: [412, 412] });
+  try {
+    const { session, document, run } = await openSession(local);
+    await run(session.queueAutosave({ ...document, title: "Revised" }));
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    // Back to the same board with another fragment, then Forward before it has loaded.
+    await run(session.enterRoute(local));
+    const loading = Effect.runFork(session.load(local));
+    expect(await run(session.canLeaveBoard)).toBe(true);
+    await run(Fiber.join(loading));
+    expect(server.basedOn).toEqual([server.basedOn[0]!, server.basedOn[0]!]);
+    expect(server.basedOn[0]).toContain("revision");
     expect(server.disk().title).toBe("Original");
   } finally {
     server.restore();

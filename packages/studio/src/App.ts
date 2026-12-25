@@ -103,6 +103,8 @@ const AppModel = Schema.Struct({
   serverSettings: Schema.NullOr(StyleSettings),
   canvases: Schema.Array(CanvasListItem),
   listState: Schema.Literals(["idle", "loading", "error"]),
+  /** New board was clicked, and its file is not written yet. */
+  creatingBoard: Schema.Boolean,
   /** Boards whose thumbnail failed to load: they hide it. */
   failedThumbnails: Schema.Array(Schema.String),
   /** Bumped by the Evals page's Refresh button in the shell topbar. */
@@ -324,7 +326,7 @@ export class LoadBoards extends Command.Service<LoadBoards>()("studio/LoadBoards
   ));
 }
 
-/** Writes the next `board-N` as an empty board. */
+/** Writes the next free `board-N`, from `id` up, as an empty board. */
 export class CreateBoard extends Command.Service<CreateBoard>()("studio/CreateBoard", {
   args: { id: Schema.String },
   success: AppMessage,
@@ -332,7 +334,7 @@ export class CreateBoard extends Command.Service<CreateBoard>()("studio/CreateBo
   static readonly layer = this.toLayer(Effect.succeed(({ id }: { readonly id: string }) =>
     createBoard(id).pipe(
       Effect.match({
-        onSuccess: () => AppMessage.SucceededCreateBoard({ id }),
+        onSuccess: (created) => AppMessage.SucceededCreateBoard({ id: created }),
         onFailure: () => AppMessage.FailedCreateBoard(),
       }),
     )
@@ -490,6 +492,7 @@ export const AppNoDeps = AppDef.make({
       serverSettings: null,
       canvases: [],
       listState: route.name === "list" ? "loading" : "idle",
+      creatingBoard: false,
       failedThumbnails: [],
       evalsRefreshSignal: 0,
       theme: $.props.initialTheme,
@@ -561,9 +564,13 @@ export const AppNoDeps = AppDef.make({
         : $.model;
     },
     ChangedStyleSettings: ($, { settings, serverSettings }) => $.evolve({ styleSettings: settings, serverSettings }),
-    ClickedNewBoard: ($) => $.run(CreateBoard.make({ id: nextBoardId($.model.canvases) })),
-    SucceededCreateBoard: ($, { id }) => $.run(navigate(`/canvas/${encodeURIComponent(id)}`)),
-    FailedCreateBoard: ($) => $.model,
+    // A second click while the first board is on its way would make a second board.
+    ClickedNewBoard: ($) =>
+      $.model.creatingBoard
+        ? $.model
+        : $.evolve({ creatingBoard: true }).run(CreateBoard.make({ id: nextBoardId($.model.canvases) })),
+    SucceededCreateBoard: ($, { id }) => $.evolve({ creatingBoard: false }).run(navigate(`/canvas/${encodeURIComponent(id)}`)),
+    FailedCreateBoard: ($) => $.evolve({ creatingBoard: false }),
     ClickedBoardCard: ($, { id }) => $.run(navigate(`/canvas/${encodeURIComponent(id)}`)),
     ClickedDeleteBoard: ($, { id, title }) => $.run(DeleteBoard.make({ id, title })),
     CompletedDeleteBoard: ($, { deleted }) =>

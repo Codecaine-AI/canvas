@@ -49,6 +49,13 @@ type SaveOptions = {
 /** `replaced`: another board or a newer load took over while the save ran, so its answer changes nothing. */
 type SaveResult = "saved" | "blocked" | "failed" | "replaced";
 
+/** Which editable board a route opens: two routes with the same key share one draft. Null for a route that saves nothing. */
+const draftKey = (route: Route): string | null => {
+  if (route.name === "canvas") return JSON.stringify([route.id]);
+  if (route.name === "project") return JSON.stringify([route.server ?? getProjectServerOrigin(), route.src]);
+  return null;
+};
+
 const AUTOSAVE_DELAY = "800 millis";
 
 class AdapterUnavailable extends Data.TaggedError("AdapterUnavailable")<{ readonly cause: unknown }> {}
@@ -101,6 +108,8 @@ export class BoardSession extends Context.Service<BoardSession, {
       let activeCanvasId: string | null = null;
       let projectBoard: ProjectBoardHandle | null = null;
       let pending: InteractiveCanvasDocument | null = null;
+      /** The board `pending` belongs to (draftKey). */
+      let draftBoard: string | null = null;
       let saveInFlight: Deferred.Deferred<SaveResult> | null = null;
       let saveTimer: Fiber.Fiber<boolean> | null = null;
       let savedSnapshot: string | null = null;
@@ -261,15 +270,17 @@ export class BoardSession extends Context.Service<BoardSession, {
             projectBoard = null;
             yield* setProjectSaveIssue(null);
           }
-          if (route.name !== "canvas") {
-            canvasHash = null;
-            yield* setDiskConflict(false);
-          }
-          if (route.name !== "canvas" && route.name !== "project") {
+          // A draft held by a conflict or lock never follows to another board:
+          // the next save would write it there.
+          const board = draftKey(route);
+          if (board === null || board !== draftBoard) {
             yield* clearSaveTimer;
             pending = null;
             savedSnapshot = null;
+            canvasHash = null;
+            yield* setDiskConflict(false);
           }
+          draftBoard = board;
         });
 
       const applyLoaded = (document: InteractiveCanvasDocument): BoardLoad => {
@@ -301,13 +312,13 @@ export class BoardSession extends Context.Service<BoardSession, {
             );
           }
           if (!isDocumentRoute(route)) return { _tag: "Failed", detail: null } satisfies BoardLoad;
-          canvasHash = null;
-          yield* setDiskConflict(false);
+          // The revision and the conflict stand until the loaded board replaces
+          // them: a draft saved before that must not overwrite another writer.
           return yield* fetchCanvas(route.id).pipe(
-            Effect.map((result): BoardLoad => {
-              if (!result) return { _tag: "NotFound" };
+            Effect.flatMap((result): Effect.Effect<BoardLoad> => {
+              if (!result) return Effect.succeed({ _tag: "NotFound" });
               canvasHash = result.contentHash;
-              return applyLoaded(clone(result.canvas));
+              return Effect.as(setDiskConflict(false), applyLoaded(clone(result.canvas)));
             }),
             Effect.orElseSucceed((): BoardLoad => ({ _tag: "Failed", detail: null })),
           );

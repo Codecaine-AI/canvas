@@ -37,6 +37,69 @@ it("the board list shows the canvas files in the shell, and New board opens the 
   }
 });
 
+it("New board skips an id whose file the list leaves out", async () => {
+  const posted: string[] = [];
+  const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
+  const api = spyOn(http, "fetch").mockImplementation(async (url, init) => {
+    if (String(url) !== "/api/canvases") return new Response(null, { status: 404 });
+    // board-1 is on disk but does not parse, so the list has no entry for it.
+    if (init?.method !== "POST") return Response.json({ canvases: [] });
+    const { id } = JSON.parse(String(init.body));
+    posted.push(id);
+    return id === "board-1" ? Response.json({}, { status: 409 }) : Response.json({ id });
+  });
+  try {
+    await withStudioWindow("/", async ({ container, window }) => {
+      expect(await waitFor(() => container.textContent?.includes("No canvas files yet") === true)).toBe(true);
+      [...container.querySelectorAll("button")].find((button) => button.textContent === "New board")!.click();
+      await waitFor(() => window.location.pathname !== "/");
+      expect(window.location.pathname).toBe("/canvas/board-2");
+      expect(posted).toEqual(["board-1", "board-2"]);
+    });
+  } finally {
+    api.mockRestore();
+  }
+});
+
+it("two fast clicks on New board make one board", async () => {
+  const posted: string[] = [];
+  const files = new Set(["board-1", "board-2", "board-3"]);
+  let failing = true;
+  const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
+  const api = spyOn(http, "fetch").mockImplementation(async (url, init) => {
+    if (String(url) !== "/api/canvases") return new Response(null, { status: 404 });
+    // board-2 is on disk but does not parse, so the list has no entry for it.
+    if (init?.method !== "POST") return Response.json({ canvases: ["board-1", "board-3"].map((id) => ({ id, title: id, updated_at: "" })) });
+    const { id } = JSON.parse(String(init.body));
+    posted.push(id);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (failing) return Response.json({}, { status: 500 });
+    if (files.has(id)) return Response.json({}, { status: 409 });
+    files.add(id);
+    return Response.json({ id });
+  });
+  try {
+    await withStudioWindow("/", async ({ container, window }) => {
+      expect(await waitFor(() => container.textContent?.includes("board-3") === true)).toBe(true);
+      const newBoard = [...container.querySelectorAll("button")].find((button) => button.textContent === "New board")!;
+      // A failed try gives the button back.
+      newBoard.click();
+      await settle(40);
+      expect(posted.splice(0)).toEqual(["board-2"]);
+      failing = false;
+      newBoard.click();
+      await settle(5);
+      newBoard.click();
+      await waitFor(() => window.location.pathname !== "/");
+      await settle(60);
+      expect(window.location.pathname).toBe("/canvas/board-4");
+      expect(posted).toEqual(["board-2", "board-3", "board-4"]);
+    });
+  } finally {
+    api.mockRestore();
+  }
+});
+
 it("nav links route in place, and the theme toggle and sidebar toggle remember the choice", async () => {
   const http: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
   const api = spyOn(http, "fetch").mockImplementation(async (url) =>
