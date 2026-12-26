@@ -298,6 +298,14 @@ function selectionEquals(a: StickyMarkdownSelection, b: StickyMarkdownSelection)
 
 // --- The mount ------------------------------------------------------------------------
 
+/** The `inputType`s of a composition: WebKit commits with the last three. */
+const COMPOSITION_INPUT: ReadonlySet<string> = new Set([
+  "insertCompositionText",
+  "deleteCompositionText",
+  "deleteByComposition",
+  "insertFromComposition",
+]);
+
 /** What `TrackMarkdownEditing` reports. */
 export type MarkdownEditingResult =
   | { readonly _tag: "EditedSource"; readonly source: string; readonly selection: StickyMarkdownSelection }
@@ -333,7 +341,7 @@ export const TrackMarkdownEditing = Mount.makeStream(
         let selection: StickyMarkdownSelection = { start: 0, end: 0 };
         let desired: StickyMarkdownSelection | null = null;
         let composing = false;
-        /** The view's nodes since a composition wrote over them, until the next draw. */
+        /** The view's nodes since a composition or a native edit wrote over them, until the next draw. */
         let drawn: DrawnNodes | null = null;
         /** The source the screen shows: `rendered`, or a composition's own text that the next draw keeps. */
         let shown = rendered;
@@ -416,14 +424,17 @@ export const TrackMarkdownEditing = Mount.makeStream(
           const end = at && node.contains(at.endContainer) ? read.offsetOf(at.endContainer, at.endOffset) : null;
           const last = read.source.length;
           applyEditResult({ source: read.source, selection: { start: start ?? last, end: end ?? last } });
+          shown = read.source;
         };
 
         const onBeforeInput = (event: Event) => {
           const input = event as InputEvent;
+          // The input method's own text. A browser may leave the composing flag
+          // out on the last of these, so their names count as well.
+          if (input.isComposing || COMPOSITION_INPUT.has(input.inputType)) return;
           // Text from outside the composition, such as a typed key or the text
           // of a composition that a draw made the browser drop.
-          if (!input.isComposing) finishComposition();
-          if (composing || input.isComposing) return;
+          finishComposition();
           let edit: StickyMarkdownEdit | null = null;
           if (input.inputType === "insertText") {
             edit = { type: "insertText", text: input.data ?? "" };
@@ -437,18 +448,28 @@ export const TrackMarkdownEditing = Mount.makeStream(
             edit = { type: "insertText", text: input.dataTransfer?.getData("text/plain") ?? input.data ?? "" };
           }
           if (!edit) {
-            // The browser makes this edit itself, such as Control+K on macOS,
-            // and the text is then read from the screen. While the screen does
-            // not show the last edit yet, that would lose it.
-            if (shown !== source) event.preventDefault();
+            // The browser makes this edit itself, such as Control+K on macOS or
+            // the two halves of a drag, and the text is then read from the
+            // screen. While the screen does not show the last edit yet, that
+            // would lose it.
+            if (readMarkdownSource(node).source !== source) event.preventDefault();
+            else drawn ??= keepDrawnNodes(node);
             return;
           }
           event.preventDefault();
           applyEdit(edit);
         };
 
-        const onInput = () => {
-          if (!composing) reconcileDomMutation();
+        const onInput = (event: Event) => {
+          if (composing) return;
+          reconcileDomMutation();
+          // A native edit that took nodes of the view away would break the next
+          // draw. The first half of a drag waits for the second, which reads
+          // the screen it left.
+          if (drawn && !drawn.intact() && (event as InputEvent).inputType !== "deleteByDrag") {
+            restoreDrawn();
+            placeCaret();
+          }
         };
         /**
          * A draw can wipe the open composition off the screen. The browser then

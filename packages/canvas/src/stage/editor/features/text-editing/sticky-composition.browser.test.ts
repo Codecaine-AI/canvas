@@ -83,8 +83,8 @@ afterAll(async () => {
 // The same act has another key on macOS: there Control+A goes to the start of
 // the paragraph, and Home and End scroll.
 const KEY = process.platform === "darwin"
-  ? { all: "Meta+a", lineEnd: "Meta+ArrowRight", start: "Meta+ArrowUp", end: "Meta+ArrowDown", undo: "Meta+z" }
-  : { all: "Control+a", lineEnd: "End", start: "Control+Home", end: "Control+End", undo: "Control+z" };
+  ? { all: "Meta+a", lineEnd: "Meta+ArrowRight", start: "Meta+ArrowUp", end: "Meta+ArrowDown", undo: "Meta+z", copyDrag: "Alt" }
+  : { all: "Control+a", lineEnd: "End", start: "Control+Home", end: "Control+End", undo: "Control+z", copyDrag: "Control" };
 
 type Probe = { __t: { saved(): Array<string> } };
 const saved = (tab: Page) => tab.evaluate(() => (globalThis as unknown as Probe).__t.saved());
@@ -348,6 +348,64 @@ test.each(MAC_KEYS)("the macOS key %s during or after a composition saves the te
     } finally {
       await tab.close();
     }
+  }
+}, 30_000);
+
+// macOS sets the spaces around a dropped word itself, so the words count.
+test.each([
+  ["three", "start", "move", "threeonetwo"],
+  ["one", "end", "move", "twothreeone"],
+  ["one", "inside", "move", "twotonehree"],
+  ["two", "itself", "move", "onetwothree"],
+  ["one", "end", "copy", "onetwothreeone"],
+  ["one", "inside", "copy", "onetwotonehree"],
+] as const)("a word dragged with the mouse keeps its text (%s to %s, %s)", async (word, to, kind, expected) => {
+  const tab = await browser.newPage();
+  tab.setDefaultTimeout(5_000);
+  try {
+    await tab.goto(`${address}?text=${encodeURIComponent("one two three")}`);
+    await tab.waitForFunction(() => "__t" in globalThis);
+    await tab.dblclick('[data-canvas-object-id="note"]');
+    await tab.click("[role=textbox]");
+    await tab.keyboard.press(KEY.start);
+    const points = await tab.evaluate((word) => {
+      const text = document.querySelector("[role=textbox] [data-sticky-markdown-leaf-key]")!.firstChild as Text;
+      const box = (start: number, end: number) => {
+        const range = document.createRange();
+        range.setStart(text, start);
+        range.setEnd(text, end);
+        return range.getBoundingClientRect();
+      };
+      const at = text.data.indexOf(word);
+      const [grip, first, last] = [box(at, at + word.length), box(0, 1), box(text.data.length - 1, text.data.length)];
+      return {
+        from: { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 },
+        start: { x: first.left + 0.5, y: first.y + first.height / 2 },
+        end: { x: last.right - 0.5, y: last.y + last.height / 2 },
+        // After the t of three.
+        inside: { x: box(text.data.length - 4, text.data.length).x + 0.5, y: last.y + last.height / 2 },
+        itself: { x: grip.x + 1, y: grip.y + grip.height / 2 },
+      };
+    }, word);
+    await tab.mouse.dblclick(points.from.x, points.from.y);
+    await tab.waitForTimeout(100);
+    await tab.mouse.down();
+    await tab.mouse.move(points.from.x + 6, points.from.y, { steps: 3 });
+    if (kind === "copy") await tab.keyboard.down(KEY.copyDrag);
+    await tab.mouse.move(points[to].x, points[to].y, { steps: 8 });
+    await tab.waitForTimeout(60);
+    await tab.mouse.up();
+    if (kind === "copy") await tab.keyboard.up(KEY.copyDrag);
+    await tab.waitForTimeout(150);
+    await tab.click("#outside");
+    await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
+    await tab.waitForTimeout(80);
+    const saves = await saved(tab);
+    // A note that is as before is not saved.
+    expect(saves.length).toBeLessThanOrEqual(1);
+    expect((saves[0] ?? "one two three").replaceAll(/[ \u00a0]/g, "")).toBe(expected);
+  } finally {
+    await tab.close();
   }
 }, 30_000);
 
