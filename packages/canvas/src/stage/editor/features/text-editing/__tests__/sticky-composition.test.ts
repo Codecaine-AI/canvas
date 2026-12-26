@@ -325,6 +325,62 @@ it("text from outside an open composition comes after it", async () => {
   expect(texts()).toEqual(["日本y"]);
 });
 
+/** An edit that the browser makes itself: it asks, writes on screen, and reports. Returns false when it was not allowed. */
+function nativeEdit(editor: HTMLElement, inputType: string, text: string): boolean {
+  const init = { bubbles: true, cancelable: true, inputType };
+  if (!editor.dispatchEvent(new InputEvent("beforeinput", init))) return false;
+  (editor.querySelector("[data-sticky-markdown-leaf-key]")!.firstChild as Text).data = text;
+  editor.dispatchEvent(new InputEvent("input", init));
+  return true;
+}
+
+it.each([
+  ["two word deletes", ["deleteWordBackward", "one two "], ["deleteWordBackward", "one "], ["one "]],
+  ["a word moved", ["deleteByDrag", "one two "], ["insertFromDrop", "threeone two "], ["threeone two "]],
+  ["a word put back", ["deleteByDrag", "one two "], ["insertFromDrop", "one two three"], []],
+] as const)("%s before a draw both count", async (_name, first, second, expected) => {
+  const { editor, texts } = await openNote("one two three");
+  expect(nativeEdit(editor, first[0], first[1])).toBe(true);
+  expect(nativeEdit(editor, second[0], second[1])).toBe(true);
+  await settle();
+  fireEvent.blur(editor);
+  await settle(30);
+  expect(texts()).toEqual([...expected]);
+});
+
+it("an edit of the browser waits while the screen does not show the last key yet", async () => {
+  const { editor, texts } = await openNote("one");
+  editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "x" }));
+  expect(nativeEdit(editor, "deleteWordBackward", "")).toBe(false);
+  await settle();
+  fireEvent.blur(editor);
+  await settle(30);
+  expect(texts()).toEqual(["x"]);
+});
+
+// WebKit's order of a commit. The flag may be missing on the insert.
+it.each([true, false])("the text the user picks is saved once when insertFromComposition has the composing flag %p", async (isComposing) => {
+  for (const [note, expected] of [["abc", "你好"], ["", "你好"]] as const) {
+    const { editor, texts } = await openNote(note);
+    const report = (type: string, data: string) => editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
+    const leaf = () => editor.querySelector("[data-sticky-markdown-leaf-key]")!.firstChild as Text;
+    fireEvent.compositionStart(editor);
+    report("compositionupdate", "ni hao");
+    leaf().data = "ni hao";
+    for (const [inputType, text] of [["deleteCompositionText", ""], ["insertFromComposition", "你好"]] as const) {
+      expect(editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data: text, isComposing }))).toBe(true);
+      leaf().data = text;
+      editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType, data: text, isComposing }));
+    }
+    report("compositionend", "你好");
+    await settle();
+    fireEvent.blur(editor);
+    await settle(30);
+    expect(texts()).toEqual([expected]);
+    await unmountEditors();
+  }
+});
+
 it("a key typed after the same letter replaced a selection goes behind it", async () => {
   const { editor, texts } = await openNote("a");
   for (const data of ["a", "b"]) {
