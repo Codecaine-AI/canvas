@@ -527,6 +527,43 @@ describe("CanvasEditor", () => {
       }),
     ));
 
+  test("scene: nothing of a running section fit reaches the loaded board, not even by the press that would finish it", () =>
+    run(
+      Effect.gen(function* () {
+        const withBend = (width: number, bend: [number, number]): InteractiveCanvasDocument => ({
+          ...board(),
+          objects: [
+            { id: "section", type: "section", text: "Section", geometry: { x: 0, y: 0, width, height: 600 } },
+            { ...processObject("child", 96, 128), parentId: "section" },
+            processObject("b", 1000, 96),
+          ],
+          connections: [{ id: "c", from: { objectId: "section" }, to: { objectId: "b" }, waypoints: [bend] }],
+        });
+        const { s } = yield* openEditor({ document: withBend(800, [900, 300]), documentRevision: "1" });
+        s.mounted(TrackStageInput, doubleClick(500, 500, { kind: "none" }, "section")).frame(16);
+        drainEvents(s);
+        s.frame(60);
+        expect(changedDocument(drainEvents(s))?.objects[0]?.geometry.width).toBeLessThan(800);
+
+        const loaded = withBend(700, [950, 500]);
+        reload(s, loaded);
+        s.mounted(TrackStageInput, pointer("down", 10, 700));
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+        s.mounted(TrackStageInput, pointer("up", 10, 700));
+        expect(changedDocument(drainEvents(s))).toBeUndefined();
+
+        // The next edit is on the loaded board, with its own section.
+        const hitB: StageDomHit = { kind: "object", objectId: "b", objectType: "process" };
+        let edited: InteractiveCanvasDocument | undefined;
+        for (const [phase, y] of [["down", 120], ["move", 320], ["up", 320]] as const) {
+          s.mounted(TrackStageInput, pointer(phase, 1020, y, hitB));
+          edited = changedDocument(drainEvents(s)) ?? edited;
+        }
+        expect(edited?.objects[0]?.geometry).toEqual(loaded.objects[0]!.geometry);
+        expect(edited?.objects[2]?.geometry).not.toEqual(loaded.objects[2]!.geometry);
+      }),
+    ));
+
   test("scene: an edit during a section fit runs after the whole fit, so undo never lands in the animation", () =>
     run(
       Effect.gen(function* () {
@@ -587,6 +624,21 @@ describe("CanvasEditor", () => {
         expect(shown()).toEqual([800, waypoints]);
         // The fit is over: the editor asks for no more frames.
         expect(() => s.frame(200)).toThrow("nothing listens");
+      }),
+    ));
+
+  test("scene: the context menu deletes the right-clicked object after a hotkey moved the selection", () =>
+    run(
+      Effect.gen(function* () {
+        const { s } = yield* openEditor({ document: board() });
+        const { client, screen, world, button, modifiers } = pointer("down", 150, 140);
+        s.mounted(TrackStageInput, StageInputResult.ContextMenu({ client, screen, world, button, modifiers, hit: HIT_A }));
+        drainEvents(s);
+        // The copy is selected, and the menu of a stays open.
+        s.mounted(TrackHotkeys, key("d", { meta: true }));
+        const copy = changedDocument(drainEvents(s))?.objects.at(-1)?.id;
+        s.childEmit(CanvasContextMenu, "object:a:150:140", CanvasContextMenuEvents.RequestedDelete());
+        expect(changedDocument(drainEvents(s))?.objects.map((object) => object.id)).toEqual(["b", copy!]);
       }),
     ));
 

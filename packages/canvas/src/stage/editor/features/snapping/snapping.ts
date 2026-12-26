@@ -40,6 +40,8 @@ export type SnapCorrection = {
 };
 
 type Axis = "x" | "y";
+/** The left or top edge (`start`), or the right or bottom edge (`end`). */
+type SnapEdge = "start" | "end";
 
 type LineMatch = {
   candidate: CanvasBounds;
@@ -78,8 +80,10 @@ function computeAxisSnap(
   others: CanvasBounds[],
   threshold: number,
   axis: Axis,
+  edge: SnapEdge | undefined,
 ): { delta: number; guide: SnapGuide | null } {
-  const movingLines = axisLines(moving, axis);
+  const lines = axisLines(moving, axis);
+  const movingLines = edge === undefined ? lines : [edge === "start" ? lines[0]! : lines[2]!];
   const matches: LineMatch[] = [];
 
   for (const candidate of others) {
@@ -117,14 +121,20 @@ function computeAxisSnap(
   };
 }
 
+/**
+ * The closest alignment per axis of `moving` with the other bounds. A box that
+ * moves whole aligns by both edges and the center. A resize names the one edge
+ * per axis that its handle moves, and only that edge aligns.
+ */
 export function computeSnapGuides(
   moving: CanvasBounds,
   others: CanvasBounds[],
   threshold: number,
+  edges: { readonly x?: SnapEdge | undefined; readonly y?: SnapEdge | undefined } = {},
 ): SnapCorrection {
   const candidates = nearestCandidates(moving, others);
-  const xSnap = computeAxisSnap(moving, candidates, threshold, "x");
-  const ySnap = computeAxisSnap(moving, candidates, threshold, "y");
+  const xSnap = computeAxisSnap(moving, candidates, threshold, "x", edges.x);
+  const ySnap = computeAxisSnap(moving, candidates, threshold, "y", edges.y);
   const guides = [xSnap.guide, ySnap.guide].filter((guide): guide is SnapGuide => guide !== null);
   return { dx: xSnap.delta, dy: ySnap.delta, guides };
 }
