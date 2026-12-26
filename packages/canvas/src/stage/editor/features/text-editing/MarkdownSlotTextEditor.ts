@@ -461,12 +461,19 @@ export const TrackMarkdownEditing = Mount.makeStream(
         };
 
         const onInput = (event: Event) => {
-          if (composing) return;
+          const input = event as InputEvent;
+          if (composing) {
+            // WebKit can insert the user's choice, then blur before compositionend.
+            // Replace the last phonetic update only once the insert took place.
+            // With no payload, finishComposition reads the text the browser wrote.
+            if (replacing && input.inputType === "insertFromComposition") replacing.text = input.data;
+            return;
+          }
           reconcileDomMutation();
           // A native edit that took nodes of the view away would break the next
           // draw. The first half of a drag waits for the second, which reads
           // the screen it left.
-          if (drawn && !drawn.intact() && (event as InputEvent).inputType !== "deleteByDrag") {
+          if (drawn && !drawn.intact() && input.inputType !== "deleteByDrag") {
             restoreDrawn();
             placeCaret();
           }

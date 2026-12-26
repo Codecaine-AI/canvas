@@ -358,8 +358,15 @@ it("an edit of the browser waits while the screen does not show the last key yet
   expect(texts()).toEqual(["x"]);
 });
 
-// WebKit's order of a commit. The flag may be missing on the insert.
-it.each([true, false])("the text the user picks is saved once when insertFromComposition has the composing flag %p", async (isComposing) => {
+// WebKit can report the confirmed text before either blur or compositionend.
+it.each([
+  [true, "before blur"],
+  [false, "before blur"],
+  [true, "after blur"],
+  [false, "after blur"],
+  [true, "missing"],
+  [false, "missing"],
+] as const)("insertFromComposition saves the choice once with isComposing=%p and compositionend %s", async (isComposing, end) => {
   for (const [note, expected] of [["abc", "你好"], ["", "你好"]] as const) {
     const { editor, texts } = await openNote(note);
     const report = (type: string, data: string) => editor.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { data }));
@@ -372,13 +379,39 @@ it.each([true, false])("the text the user picks is saved once when insertFromCom
       leaf().data = text;
       editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType, data: text, isComposing }));
     }
-    report("compositionend", "你好");
-    await settle();
+    if (end === "before blur") {
+      report("compositionend", "你好");
+      await settle();
+    }
     fireEvent.blur(editor);
-    await settle(30);
+    if (end === "after blur") report("compositionend", "你好");
+    await settle();
     expect(texts()).toEqual([expected]);
+    expect(openTextbox()).toBeNull();
     await unmountEditors();
   }
+});
+
+it("reads the confirmed text from the note when insertFromComposition carries no data", async () => {
+  const { editor, texts } = await openNote();
+  fireEvent.compositionStart(editor);
+  editor.dispatchEvent(Object.assign(new Event("compositionupdate"), { data: "ni hao" }));
+  (editor.querySelector("[data-sticky-markdown-leaf-key]")!.firstChild as Text).data = "你好";
+  // happy-dom converts null InputEvent data to an empty string.
+  editor.dispatchEvent(Object.assign(new Event("input"), { inputType: "insertFromComposition", data: null }));
+  fireEvent.blur(editor);
+  await settle();
+  expect(texts()).toEqual(["你好"]);
+});
+
+it("saves ordinary typing once when blur comes before the next draw", async () => {
+  const { editor, texts } = await openNote();
+  for (const data of ["x", "y"]) {
+    editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data }));
+  }
+  fireEvent.blur(editor);
+  await settle();
+  expect(texts()).toEqual(["xy"]);
 });
 
 it("a key typed after the same letter replaced a selection goes behind it", async () => {
