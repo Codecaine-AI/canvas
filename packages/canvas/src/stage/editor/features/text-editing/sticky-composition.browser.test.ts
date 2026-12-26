@@ -369,6 +369,8 @@ test.each([
     await tab.click("[role=textbox]");
     await tab.keyboard.press(KEY.start);
     const points = await tab.evaluate((word) => {
+      // Dropping a word onto itself would also pass if the drag never started.
+      document.addEventListener("dragstart", () => document.body.setAttribute("data-drag-started", "true"), { once: true });
       const text = document.querySelector("[role=textbox] [data-sticky-markdown-leaf-key]")!.firstChild as Text;
       const box = (start: number, end: number) => {
         const range = document.createRange();
@@ -390,12 +392,15 @@ test.each([
     await tab.mouse.dblclick(points.from.x, points.from.y);
     await tab.waitForTimeout(100);
     await tab.mouse.down();
+    // On macOS, moving immediately starts a new selection instead of dragging the selected text.
+    if (process.platform === "darwin") await tab.waitForTimeout(300);
     await tab.mouse.move(points.from.x + 6, points.from.y, { steps: 3 });
     if (kind === "copy") await tab.keyboard.down(KEY.copyDrag);
     await tab.mouse.move(points[to].x, points[to].y, { steps: 8 });
     await tab.waitForTimeout(60);
     await tab.mouse.up();
     if (kind === "copy") await tab.keyboard.up(KEY.copyDrag);
+    expect(await tab.getAttribute("body", "data-drag-started")).toBe("true");
     await tab.waitForTimeout(150);
     await tab.click("#outside");
     await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
