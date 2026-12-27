@@ -241,6 +241,8 @@ function readMarkdownSource(root: HTMLElement): {
 interface DrawnNodes {
   /** The browser changed text only: each element still has the children the view gave it. */
   readonly intact: () => boolean;
+  /** Reattach deleted spans without bringing back their text or moving the browser's caret. */
+  readonly restoreDeletedNodes: () => void;
   /** Puts the view's nodes back, with the text of `markdown`, so the next draw updates the tree it knows. */
   readonly restore: (markdown: StickyMarkdownDocument) => void;
 }
@@ -253,14 +255,23 @@ function keepDrawnNodes(root: HTMLElement): DrawnNodes {
     // browser's, from a composition that was open when the view drew.
     const children = Array.from(element.childNodes).filter((child) =>
       child.nodeType !== TEXT_NODE || (child as Text).data === "" || (isLeaf(element) && (texts += 1) === 1));
-    kept.push([element, children]);
+    // Visit text before reattaching any ancestor that the browser removed.
     for (const child of children) if (child.nodeType === ELEMENT_NODE) keep(child as Element);
+    kept.push([element, children]);
   };
   keep(root);
   const intact = ([element, children]: (typeof kept)[number]) =>
     element.childNodes.length === children.length && children.every((child, index) => element.childNodes.item(index) === child);
   return {
     intact: () => kept.every(intact),
+    restoreDeletedNodes: () => {
+      for (const [element, children] of kept) {
+        for (const [index, child] of children.entries()) {
+          if (child.nodeType === TEXT_NODE && !root.contains(child)) (child as Text).data = "";
+          if (child.parentNode !== element) element.insertBefore(child, element.childNodes.item(index));
+        }
+      }
+    },
     restore: (markdown) => {
       for (const entry of kept) if (!intact(entry)) entry[0].replaceChildren(...entry[1]);
       for (const leaf of markdown.leaves) {
@@ -474,6 +485,12 @@ export const TrackMarkdownEditing = Mount.makeStream(
           // draw. The first half of a drag waits for the second, which reads
           // the screen it left.
           if (drawn && !drawn.intact() && input.inputType !== "deleteByDrag") {
+            // A word delete can remove a whole leaf. Keep the edited text on
+            // screen for the next key, even if it arrives before the draw.
+            if (input.inputType === "deleteWordBackward" || input.inputType === "deleteWordForward") {
+              drawn.restoreDeletedNodes();
+              if (drawn.intact() && readMarkdownSource(node).source === source) return;
+            }
             restoreDrawn();
             placeCaret();
           }

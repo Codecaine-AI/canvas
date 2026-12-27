@@ -351,6 +351,45 @@ test.each(MAC_KEYS)("the macOS key %s during or after a composition saves the te
   }
 }, 30_000);
 
+test.each([
+  ["two", "one ****"],
+  ["the closing marker", "one **two"],
+] as const)("two quick word deletions starting after %s keep both edits and undo together", async (after, first) => {
+  const text = "one **two**";
+  const tab = await browser.newPage();
+  tab.setDefaultTimeout(5_000);
+  try {
+    await tab.goto(`${address}?text=${encodeURIComponent(text)}`);
+    await tab.waitForFunction(() => "__t" in globalThis);
+    await tab.dblclick('[data-canvas-object-id="note"]');
+    await tab.click("[role=textbox]");
+    await tab.keyboard.press(KEY.end);
+    const edits = await tab.evaluateHandle((after) => {
+      const editor = document.querySelector("[role=textbox]")!;
+      if (after === "two") {
+        const word = Array.from(editor.querySelectorAll("[data-sticky-markdown-leaf-key]")).find((leaf) => leaf.textContent === "two")!;
+        document.getSelection()!.collapse(word.firstChild, 3);
+      }
+      // Read at the end of each input, before a draw can mask restored text.
+      const edits: Array<string | null> = [];
+      document.addEventListener("input", () => edits.push(editor.textContent));
+      return edits;
+    }, after);
+    const deleteWord = process.platform === "darwin" ? "Alt+Backspace" : "Control+Backspace";
+    await tab.keyboard.press(deleteWord);
+    await tab.keyboard.press(deleteWord);
+    expect(await edits.jsonValue()).toEqual([first, "one **"]);
+    await tab.click("#outside");
+    await tab.waitForFunction(() => document.querySelector("[role=textbox]") === null);
+    expect(await saved(tab)).toEqual(["one **"]);
+    await tab.keyboard.press(KEY.undo);
+    await tab.waitForFunction(() => (globalThis as unknown as Probe).__t.saved().length > 1);
+    expect(await saved(tab)).toEqual(["one **", text]);
+  } finally {
+    await tab.close();
+  }
+}, 30_000);
+
 // macOS sets the spaces around a dropped word itself, so the words count.
 test.each([
   ["three", "start", "move", "threeonetwo"],
