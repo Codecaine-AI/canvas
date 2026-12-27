@@ -37,7 +37,7 @@ describe("MarkdownSlotTextEditor", () => {
         .expect(Locator.attr("data-sticky-markdown-marker-hidden", "true")).toHaveCount(2)
         .mounted(TrackMarkdownEditing, { _tag: "PressedEscape" })
         .emitted(MarkdownSlotTextEditorEvents.RequestedCommit())
-        .blur(editor)
+        .mounted(TrackMarkdownEditing, { _tag: "BlurredEditor" })
         .emitted(MarkdownSlotTextEditorEvents.RequestedCommit());
     })));
 });
